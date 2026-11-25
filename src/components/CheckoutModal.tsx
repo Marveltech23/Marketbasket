@@ -25,17 +25,26 @@ export const CheckoutModal: React.FC = () => {
     selectedDistrict, 
     setSelectedDistrict,
     createOrderFromCart,
+    customerProfile,
+    restoreCustomerSession,
     setActiveTab,
     showToast 
   } = useApp();
 
-  const [customerName, setCustomerName] = useState('Dr. Amina Bello');
-  const [phone, setPhone] = useState('+234 803 719 4482');
-  const [email, setEmail] = useState('amina.bello@fct.gov.ng');
-  const [address, setAddress] = useState('Flat 3, Savannah Court, Off Aminu Kano Crescent');
-  const [district, setDistrict] = useState(selectedDistrict.name);
-  const [landmark, setLandmark] = useState('Behind Sahad Stores, Wuse 2');
-  const [deliveryInstructions, setDeliveryInstructions] = useState('Please call when entering the estate gate.');
+  const [customerName, setCustomerName] = useState(customerProfile?.name || '');
+  const [phone, setPhone] = useState(customerProfile?.phone || '');
+  const [email, setEmail] = useState(customerProfile?.email || '');
+  const [address, setAddress] = useState(customerProfile?.address || '');
+  const [district, setDistrict] = useState(customerProfile?.district || selectedDistrict.name);
+  const [landmark, setLandmark] = useState(customerProfile?.landmark || '');
+  const [deliveryInstructions, setDeliveryInstructions] = useState(customerProfile?.deliveryInstructions || '');
+  const [marketingOptIn, setMarketingOptIn] = useState<boolean>(customerProfile?.marketingOptIn ?? true);
+
+  // Returning customer quick-load (if browser cache was cleared or ordering on a new device)
+  const [showRestoreBox, setShowRestoreBox] = useState(false);
+  const [restorePhone, setRestorePhone] = useState('');
+  const [restoreEmail, setRestoreEmail] = useState('');
+  const [isRestoring, setIsRestoring] = useState(false);
 
   const [paymentMethod, setPaymentMethod] = useState<'paystack_card' | 'paystack_transfer' | 'paystack_ussd'>('paystack_card');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -43,9 +52,30 @@ export const CheckoutModal: React.FC = () => {
 
   React.useEffect(() => {
     if (isCheckoutOpen) {
+      setStep('details');
       setDistrict(selectedDistrict.name);
+      if (customerProfile) {
+        setCustomerName(customerProfile.name);
+        setPhone(customerProfile.phone);
+        setEmail(customerProfile.email);
+        setAddress(customerProfile.address);
+        setLandmark(customerProfile.landmark || '');
+        setDeliveryInstructions(customerProfile.deliveryInstructions || '');
+        setMarketingOptIn(customerProfile.marketingOptIn ?? true);
+      }
     }
-  }, [isCheckoutOpen, selectedDistrict.name]);
+  }, [isCheckoutOpen, selectedDistrict.name, customerProfile]);
+
+  const handleQuickRestore = async () => {
+    setIsRestoring(true);
+    const res = await restoreCustomerSession(restorePhone, restoreEmail);
+    setIsRestoring(false);
+    if (res.ok) {
+      setShowRestoreBox(false);
+    } else {
+      showToast(res.message, 'warning');
+    }
+  };
 
   if (!isCheckoutOpen) return null;
 
@@ -74,15 +104,16 @@ export const CheckoutModal: React.FC = () => {
     setTimeout(() => {
       const order = createOrderFromCart(
         {
-          name: customerName,
-          phone,
-          email,
-          address,
+          name: customerName.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          address: address.trim(),
           district: currentDistrictObj.name,
-          landmark,
-          deliveryInstructions,
+          landmark: landmark.trim() || undefined,
+          deliveryInstructions: deliveryInstructions.trim() || undefined,
         },
-        paymentMethod
+        paymentMethod,
+        marketingOptIn
       );
 
       setIsProcessing(false);
@@ -99,21 +130,20 @@ export const CheckoutModal: React.FC = () => {
         // ignore
       }
 
-      showToast(`Order #${order.orderNumber} placed! Shoppers assigned in Utako Market.`, 'success');
+      showToast(`Order #${order.orderNumber} placed! Our Abuja shopping team is on it.`, 'success');
       setActiveTab('account');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }, 1500);
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-      <div className="relative bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200">
-        
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+      <div className="relative bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden border border-stone-200">
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-stone-200 bg-[#FCFAF6] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0f3e2e] flex items-center justify-center text-white">
-              <Lock className="w-5 h-5 text-emerald-300" />
+            <div className="w-9 h-9 rounded-lg bg-[#0f3e2e] flex items-center justify-center text-white">
+              <Lock className="w-4 h-4 text-emerald-200" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-stone-900">
@@ -137,6 +167,59 @@ export const CheckoutModal: React.FC = () => {
         {step === 'details' ? (
           <form onSubmit={handleProceedToPayment} className="p-6 sm:p-8 space-y-6">
             
+            {/* Returning Customer Banner or Quick-Restore (Zero Signup) */}
+            {customerProfile ? (
+              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-between gap-2 text-xs text-emerald-950">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#E67E22] shrink-0" />
+                  <span>
+                    Welcome back, <strong>{customerProfile.name}</strong>! Your Abuja delivery details are pre-filled.
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200 text-xs space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-stone-600">
+                    No account needed! Ordered with us before on another phone?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowRestoreBox(!showRestoreBox)}
+                    className="font-bold text-[#0f3e2e] hover:underline shrink-0"
+                  >
+                    {showRestoreBox ? 'Hide' : 'Load my details'}
+                  </button>
+                </div>
+                {showRestoreBox && (
+                  <div className="pt-2 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="tel"
+                      value={restorePhone}
+                      onChange={(e) => setRestorePhone(e.target.value)}
+                      placeholder="WhatsApp phone"
+                      className="p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                    />
+                    <input
+                      type="email"
+                      value={restoreEmail}
+                      onChange={(e) => setRestoreEmail(e.target.value)}
+                      placeholder="Email address"
+                      className="p-2 rounded-lg border border-stone-300 bg-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={isRestoring}
+                      onClick={handleQuickRestore}
+                      className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+                    >
+                      {isRestoring ? 'Loading...' : 'Auto-Fill'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Delivery & Paystack Info */}
             <div>
               <h3 className="text-xs font-bold text-stone-800 uppercase tracking-wider mb-3">
@@ -150,26 +233,29 @@ export const CheckoutModal: React.FC = () => {
                     required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="e.g. Chinedu Okafor"
                     className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">Phone Number (WhatsApp) *</label>
                   <input
-                    type="text"
+                    type="tel"
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    placeholder="e.g. 0803 123 4567"
                     className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">Email Address (for Receipt) *</label>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Email Address (for Receipt &amp; History Recovery) *</label>
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    placeholder="e.g. you@example.com"
                     className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
                   />
                 </div>
@@ -189,6 +275,7 @@ export const CheckoutModal: React.FC = () => {
                     required
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
+                    placeholder="e.g. Flat 3, 4th Avenue, Gwarinpa"
                     className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
                   />
                 </div>
@@ -245,6 +332,22 @@ export const CheckoutModal: React.FC = () => {
                 <span>Total Payable:</span>
                 <span className="text-base">₦{grandTotal.toLocaleString()}</span>
               </div>
+            </div>
+
+            {/* NDPA Transparency & Market Price Alert Opt-in */}
+            <div className="space-y-2 text-[11px] text-stone-600">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 w-3.5 h-3.5 accent-[#0f3e2e] rounded"
+                />
+                <span>Send me weekly Abuja market price drops &amp; fresh seasonal harvest alerts.</span>
+              </label>
+              <p className="text-[10px] text-stone-400">
+                We save your contact &amp; delivery details to fulfil your orders, send live rider updates, and pre-fill your future orders with no account signup required.
+              </p>
             </div>
 
             {/* Submit to Payment Simulator */}

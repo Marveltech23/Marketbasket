@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Product, Order, OrderStatus, CustomShoppingRequest, QuotationLineItem } from '../types';
+import { uploadCatalogImage } from '../services/supabaseService';
+import {
+  Product,
+  ProductVariant,
+  Category,
+  MeasurementUnit,
+  Order,
+  OrderStatus,
+  CustomShoppingRequest,
+  CustomListStatus,
+  QuotationLineItem,
+} from '../types';
 import { 
   ShieldCheck, 
   Package, 
@@ -25,47 +36,299 @@ import {
   RotateCcw,
   Building2,
   FileText,
-  BadgeAlert
+  BadgeAlert,
+  LogOut,
+  Database,
+  MessageSquare,
+  Users,
+  Download,
+  Mail,
+  Search,
+  Upload,
+  Image as ImageIcon,
+  FolderPlus,
+  Star
 } from 'lucide-react';
+
+const MEASUREMENT_UNITS: MeasurementUnit[] = [
+  'paint bucket',
+  'derica',
+  'kg',
+  'bag',
+  'tuber',
+  'pieces',
+  'basket',
+  'litre',
+  'bottle',
+  'bunch',
+  'pack',
+];
+
+const CUSTOM_LIST_STAGES: { key: CustomListStatus; label: string; desc: string }[] = [
+  { key: 'submitted', label: 'List Received', desc: 'Customer request logged in Abuja queue' },
+  { key: 'under_review', label: 'Reviewing Items', desc: 'Staff verifying quantities & preferred varieties' },
+  { key: 'market_survey', label: 'Price & Stock Check', desc: 'Shopper verifying live availability & fresh prices' },
+  { key: 'quotation_ready', label: 'Quotation Ready', desc: 'Itemized quote sent — awaiting customer approval' },
+  { key: 'approved', label: 'Approved & Active', desc: 'Paid and moved into active Order Fulfilment' },
+  { key: 'declined', label: 'Declined / Revision', desc: 'Customer requested adjustments or declined' },
+];
 
 export const AdminDashboard: React.FC = () => {
   const { 
     products, 
+    categories,
     updateProduct, 
     addProduct, 
+    deleteProduct,
+    addCategory,
+    updateCategory,
+    deleteCategory,
     orders, 
     updateOrderStatus, 
     updateOrderSourcing, 
     assignRider, 
     customRequests, 
+    updateCustomRequestStage,
     createQuotation, 
     districts,
-    setIsAdminMode,
+    customers,
+    newsletterSubscribers,
+    contactInquiries,
+    adminUser,
+    exitAdminToStorefront,
+    logoutAdmin,
+    isLiveDatabase,
+    lastSyncedAt,
     showToast 
   } = useApp();
 
-  const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery'>('overview');
+  const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery' | 'customers'>('overview');
+
+  // Catalogue & Categories Manager state
+  const [catalogueSubTab, setCatalogueSubTab] = useState<'products' | 'categories'>('products');
+  const [catalogueSearch, setCatalogueSearch] = useState('');
+  const [catalogueCategoryFilter, setCatalogueCategoryFilter] = useState('all');
+  const [foodEditorMode, setFoodEditorMode] = useState<'add' | 'edit' | null>(null);
+  const [foodDraft, setFoodDraft] = useState<Product | null>(null);
+  const [categoryEditorMode, setCategoryEditorMode] = useState<'add' | 'edit' | null>(null);
+  const [categoryDraft, setCategoryDraft] = useState<{
+    id?: string;
+    slug?: string;
+    name: string;
+    description: string;
+    image: string;
+    itemCount?: number;
+  } | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isSavingCatalog, setIsSavingCatalog] = useState(false);
+  const [catalogModalError, setCatalogModalError] = useState<string | null>(null);
+  const [catalogTabError, setCatalogTabError] = useState<string | null>(null);
+
+  const openAddFoodModal = () => {
+    setCatalogModalError(null);
+    setCatalogTabError(null);
+    setFoodEditorMode('add');
+    setFoodDraft({
+      id: `prod-${Date.now()}`,
+      name: '',
+      localName: '',
+      category: categories[0]?.id || 'fresh-vegetables',
+      description: '',
+      storageTips: '',
+      sourcingOrigin: undefined,
+      image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+      inStock: true,
+      isPopular: true,
+      lastPriceUpdated: new Date().toISOString(),
+      variants: [
+        {
+          id: `v-${Date.now()}`,
+          name: '1 Paint Bucket',
+          unit: 'paint bucket',
+          unitAmount: 1,
+          price: 3500,
+          marketPurchaseEstCost: 2700,
+          inStock: true,
+        },
+      ],
+    });
+  };
+
+  const openEditFoodModal = (p: Product) => {
+    setCatalogModalError(null);
+    setCatalogTabError(null);
+    setFoodEditorMode('edit');
+    setFoodDraft({
+      ...p,
+      variants: p.variants.map((v) => ({ ...v })),
+    });
+  };
+
+  const handleFoodImageUpload = async (file: File | undefined) => {
+    if (!file || !foodDraft) return;
+    setIsUploadingImage(true);
+    const res = await uploadCatalogImage(file, 'products');
+    setIsUploadingImage(false);
+    if (res.ok && res.url) {
+      setFoodDraft({ ...foodDraft, image: res.url });
+      showToast('Foodstuff image updated! Click Save to publish.', 'success');
+    } else {
+      showToast(res.error || 'Could not process image file', 'error');
+    }
+  };
+
+  const handleCategoryImageUpload = async (file: File | undefined) => {
+    if (!file || !categoryDraft) return;
+    setIsUploadingImage(true);
+    const res = await uploadCatalogImage(file, 'categories');
+    setIsUploadingImage(false);
+    if (res.ok && res.url) {
+      setCategoryDraft({ ...categoryDraft, image: res.url });
+      showToast('Category cover image updated! Click Save to publish.', 'success');
+    } else {
+      showToast(res.error || 'Could not process image file', 'error');
+    }
+  };
+
+  const openAddCategoryModal = () => {
+    setCatalogModalError(null);
+    setCatalogTabError(null);
+    setCategoryEditorMode('add');
+    setCategoryDraft({
+      name: '',
+      description: '',
+      image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+    });
+  };
+
+  const openEditCategoryModal = (cat: Category) => {
+    setCatalogModalError(null);
+    setCatalogTabError(null);
+    setCategoryEditorMode('edit');
+    setCategoryDraft({ ...cat });
+  };
+
+  const filteredAdminProducts = products.filter((p) => {
+    const matchesSearch =
+      !catalogueSearch.trim() ||
+      p.name.toLowerCase().includes(catalogueSearch.toLowerCase()) ||
+      (p.localName || '').toLowerCase().includes(catalogueSearch.toLowerCase()) ||
+      p.description.toLowerCase().includes(catalogueSearch.toLowerCase());
+    const matchesCat =
+      catalogueCategoryFilter === 'all' || p.category === catalogueCategoryFilter;
+    return matchesSearch && matchesCat;
+  });
+
+  // Customers CRM Filter & Sub-tab state
+  const [crmSubTab, setCrmSubTab] = useState<'directory' | 'subscribers' | 'inquiries'>('directory');
+  const [crmSearch, setCrmSearch] = useState('');
+  const [crmDistrictFilter, setCrmDistrictFilter] = useState('all');
+
+  const filteredCustomers = customers.filter((c) => {
+    const matchesSearch =
+      !crmSearch.trim() ||
+      c.name.toLowerCase().includes(crmSearch.toLowerCase()) ||
+      c.phone.toLowerCase().includes(crmSearch.toLowerCase()) ||
+      c.email.toLowerCase().includes(crmSearch.toLowerCase()) ||
+      c.address.toLowerCase().includes(crmSearch.toLowerCase());
+    const matchesDistrict = crmDistrictFilter === 'all' || c.district === crmDistrictFilter;
+    return matchesSearch && matchesDistrict;
+  });
+
+  const exportCustomersCsv = () => {
+    const headers = [
+      'Name',
+      'WhatsApp Phone',
+      'Email',
+      'Abuja District',
+      'Address',
+      'Landmark',
+      'Total Orders',
+      'Total Spent (NGN)',
+      'Custom Lists',
+      'Marketing Opt-In',
+      'Last Active',
+    ];
+    const escapeCell = (val: string | number | boolean | undefined) =>
+      `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+    const rows = filteredCustomers.map((c) => [
+      c.name,
+      c.phone,
+      c.email,
+      c.district,
+      c.address,
+      c.landmark || '',
+      c.totalOrders,
+      c.totalSpent,
+      c.customListsCount,
+      c.marketingOptIn ? 'Yes' : 'No',
+      new Date(c.lastActivityAt).toISOString(),
+    ]);
+
+    const csv = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `marketbasket-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${filteredCustomers.length} customer records to CSV`, 'success');
+  };
 
   // Staff Persona state
   const [staffRole, setStaffRole] = useState<'lead' | 'shopper' | 'dispatcher'>('lead');
-
-  // Product edit modal state
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [showAddProductModal, setShowAddProductModal] = useState(false);
 
   // Custom request quotation builder modal state
   const [activeRequestForQuoting, setActiveRequestForQuoting] = useState<CustomShoppingRequest | null>(null);
   const [quoteItems, setQuoteItems] = useState<QuotationLineItem[]>([]);
   const [quoteDeliveryFee, setQuoteDeliveryFee] = useState<number>(1500);
-  const [quoteStaffNote, setQuoteStaffNote] = useState<string>('Checked morning market prices at Utako & Wuse. Valid 24 hours.');
+  const [quoteStaffNote, setQuoteStaffNote] = useState<string>('Fresh daily prices verified for your list. Valid 24 hours.');
 
-  // Order detail & sourcing modal state
+  // Custom request fulfilment stage & live customer update modal state
+  const [activeRequestForStageUpdate, setActiveRequestForStageUpdate] = useState<CustomShoppingRequest | null>(null);
+  const [stageUpdateStatus, setStageUpdateStatus] = useState<CustomListStatus>('under_review');
+  const [stageUpdateNote, setStageUpdateNote] = useState<string>('');
+
+  // Order detail, sourcing & dispatch rider modal state (works across Orders AND Delivery tabs)
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<Order | null>(null);
   const [marketCostInput, setMarketCostInput] = useState<number>(0);
+  const [packagingCostInput, setPackagingCostInput] = useState<number>(500);
   const [riderFeePaidInput, setRiderFeePaidInput] = useState<number>(0);
   const [riderNameInput, setRiderNameInput] = useState('');
   const [riderPhoneInput, setRiderPhoneInput] = useState('');
+  const [riderVehicleTypeInput, setRiderVehicleTypeInput] = useState('Dispatch Bike');
   const [riderPlateInput, setRiderPlateInput] = useState('');
+  const [riderEtaInput, setRiderEtaInput] = useState('35 - 45 mins');
+  const [riderDispatchNoteInput, setRiderDispatchNoteInput] = useState('');
+  const [dispatchOutImmediately, setDispatchOutImmediately] = useState<boolean>(false);
+
+  const openRiderAndSourcingModal = (o: Order) => {
+    setSelectedAdminOrder(o);
+    setMarketCostInput(o.sourcing?.actualMarketTotalCost || Math.round(o.subtotal * 0.78));
+    setPackagingCostInput(o.sourcing?.packagingCost || 500);
+    setRiderFeePaidInput(o.sourcing?.riderDeliveryFeePaid || Math.max(1000, o.deliveryFee - 200));
+    setRiderNameInput(o.assignedRider?.name || '');
+    setRiderPhoneInput(o.assignedRider?.phone || '');
+    setRiderVehicleTypeInput(o.assignedRider?.vehicleType || 'Dispatch Bike');
+    setRiderPlateInput(o.assignedRider?.vehiclePlate || '');
+    setRiderEtaInput(o.assignedRider?.eta || '35 - 45 mins');
+    setRiderDispatchNoteInput(o.assignedRider?.dispatchNote || '');
+    setDispatchOutImmediately(o.orderStatus === 'out_for_delivery');
+  };
+
+  const openCustomStageModal = (req: CustomShoppingRequest) => {
+    setActiveRequestForStageUpdate(req);
+    const nextSuggested: CustomListStatus =
+      req.status === 'submitted'
+        ? 'under_review'
+        : req.status === 'under_review'
+        ? 'market_survey'
+        : req.status;
+    setStageUpdateStatus(nextSuggested);
+    setStageUpdateNote('');
+  };
 
   // Substitution & Refund Modal state
   const [orderForSubstitution, setOrderForSubstitution] = useState<Order | null>(null);
@@ -74,18 +337,50 @@ export const AdminDashboard: React.FC = () => {
   const [refundAmount, setRefundAmount] = useState<number>(3500);
   const [substitutionNote, setSubstitutionNote] = useState('Customer contacted and approved change via phone.');
 
-  // Calculations for Overview
+  // Calculations for Overview & Role Queues
   const totalRevenue = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.subtotal : 0), 0);
   const totalDeliveryCollected = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.deliveryFee : 0), 0);
   const totalMarketCost = orders.reduce((sum, o) => sum + (o.sourcing?.actualMarketTotalCost || 0), 0);
   const totalPackaging = orders.reduce((sum, o) => sum + (o.sourcing?.packagingCost || 0), 0);
   const totalGrossContribution = orders.reduce((sum, o) => sum + (o.sourcing?.netContribution || 0), 0);
-  
-  const pendingProcessingCount = orders.filter(o => o.orderStatus === 'order_received' || o.orderStatus === 'payment_confirmed').length;
-  const shoppingInProgressCount = orders.filter(o => o.orderStatus === 'shopping_in_progress').length;
-  const awaitingDispatchCount = orders.filter(o => o.orderStatus === 'checked_and_packed' || o.orderStatus === 'awaiting_dispatch').length;
-  const customRequestsPendingQuote = customRequests.filter(r => r.status === 'submitted' || r.status === 'under_review').length;
-  const lowStockCount = products.filter(p => !p.inStock).length;
+
+  const newOrdersCount = orders.filter(
+    (o) => o.orderStatus === 'order_received' || o.orderStatus === 'payment_confirmed'
+  ).length;
+  const shoppingInProgressCount = orders.filter(
+    (o) => o.orderStatus === 'shopping_in_progress'
+  ).length;
+  const packedAwaitingDispatchCount = orders.filter(
+    (o) => o.orderStatus === 'checked_and_packed' || o.orderStatus === 'awaiting_dispatch'
+  ).length;
+  const outForDeliveryCount = orders.filter(
+    (o) => o.orderStatus === 'out_for_delivery'
+  ).length;
+  const deliveredOrdersCount = orders.filter((o) => o.orderStatus === 'delivered').length;
+  const activeOrders = orders.filter(
+    (o) => !['delivered', 'cancelled', 'refunded'].includes(o.orderStatus)
+  );
+  const activeFulfilmentCount = activeOrders.length;
+  const unassignedActiveRidersCount = activeOrders.filter((o) => !o.assignedRider).length;
+
+  const customRequestsPendingQuote = customRequests.filter(
+    (r) => r.status === 'submitted' || r.status === 'under_review' || r.status === 'market_survey'
+  ).length;
+  const customRequestsAwaitingApproval = customRequests.filter(
+    (r) => r.status === 'quotation_ready'
+  ).length;
+  const customRequestsApprovedCount = customRequests.filter(
+    (r) => r.status === 'approved'
+  ).length;
+
+  const shopperQueueOrders = orders.filter((o) =>
+    ['order_received', 'payment_confirmed', 'shopping_in_progress', 'checked_and_packed'].includes(
+      o.orderStatus
+    )
+  );
+  const dispatchQueueOrders = orders.filter((o) =>
+    ['checked_and_packed', 'awaiting_dispatch', 'out_for_delivery'].includes(o.orderStatus)
+  );
 
   // Handle open quotation builder
   const openQuotationBuilder = (req: CustomShoppingRequest) => {
@@ -114,13 +409,13 @@ export const AdminDashboard: React.FC = () => {
         unitPrice: estPrice,
         itemSubtotal: estPrice * qtyNumber,
         availability: 'available',
-        sourcingMarket: 'Utako Market & Wuse Market',
-        staffComment: 'Inspected and priced from morning supply',
+        sourcingMarket: 'MarketBasket Abuja Network',
+        staffComment: 'Inspected and priced from today\'s fresh supply',
       };
     });
 
     setQuoteItems(initialLineItems);
-    setQuoteStaffNote(`Market prices checked at Utako Market for ${req.customerName}.`);
+    setQuoteStaffNote(`Fresh daily pricing verified for ${req.customerName}. Valid 24 hours.`);
   };
 
   const handleUpdateQuoteItemPrice = (id: string, newUnitPrice: number) => {
@@ -165,173 +460,514 @@ export const AdminDashboard: React.FC = () => {
     setOrderForSubstitution(null);
   };
 
+  const allNavItems: {
+    id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'sourcing-margins';
+    label: string;
+    count?: number;
+    roles: ('lead' | 'shopper' | 'dispatcher')[];
+    icon: React.ReactNode;
+  }[] = [
+    { id: 'overview', label: 'Overview', roles: ['lead', 'shopper', 'dispatcher'], icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'orders', label: 'Order Fulfilment', count: activeFulfilmentCount || orders.length, roles: ['lead', 'shopper', 'dispatcher'], icon: <Package className="w-4 h-4" /> },
+    { id: 'custom-requests', label: 'Custom Lists', count: customRequests.length, roles: ['lead', 'shopper'], icon: <ClipboardList className="w-4 h-4" /> },
+    { id: 'delivery', label: 'Delivery & Dispatch', count: dispatchQueueOrders.length || orders.length, roles: ['lead', 'dispatcher'], icon: <Truck className="w-4 h-4" /> },
+    { id: 'customers', label: 'Customers CRM', count: customers.length, roles: ['lead'], icon: <Users className="w-4 h-4" /> },
+    { id: 'products', label: 'Catalogue & Categories', count: products.length, roles: ['lead', 'shopper'], icon: <ShoppingBag className="w-4 h-4" /> },
+    { id: 'sourcing-margins', label: 'Margins & Costs', roles: ['lead'], icon: <DollarSign className="w-4 h-4" /> },
+  ];
+
+  const navItems = allNavItems.filter((item) => item.roles.includes(staffRole));
+
+  const roleMeta = {
+    lead: {
+      title: 'Lead Manager',
+      subtitle: 'Full access — revenue, margins, CRM, catalogue, picking & dispatch',
+    },
+    shopper: {
+      title: 'Shopper Desk',
+      subtitle: 'Order picking, quality packing, custom-list quotes & stock availability',
+    },
+    dispatcher: {
+      title: 'Dispatch Desk',
+      subtitle: 'Rider assignment, dispatch handoff & delivery confirmation across Abuja',
+    },
+  }[staffRole];
+
+  const handleSwitchRole = (nextRole: 'lead' | 'shopper' | 'dispatcher') => {
+    setStaffRole(nextRole);
+    const allowed = allNavItems.filter((item) => item.roles.includes(nextRole)).map((i) => i.id);
+    if (!allowed.includes(activeSection)) {
+      setActiveSection('overview');
+    }
+  };
+
+  const activeNavMeta = navItems.find((n) => n.id === activeSection) || navItems[0];
+
   return (
-    <div className="py-8 bg-[#FAF8F5] min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
-        {/* Admin Header Banner with Staff Persona */}
-        <div className="bg-[#0f3e2e] text-white rounded-3xl p-6 sm:p-8 shadow-lg mb-8 space-y-4">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-emerald-900/80">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-amber-400 text-stone-900 flex items-center justify-center font-black shadow-md">
-                <ShieldCheck className="w-7 h-7" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-black font-display tracking-tight">
-                    MarketBasket Operations Desk
-                  </h1>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-400 text-stone-900">
-                    Staff Portal
+    <div className="min-h-screen bg-[#F6F3EC] flex flex-col lg:flex-row">
+      {/* Desktop Left Sidebar Rail (Deep Forest #0f3e2e) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0f3e2e] text-white border-r border-emerald-950 lg:sticky lg:top-0 lg:h-screen">
+        {/* Brand Header */}
+        <div className="px-5 py-5 border-b border-white/10">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#E67E22] text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold font-display tracking-tight truncate">
+                MarketBasket
+              </p>
+              <p className="text-[10px] text-emerald-300/80 uppercase tracking-[0.14em] font-semibold">
+                Operations Desk
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="mt-4 flex items-center gap-2 text-[11px] text-emerald-200/90 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5"
+            title={lastSyncedAt ? `Auto-synced at ${new Date(lastSyncedAt).toLocaleTimeString()}` : 'Automatic live sync'}
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${isLiveDatabase ? 'bg-emerald-400' : 'bg-stone-400'}`} />
+            <span className="font-medium truncate">
+              {isLiveDatabase ? 'Supabase Live Sync' : 'Local Mode'}
+            </span>
+          </div>
+        </div>
+
+        {/* Vertical Navigation */}
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {navItems.map((item) => {
+            const isActive = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveSection(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-white text-[#0f3e2e] font-bold'
+                    : 'text-emerald-100/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className={isActive ? 'text-[#E67E22]' : 'text-emerald-300/80'}>
+                    {item.icon}
                   </span>
-                </div>
-                <p className="text-xs text-emerald-200 mt-0.5">
-                  Abuja Local Sourcing, Utako & Wuse Wholesale Market Runs, Rider Dispatches & Unit Pricing
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {typeof item.count === 'number' && (
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded num ${
+                      isActive ? 'bg-[#EBF4EE] text-[#0f3e2e]' : 'bg-white/10 text-emerald-200'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Signed-In Staff & Quick Actions */}
+        <div className="p-4 border-t border-white/10 space-y-3 text-xs">
+          <div className="px-1">
+            <p className="font-bold text-white truncate">{adminUser?.name || 'Operations Owner'}</p>
+            {adminUser?.email && (
+              <p className="text-[11px] text-emerald-300/75 truncate">{adminUser.email}</p>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={exitAdminToStorefront}
+              className="bg-white/10 hover:bg-white/15 text-emerald-100 text-[11px] font-semibold px-2.5 py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Storefront</span>
+            </button>
+            <button
+              onClick={logoutAdmin}
+              className="bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 text-[11px] font-semibold px-2.5 py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+              title="Sign out of Admin Operations Desk"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Workspace Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Mobile/Tablet Top Bar */}
+        <div className="lg:hidden bg-[#0f3e2e] text-white px-4 py-3.5 border-b border-emerald-950">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#E67E22] text-white flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold font-display truncate">MarketBasket Ops</p>
+                <p className="text-[10px] text-emerald-300/80 flex items-center gap-1">
+                  <span className={`w-1.5 h-1.5 rounded-full ${isLiveDatabase ? 'bg-emerald-400' : 'bg-stone-400'}`} />
+                  <span>{isLiveDatabase ? 'Live Sync' : 'Local Mode'}</span>
                 </p>
               </div>
             </div>
-
-            <button
-              onClick={() => setIsAdminMode(false)}
-              className="bg-white/10 hover:bg-white/20 text-emerald-100 text-xs font-bold px-4 py-2.5 rounded-xl transition-all border border-white/20 flex items-center gap-2"
-            >
-              <Eye className="w-4 h-4 text-emerald-300" />
-              <span>Switch to Storefront View</span>
-            </button>
-          </div>
-
-          {/* Staff Persona & Role Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-emerald-200">
-              <User className="w-4 h-4 text-amber-400" />
-              <span className="font-semibold text-white">Logged in as:</span>
-              <span className="font-bold text-amber-300">Mallam Musa Sadiq</span>
-              <span className="text-emerald-400">({staffRole === 'lead' ? 'Operations Lead' : staffRole === 'shopper' ? 'Utako Shopper' : 'Dispatch Coordinator'})</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 bg-emerald-950/60 p-1 rounded-xl border border-emerald-800">
-              <span className="text-[11px] text-emerald-300 px-2 font-semibold">Switch Persona:</span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
-                type="button"
-                onClick={() => setStaffRole('lead')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                  staffRole === 'lead' ? 'bg-amber-400 text-stone-900' : 'text-emerald-200 hover:text-white'
-                }`}
+                onClick={exitAdminToStorefront}
+                className="bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1"
               >
-                Lead Manager
+                <Eye className="w-3.5 h-3.5" />
+                <span>Store</span>
               </button>
               <button
-                type="button"
-                onClick={() => setStaffRole('shopper')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                  staffRole === 'shopper' ? 'bg-amber-400 text-stone-900' : 'text-emerald-200 hover:text-white'
-                }`}
+                onClick={logoutAdmin}
+                className="bg-rose-500/25 text-rose-100 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg"
+                title="Sign out"
               >
-                Market Shopper
-              </button>
-              <button
-                type="button"
-                onClick={() => setStaffRole('dispatcher')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                  staffRole === 'dispatcher' ? 'bg-amber-400 text-stone-900' : 'text-emerald-200 hover:text-white'
-                }`}
-              >
-                Rider Dispatcher
+                <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
+
+          {/* Mobile Horizontal Nav */}
+          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setActiveSection(item.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1.5 transition-colors ${
+                  activeSection === item.id
+                    ? 'bg-white text-[#0f3e2e] font-bold'
+                    : 'bg-white/10 text-emerald-100'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Admin Section Tabs (All 6 core operational modules) */}
-        <div className="flex border-b border-stone-200 mb-8 space-x-2 sm:space-x-3 overflow-x-auto text-xs sm:text-sm font-bold pb-1">
-          {[
-            { id: 'overview', label: 'Overview Metrics', icon: <TrendingUp className="w-4 h-4" /> },
-            { id: 'orders', label: `Order Fulfilment (${orders.length})`, icon: <Package className="w-4 h-4" /> },
-            { id: 'custom-requests', label: `Custom Lists Desk (${customRequests.length})`, icon: <ClipboardList className="w-4 h-4" /> },
-            { id: 'delivery', label: `Delivery & Dispatch (${orders.length})`, icon: <Truck className="w-4 h-4" /> },
-            { id: 'products', label: `Catalogue & Prices (${products.length})`, icon: <ShoppingBag className="w-4 h-4" /> },
-            { id: 'sourcing-margins', label: 'Sourcing & Margins', icon: <DollarSign className="w-4 h-4" /> },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSection(tab.id as any)}
-              className={`px-4 py-2.5 rounded-xl flex items-center gap-2 shrink-0 transition-all ${
-                activeSection === tab.id
-                  ? 'bg-[#0f3e2e] text-white shadow-xs'
-                  : 'bg-white text-stone-600 hover:text-stone-900 hover:bg-stone-100 border border-stone-200'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
-        </div>
+        {/* Crisp Workspace Top Header Bar */}
+        <header className="bg-white border-b border-stone-200 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
+              {roleMeta.title} &middot; {roleMeta.subtitle}
+            </p>
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
+              {activeNavMeta.label}
+            </h1>
+          </div>
 
-        {/* SECTION 1: OVERVIEW METRICS */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[11px] font-medium text-stone-400 hidden sm:inline">Workspace view:</span>
+            <div className="flex items-center bg-[#F6F3EC] p-0.5 rounded-lg border border-stone-200">
+              {(
+                [
+                  { id: 'lead', label: 'Lead' },
+                  { id: 'shopper', label: 'Shopper' },
+                  { id: 'dispatcher', label: 'Dispatch' },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => handleSwitchRole(r.id)}
+                  className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    staffRole === r.id
+                      ? 'bg-[#0f3e2e] text-white'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Workspace Canvas */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+
+        {/* SECTION 1: OVERVIEW METRICS (Adapts Live to Lead / Shopper / Dispatch Role) */}
         {activeSection === 'overview' && (
-          <div className="space-y-8">
-            {/* Top Metric Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                  Product Revenue
-                </span>
-                <span className="text-2xl font-black text-[#0f3e2e] mt-1 block">
-                  ₦{totalRevenue.toLocaleString()}
-                </span>
-                <span className="text-[11px] text-stone-500 mt-1 block">
-                  From {orders.length} confirmed orders
-                </span>
-              </div>
+          <div className="space-y-6">
+            {/* Architectural Hairline-Divided 4-Metric KPI Strip */}
+            {staffRole === 'lead' && (
+              <div className="bg-white rounded-xl border border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('sourcing-margins')}
+                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
+                >
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                    Product Revenue
+                  </span>
+                  <span className="text-2xl font-extrabold text-[#0f3e2e] mt-1.5 block num">
+                    ₦{totalRevenue.toLocaleString()}
+                  </span>
+                  <span className="text-[11px] text-stone-500 mt-1 block num">
+                    From {orders.length} {orders.length === 1 ? 'order' : 'orders'} &middot; {deliveredOrdersCount} delivered
+                  </span>
+                </button>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                  Gross Contribution Margin
-                </span>
-                <span className="text-2xl font-black text-emerald-600 mt-1 block">
-                  ₦{totalGrossContribution.toLocaleString()}
-                </span>
-                <span className="text-[11px] text-stone-500 mt-1 block">
-                  Revenue minus actual market costs & packaging
-                </span>
-              </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('sourcing-margins')}
+                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
+                >
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                    Gross Contribution
+                  </span>
+                  <span className="text-2xl font-extrabold text-emerald-700 mt-1.5 block num">
+                    ₦{totalGrossContribution.toLocaleString()}
+                  </span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">
+                    After procurement &amp; packaging
+                  </span>
+                </button>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                  Active Sourcing & Packing
-                </span>
-                <span className="text-2xl font-black text-[#E67E22] mt-1 block">
-                  {shoppingInProgressCount + awaitingDispatchCount}
-                </span>
-                <span className="text-[11px] text-stone-500 mt-1 block">
-                  {shoppingInProgressCount} at market, {awaitingDispatchCount} in dispatch
-                </span>
-              </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('orders')}
+                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
+                >
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                    Active Fulfilment
+                  </span>
+                  <span className="text-2xl font-extrabold text-[#E67E22] mt-1.5 block num">
+                    {activeFulfilmentCount}
+                  </span>
+                  <span className="text-[11px] text-stone-500 mt-1 block num">
+                    {newOrdersCount + shoppingInProgressCount} picking &middot; {packedAwaitingDispatchCount} packed &middot; {outForDeliveryCount} in transit
+                  </span>
+                </button>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                  Custom Lists Awaiting Quote
-                </span>
-                <span className="text-2xl font-black text-purple-700 mt-1 block">
-                  {customRequestsPendingQuote}
-                </span>
-                <span className="text-[11px] text-stone-500 mt-1 block">
-                  Requires staff market price verification
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('custom-requests')}
+                  className="p-5 text-left hover:bg-[#FAF8F4] transition-colors"
+                >
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                    Lists Awaiting Quote
+                  </span>
+                  <span className="text-2xl font-extrabold text-stone-900 mt-1.5 block num">
+                    {customRequestsPendingQuote}
+                  </span>
+                  <span className="text-[11px] text-stone-500 mt-1 block num">
+                    {customRequestsAwaitingApproval} quoted &middot; {customRequestsApprovedCount} approved ({customRequests.length} total)
+                  </span>
+                </button>
               </div>
+            )}
 
-            </div>
+            {staffRole === 'shopper' && (
+              <div className="bg-white rounded-xl border border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200">
+                <button type="button" onClick={() => setActiveSection('orders')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">New Orders to Pick</span>
+                  <span className="text-2xl font-extrabold text-[#E67E22] mt-1.5 block num">{newOrdersCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Paid &amp; awaiting shopper start</span>
+                </button>
+                <button type="button" onClick={() => setActiveSection('orders')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Shopping in Progress</span>
+                  <span className="text-2xl font-extrabold text-[#0f3e2e] mt-1.5 block num">{shoppingInProgressCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Currently being hand-picked</span>
+                </button>
+                <button type="button" onClick={() => setActiveSection('orders')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Packed for Dispatch</span>
+                  <span className="text-2xl font-extrabold text-emerald-700 mt-1.5 block num">{packedAwaitingDispatchCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Ready for rider handoff</span>
+                </button>
+                <button type="button" onClick={() => setActiveSection('custom-requests')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Custom Lists to Price</span>
+                  <span className="text-2xl font-extrabold text-stone-900 mt-1.5 block num">{customRequestsPendingQuote}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block num">{customRequests.length} total lists in desk</span>
+                </button>
+              </div>
+            )}
+
+            {staffRole === 'dispatcher' && (
+              <div className="bg-white rounded-xl border border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200">
+                <button type="button" onClick={() => setActiveSection('delivery')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Ready for Pickup</span>
+                  <span className="text-2xl font-extrabold text-[#E67E22] mt-1.5 block num">{packedAwaitingDispatchCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Packed &amp; waiting for rider</span>
+                </button>
+                <button type="button" onClick={() => setActiveSection('delivery')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Out for Delivery</span>
+                  <span className="text-2xl font-extrabold text-blue-700 mt-1.5 block num">{outForDeliveryCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Riders currently in transit</span>
+                </button>
+                <button type="button" onClick={() => setActiveSection('delivery')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Needs Rider Assigned</span>
+                  <span className="text-2xl font-extrabold text-rose-700 mt-1.5 block num">{unassignedActiveRidersCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Active orders without rider</span>
+                </button>
+                <button type="button" onClick={() => setActiveSection('delivery')} className="p-5 text-left hover:bg-[#FAF8F4] transition-colors">
+                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">Delivered Orders</span>
+                  <span className="text-2xl font-extrabold text-emerald-700 mt-1.5 block num">{deliveredOrdersCount}</span>
+                  <span className="text-[11px] text-stone-500 mt-1 block">Completed drop-offs</span>
+                </button>
+              </div>
+            )}
+
+            {/* ROLE-FOCUSED LIVE ACTION QUEUE (Shopper or Dispatch) */}
+            {staffRole === 'shopper' && (
+              <div className="bg-white rounded-xl p-6 border border-stone-200 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+                  <div>
+                    <h3 className="font-bold text-sm text-stone-900">Shopper Picking &amp; Packing Queue</h3>
+                    <p className="text-xs text-stone-500">Advance orders step-by-step from picking to dispatch handoff</p>
+                  </div>
+                  <button onClick={() => setActiveSection('orders')} className="text-xs font-bold text-[#0f3e2e] hover:text-[#E67E22]">
+                    All Orders &rarr;
+                  </button>
+                </div>
+
+                {shopperQueueOrders.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-4">
+                    All current orders are already handed to dispatch or delivered. Check <strong>Custom Lists</strong> for any new price requests.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-stone-100 text-xs">
+                    {shopperQueueOrders.map((o) => (
+                      <div key={o.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-stone-900">{o.orderNumber}</span>
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 text-[#C85A17]">
+                              {o.orderStatus.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <p className="text-stone-600 mt-1">
+                            {o.items.map((it) => `${it.quantity}× ${it.productName} (${it.variantName})`).join(', ')}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {(o.orderStatus === 'order_received' || o.orderStatus === 'payment_confirmed') && (
+                            <button
+                              onClick={() => updateOrderStatus(o.id, 'shopping_in_progress', 'Personal shopper started hand-picking foodstuffs')}
+                              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3 py-1.5 rounded-lg font-bold"
+                            >
+                              Start Shopping
+                            </button>
+                          )}
+                          {o.orderStatus === 'shopping_in_progress' && (
+                            <button
+                              onClick={() => updateOrderStatus(o.id, 'checked_and_packed', 'All foodstuffs quality-checked and packed in sanitized crates')}
+                              className="bg-[#E67E22] hover:bg-[#D35400] text-white px-3 py-1.5 rounded-lg font-bold"
+                            >
+                              Mark Checked &amp; Packed
+                            </button>
+                          )}
+                          {o.orderStatus === 'checked_and_packed' && (
+                            <button
+                              onClick={() => updateOrderStatus(o.id, 'awaiting_dispatch', 'Order packed and queued for Abuja dispatch rider')}
+                              className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-lg font-bold"
+                            >
+                              Hand Off to Dispatch
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {staffRole === 'dispatcher' && (
+              <div className="bg-white rounded-xl p-6 border border-stone-200 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+                  <div>
+                    <h3 className="font-bold text-sm text-stone-900">Active Abuja Dispatch Queue</h3>
+                    <p className="text-xs text-stone-500">Assign riders, dispatch packed baskets, and confirm doorstep delivery</p>
+                  </div>
+                  <button onClick={() => setActiveSection('delivery')} className="text-xs font-bold text-[#0f3e2e] hover:text-[#E67E22]">
+                    Full Dispatch Board &rarr;
+                  </button>
+                </div>
+
+                {dispatchQueueOrders.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-4">
+                    No active orders waiting for pickup or in transit right now.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-stone-100 text-xs">
+                    {dispatchQueueOrders.map((o) => (
+                      <div key={o.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-stone-900">{o.orderNumber}</span>
+                            <span className="text-[10px] font-semibold bg-[#EBF4EE] text-[#0f3e2e] px-2 py-0.5 rounded">
+                              {o.customer.district}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-blue-800">
+                              {o.orderStatus.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <p className="text-stone-600 mt-1">
+                            {o.customer.name} &middot; {o.customer.address}
+                          </p>
+                          <p className="text-[11px] text-stone-500 mt-0.5">
+                            {o.assignedRider
+                              ? `Rider: ${o.assignedRider.name} (${o.assignedRider.phone})`
+                              : 'No rider assigned yet'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => openRiderAndSourcingModal(o)}
+                            className="bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 px-3 py-1.5 rounded-lg font-bold"
+                          >
+                            {o.assignedRider ? 'Edit Rider' : 'Assign Rider'}
+                          </button>
+                          {o.assignedRider && o.orderStatus !== 'out_for_delivery' && (
+                            <button
+                              onClick={() =>
+                                updateOrderStatus(
+                                  o.id,
+                                  'out_for_delivery',
+                                  `Rider ${o.assignedRider!.name} (${o.assignedRider!.phone}) departed hub with order`
+                                )
+                              }
+                              className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg font-bold"
+                            >
+                              Dispatch Now
+                            </button>
+                          )}
+                          {o.orderStatus === 'out_for_delivery' && (
+                            <button
+                              onClick={() =>
+                                updateOrderStatus(
+                                  o.id,
+                                  'delivered',
+                                  `Order delivered safely to ${o.customer.name} in ${o.customer.district}`
+                                )
+                              }
+                              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3 py-1.5 rounded-lg font-bold"
+                            >
+                              Mark Delivered
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Quick Overview Tables */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-              
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Recent Orders Overview (7 cols) */}
-              <div className="lg:col-span-7 bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
+              <div className="lg:col-span-7 bg-white rounded-xl p-6 border border-stone-200 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                   <h3 className="font-bold text-sm text-stone-900">Recent Customer Orders</h3>
-                  <button onClick={() => setActiveSection('orders')} className="text-xs font-bold text-[#0f3e2e] hover:underline">
-                    Manage Orders →
+                  <button onClick={() => setActiveSection('orders')} className="text-xs font-bold text-[#0f3e2e] hover:text-[#E67E22] transition-colors">
+                    Manage Orders &rarr;
                   </button>
                 </div>
 
@@ -341,16 +977,18 @@ export const AdminDashboard: React.FC = () => {
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-stone-900">{o.orderNumber}</span>
-                          <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
+                          <span className="text-[10px] font-semibold text-emerald-900 bg-[#EBF4EE] px-2 py-0.5 rounded">
                             {o.customer.district}
                           </span>
                         </div>
-                        <p className="text-stone-500 text-[11px] mt-0.5">{o.customer.name} • {o.items.length} items</p>
+                        <p className="text-stone-500 text-[11px] mt-0.5 num">
+                          {o.customer.name} &middot; {o.items.length} {o.items.length === 1 ? 'item' : 'items'}
+                        </p>
                       </div>
 
                       <div className="text-right">
-                        <span className="font-black text-[#0f3e2e]">₦{o.total.toLocaleString()}</span>
-                        <span className="block text-[10px] uppercase font-bold text-amber-700 mt-0.5">
+                        <span className="font-extrabold text-[#0f3e2e] num">₦{o.total.toLocaleString()}</span>
+                        <span className="block text-[10px] uppercase font-bold text-[#C85A17] mt-0.5">
                           {o.orderStatus.replace(/_/g, ' ')}
                         </span>
                       </div>
@@ -360,10 +998,10 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               {/* Custom Shopping Requests Awaiting Action (5 cols) */}
-              <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
+              <div className="lg:col-span-5 bg-white rounded-xl p-6 border border-stone-200 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                   <h3 className="font-bold text-sm text-stone-900">Incoming Custom Lists</h3>
-                  <button onClick={() => setActiveSection('custom-requests')} className="text-xs font-bold text-[#E67E22] hover:underline">
+                  <button onClick={() => setActiveSection('custom-requests')} className="text-xs font-bold text-[#C85A17] hover:underline">
                     Prepare Quotes →
                   </button>
                 </div>
@@ -404,7 +1042,7 @@ export const AdminDashboard: React.FC = () => {
         {/* SECTION 2: ORDER MANAGEMENT */}
         {activeSection === 'orders' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-4">
+            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-bold text-stone-900">Order Management & Fulfilment</h2>
@@ -475,17 +1113,10 @@ export const AdminDashboard: React.FC = () => {
                             Sub / Refund
                           </button>
                           <button
-                            onClick={() => {
-                              setSelectedAdminOrder(o);
-                              setMarketCostInput(o.sourcing?.actualMarketTotalCost || Math.round(o.subtotal * 0.78));
-                              setRiderFeePaidInput(o.sourcing?.riderDeliveryFeePaid || o.deliveryFee);
-                              setRiderNameInput(o.assignedRider?.name || '');
-                              setRiderPhoneInput(o.assignedRider?.phone || '');
-                              setRiderPlateInput(o.assignedRider?.vehiclePlate || '');
-                            }}
+                            onClick={() => openRiderAndSourcingModal(o)}
                             className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg"
                           >
-                            Sourcing Cost & Rider
+                            {o.assignedRider ? 'Edit Rider / Cost' : 'Assign Rider & Cost'}
                           </button>
                         </td>
                       </tr>
@@ -498,7 +1129,7 @@ export const AdminDashboard: React.FC = () => {
             {/* Substitution & Refund Modal */}
             {orderForSubstitution && (
               <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl w-full max-w-lg p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
+                <div className="bg-white rounded-2xl w-full max-w-lg p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
                       <h3 className="font-bold text-stone-900 text-base">
@@ -572,7 +1203,7 @@ export const AdminDashboard: React.FC = () => {
                           type="text"
                           value={substitutionNote}
                           onChange={(e) => setSubstitutionNote(e.target.value)}
-                          placeholder="e.g. Quality did not meet standard at Utako market; refunded."
+                          placeholder="e.g. Today's batch did not meet our freshness standard; item refunded."
                           className="w-full p-2.5 rounded-xl border border-stone-300"
                         />
                       </div>
@@ -598,141 +1229,17 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
             )}
-
-            {/* Sourcing & Rider Modal */}
-            {selectedAdminOrder && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl w-full max-w-xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl">
-                  <div className="flex items-center justify-between pb-3 border-b border-stone-200">
-                    <div>
-                      <h3 className="font-bold text-stone-900 text-base">
-                        Sourcing & Rider Assignment: {selectedAdminOrder.orderNumber}
-                      </h3>
-                      <p className="text-xs text-stone-500">Record market procurement costs and dispatch rider</p>
-                    </div>
-                    <button onClick={() => setSelectedAdminOrder(null)} className="p-1.5 rounded-full hover:bg-stone-100">
-                      <X className="w-5 h-5 text-stone-500" />
-                    </button>
-                  </div>
-
-                  {/* Sourcing Cost Inputs */}
-                  <div className="space-y-3 text-xs">
-                    <h4 className="font-bold text-stone-800 uppercase tracking-wider">1. Sourcing Financials</h4>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-stone-600 mb-1 font-semibold">Actual Market Sourcing Cost (₦):</label>
-                        <input
-                          type="number"
-                          value={marketCostInput}
-                          onChange={(e) => setMarketCostInput(Number(e.target.value))}
-                          className="w-full p-2.5 rounded-xl border border-stone-300 font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-stone-600 mb-1 font-semibold">Packaging Expenses (₦):</label>
-                        <input
-                          type="number"
-                          defaultValue={selectedAdminOrder.sourcing?.packagingCost || 500}
-                          id="pkg-cost-input"
-                          className="w-full p-2.5 rounded-xl border border-stone-300 font-bold"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="p-3 bg-stone-50 rounded-xl flex justify-between font-bold text-xs">
-                      <span>Customer Product Revenue: ₦{selectedAdminOrder.subtotal.toLocaleString()}</span>
-                      <span className="text-emerald-700">
-                        Net Contribution: ₦{(selectedAdminOrder.subtotal - marketCostInput - 500).toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Rider Assignment */}
-                  <div className="space-y-3 text-xs pt-3 border-t border-stone-200">
-                    <h4 className="font-bold text-stone-800 uppercase tracking-wider">2. Dispatch Rider</h4>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-stone-600 mb-1 font-semibold">Rider Name:</label>
-                        <input
-                          type="text"
-                          value={riderNameInput}
-                          onChange={(e) => setRiderNameInput(e.target.value)}
-                          placeholder="e.g. Musa Abdullahi"
-                          className="w-full p-2.5 rounded-xl border border-stone-300"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-stone-600 mb-1 font-semibold">Rider Phone:</label>
-                        <input
-                          type="text"
-                          value={riderPhoneInput}
-                          onChange={(e) => setRiderPhoneInput(e.target.value)}
-                          placeholder="e.g. +234 814 209 1187"
-                          className="w-full p-2.5 rounded-xl border border-stone-300"
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label className="block text-stone-600 mb-1 font-semibold">Delivery Fee Paid to Rider (₦):</label>
-                        <input
-                          type="number"
-                          value={riderFeePaidInput}
-                          onChange={(e) => setRiderFeePaidInput(Number(e.target.value))}
-                          className="w-full p-2.5 rounded-xl border border-stone-300 font-bold"
-                        />
-                        <span className="text-[10px] text-stone-500 mt-1 block">
-                          Customer charged: ₦{selectedAdminOrder.deliveryFee.toLocaleString()}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Save button */}
-                  <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAdminOrder(null)}
-                      className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-100"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const pkgInput = document.getElementById('pkg-cost-input') as HTMLInputElement;
-                        const pkgCost = pkgInput ? Number(pkgInput.value) : 500;
-                        updateOrderSourcing(selectedAdminOrder.id, {
-                          actualMarketTotalCost: marketCostInput,
-                          packagingCost: pkgCost,
-                          riderDeliveryFeePaid: riderFeePaidInput,
-                        });
-                        if (riderNameInput.trim()) {
-                          assignRider(selectedAdminOrder.id, {
-                            name: riderNameInput,
-                            phone: riderPhoneInput,
-                            vehiclePlate: riderPlateInput || 'ABJ-342-XP',
-                          });
-                        }
-                        setSelectedAdminOrder(null);
-                      }}
-                      className="bg-[#0f3e2e] text-white text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-[#16533f]"
-                    >
-                      Save Sourcing & Dispatch
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
         {/* SECTION 3: CUSTOM SHOPPING REQUESTS DESK */}
         {activeSection === 'custom-requests' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-4">
+            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-stone-900">Custom Shopping List Desk</h2>
                 <p className="text-xs text-stone-500">
-                  Review custom foodstuff lists, verify daily vendor pricing at Utako and Wuse, and generate quotations.
+                  Update customer fulfilment stages live as shoppers inspect Utako & Wuse markets, send status notes, and issue itemized quotations.
                 </p>
               </div>
 
@@ -740,52 +1247,89 @@ export const AdminDashboard: React.FC = () => {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
-                      <th className="p-3">Request Number & Date</th>
+                      <th className="p-3">Request & Date</th>
                       <th className="p-3">Customer & Abuja Address</th>
                       <th className="p-3">Requested Items</th>
-                      <th className="p-3">Quotation Status</th>
-                      <th className="p-3 text-right">Action</th>
+                      <th className="p-3">Fulfilment Stage & Live Note</th>
+                      <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {customRequests.map((req) => (
+                    {customRequests.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-8 text-center text-stone-400">
+                          No custom shopping lists yet. New customer lists will appear here automatically.
+                        </td>
+                      </tr>
+                    ) : customRequests.map((req) => {
+                      const latestUpdate = req.statusHistory && req.statusHistory.length > 0
+                        ? req.statusHistory[req.statusHistory.length - 1]
+                        : null;
+                      const stageMeta = CUSTOM_LIST_STAGES.find((s) => s.key === req.status);
+
+                      return (
                       <tr key={req.id} className="hover:bg-stone-50 transition-colors">
                         <td className="p-3">
                           <p className="font-mono font-bold text-stone-900">{req.requestNumber}</p>
                           <p className="text-[10px] text-stone-400">{new Date(req.createdAt).toLocaleString()}</p>
+                          {req.linkedOrderNumber && (
+                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px] font-bold">
+                              Order: {req.linkedOrderNumber}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3">
                           <p className="font-bold text-stone-900">{req.customerName}</p>
                           <p className="text-stone-500">{req.phone}</p>
                           <p className="text-[#0f3e2e] font-semibold">📍 {req.district}</p>
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 max-w-xs">
                           <p className="font-bold text-stone-800">{req.items.length} items</p>
                           <p className="text-[11px] text-stone-500 line-clamp-2">
                             {req.items.map(i => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
                           </p>
                         </td>
-                        <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        <td className="p-3 max-w-xs">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                             req.status === 'approved' 
                               ? 'bg-emerald-100 text-emerald-900' 
                               : req.status === 'quotation_ready'
                               ? 'bg-amber-100 text-amber-900'
+                              : req.status === 'market_survey'
+                              ? 'bg-blue-100 text-blue-900'
+                              : req.status === 'declined'
+                              ? 'bg-rose-100 text-rose-900'
                               : 'bg-purple-100 text-purple-900'
                           }`}>
-                            {req.status.replace(/_/g, ' ')}
+                            {stageMeta?.label || req.status.replace(/_/g, ' ')}
                           </span>
+                          {latestUpdate && (
+                            <p className="text-[11px] text-stone-600 mt-1 line-clamp-2">
+                              {latestUpdate.note}
+                            </p>
+                          )}
                         </td>
                         <td className="p-3 text-right">
-                          <button
-                            onClick={() => openQuotationBuilder(req)}
-                            className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3.5 py-2 rounded-xl transition-all"
-                          >
-                            {req.quotation ? 'Review / Edit Quote' : 'Prepare Quotation'}
-                          </button>
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            <button
+                              onClick={() => openCustomStageModal(req)}
+                              className="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-bold px-3 py-2 rounded-xl transition-all inline-flex items-center gap-1"
+                              title="Update fulfilment stage and notify customer live"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Update Stage</span>
+                            </button>
+                            <button
+                              onClick={() => openQuotationBuilder(req)}
+                              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3.5 py-2 rounded-xl transition-all"
+                            >
+                              {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -794,7 +1338,7 @@ export const AdminDashboard: React.FC = () => {
             {/* Quotation Preparation Modal */}
             {activeRequestForQuoting && (
               <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl w-full max-w-3xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl">
+                <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl">
                   
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
@@ -903,7 +1447,7 @@ export const AdminDashboard: React.FC = () => {
         {/* SECTION 4: DELIVERY & DISPATCH MANAGEMENT */}
         {activeSection === 'delivery' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-4">
+            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-stone-900">Delivery & Rider Dispatch Network</h2>
                 <p className="text-xs text-stone-500">
@@ -951,13 +1495,30 @@ export const AdminDashboard: React.FC = () => {
                           </td>
                           <td className="p-3">
                             {rider ? (
-                              <div>
+                              <div className="space-y-0.5">
                                 <p className="font-bold text-stone-900">{rider.name}</p>
                                 <p className="text-[11px] text-stone-500 font-mono">{rider.phone}</p>
-                                {rider.vehiclePlate && (
-                                  <span className="text-[10px] bg-stone-100 px-1.5 py-0.5 rounded text-stone-700 font-mono">
-                                    {rider.vehiclePlate}
-                                  </span>
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {rider.vehicleType && (
+                                    <span className="text-[10px] bg-emerald-50 text-emerald-900 border border-emerald-200 px-1.5 py-0.5 rounded font-semibold">
+                                      {rider.vehicleType}
+                                    </span>
+                                  )}
+                                  {rider.vehiclePlate && (
+                                    <span className="text-[10px] bg-stone-100 px-1.5 py-0.5 rounded text-stone-700 font-mono">
+                                      {rider.vehiclePlate}
+                                    </span>
+                                  )}
+                                  {rider.eta && (
+                                    <span className="text-[10px] bg-amber-50 text-amber-900 px-1.5 py-0.5 rounded font-semibold">
+                                      ETA: {rider.eta}
+                                    </span>
+                                  )}
+                                </div>
+                                {rider.dispatchNote && (
+                                  <p className="text-[10px] text-stone-500 italic line-clamp-1 pt-0.5">
+                                    “{rider.dispatchNote}”
+                                  </p>
                                 )}
                               </div>
                             ) : (
@@ -966,24 +1527,52 @@ export const AdminDashboard: React.FC = () => {
                           </td>
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              isDelivered ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'
+                              isDelivered
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : o.orderStatus === 'out_for_delivery'
+                                ? 'bg-blue-100 text-blue-900'
+                                : 'bg-amber-100 text-amber-900'
                             }`}>
                               {o.orderStatus.replace(/_/g, ' ')}
                             </span>
                           </td>
                           <td className="p-3 text-right">
-                            <button
-                              onClick={() => {
-                                setSelectedAdminOrder(o);
-                                setMarketCostInput(o.sourcing?.actualMarketTotalCost || Math.round(o.subtotal * 0.78));
-                                setRiderFeePaidInput(o.sourcing?.riderDeliveryFeePaid || o.deliveryFee);
-                                setRiderNameInput(o.assignedRider?.name || '');
-                                setRiderPhoneInput(o.assignedRider?.phone || '');
-                              }}
-                              className="bg-[#0f3e2e] text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#16533f]"
-                            >
-                              Assign / Edit Rider
-                            </button>
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              <button
+                                onClick={() => openRiderAndSourcingModal(o)}
+                                className="bg-[#0f3e2e] text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#16533f]"
+                              >
+                                {rider ? 'Edit Rider' : 'Assign Rider'}
+                              </button>
+                              {rider && o.orderStatus !== 'out_for_delivery' && !isDelivered && (
+                                <button
+                                  onClick={() =>
+                                    updateOrderStatus(
+                                      o.id,
+                                      'out_for_delivery',
+                                      `Rider ${rider.name} (${rider.phone}) departed hub with order — ETA: ${rider.eta || '35-45 mins'}`
+                                    )
+                                  }
+                                  className="bg-blue-600 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold hover:bg-blue-700"
+                                >
+                                  Dispatch Now
+                                </button>
+                              )}
+                              {o.orderStatus === 'out_for_delivery' && (
+                                <button
+                                  onClick={() =>
+                                    updateOrderStatus(
+                                      o.id,
+                                      'delivered',
+                                      `Order delivered safely to ${o.customer.name} in ${o.customer.district} by ${rider?.name || 'Dispatch Rider'}.`
+                                    )
+                                  }
+                                  className="bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold hover:bg-emerald-700"
+                                >
+                                  Mark Delivered
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -995,241 +1584,801 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* SECTION 5: PRODUCT MANAGEMENT & PRICES */}
+        {/* SECTION 5: CATALOGUE, IMAGES, FOODSTUFFS & CATEGORIES */}
         {activeSection === 'products' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-5">
+              {/* Header + Sub-tabs + Primary CTA */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-200 pb-4">
                 <div>
-                  <h2 className="text-lg font-bold text-stone-900">Foodstuff Catalogue & Price Benchmarks</h2>
+                  <h2 className="text-lg font-bold text-stone-900">Catalogue, Images &amp; Categories</h2>
                   <p className="text-xs text-stone-500">
-                    Update daily market prices, adjust measurement units, and toggle seasonal availability.
+                    Upload or change foodstuff &amp; category photos, edit descriptions, manage measurement units &amp; prices, or create new categories.
                   </p>
                 </div>
 
-                <button
-                  onClick={() => setShowAddProductModal(true)}
-                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 shadow-xs"
-                >
-                  <Plus className="w-4 h-4 text-emerald-300" />
-                  <span>Add New Foodstuff</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={openAddCategoryModal}
+                    className="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5"
+                  >
+                    <FolderPlus className="w-4 h-4 text-[#0f3e2e]" />
+                    <span>Add Category</span>
+                  </button>
+                  <button
+                    onClick={openAddFoodModal}
+                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Plus className="w-4 h-4 text-emerald-300" />
+                    <span>Add New Foodstuff</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Products Table */}
-              <div className="border border-stone-200 rounded-2xl overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
-                      <th className="p-3">Product Name & Category</th>
-                      <th className="p-3">Measurement Variants</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Last Price Update</th>
-                      <th className="p-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {products.map((p) => (
-                      <tr key={p.id} className="hover:bg-stone-50 transition-colors">
-                        <td className="p-3">
-                          <div className="flex items-center gap-3">
-                            <img src={p.image} alt={p.name} className="w-10 h-10 rounded-lg object-cover bg-stone-100" />
-                            <div>
-                              <p className="font-bold text-stone-900">{p.name}</p>
-                              <p className="text-[10px] text-stone-500 capitalize">{p.category.replace(/-/g, ' ')}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <div className="space-y-1">
-                            {p.variants.map((v) => (
-                              <div key={v.id} className="text-[11px]">
-                                <span className="font-semibold text-stone-800">{v.name}: </span>
-                                <span className="font-bold text-[#0f3e2e]">₦{v.price.toLocaleString()}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <button
-                            onClick={() => {
-                              updateProduct({
-                                ...p,
-                                inStock: !p.inStock,
-                              });
-                            }}
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              p.inStock 
-                                ? 'bg-emerald-100 text-emerald-900' 
-                                : 'bg-rose-100 text-rose-900'
-                            }`}
-                            title="Click to toggle stock"
-                          >
-                            {p.inStock ? 'Available' : 'Unavailable'}
-                          </button>
-                        </td>
-                        <td className="p-3 text-[11px] text-stone-500">
-                          {new Date(p.lastPriceUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          <span className="block text-[10px] text-stone-400">{new Date(p.lastPriceUpdated).toLocaleDateString()}</span>
-                        </td>
-                        <td className="p-3 text-right">
-                          <button
-                            onClick={() => setEditingProduct(p)}
-                            className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-3 py-1.5 rounded-lg text-xs font-bold"
-                          >
-                            Edit Prices
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              {/* Sub-Tab Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex gap-2 text-xs font-bold">
+                  <button
+                    onClick={() => setCatalogueSubTab('products')}
+                    className={`px-3.5 py-2 rounded-xl transition-all ${
+                      catalogueSubTab === 'products'
+                        ? 'bg-[#0f3e2e] text-white'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Foodstuffs &amp; Prices ({products.length})
+                  </button>
+                  <button
+                    onClick={() => setCatalogueSubTab('categories')}
+                    className={`px-3.5 py-2 rounded-xl transition-all ${
+                      catalogueSubTab === 'categories'
+                        ? 'bg-[#0f3e2e] text-white'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Categories ({categories.length})
+                  </button>
+                </div>
               </div>
+
+              {catalogTabError && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">Could not publish update to Supabase</p>
+                      <p className="mt-0.5 text-rose-700">{catalogTabError}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogTabError(null)}
+                    className="p-1 text-rose-500 hover:text-rose-800"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* SUB-TAB 1: FOODSTUFFS LIST */}
+              {catalogueSubTab === 'products' && (
+                <div className="space-y-4">
+                  {/* Search & Filter Bar */}
+                  <div className="flex flex-col sm:flex-row gap-3 text-xs">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={catalogueSearch}
+                        onChange={(e) => setCatalogueSearch(e.target.value)}
+                        placeholder="Search foodstuffs by name, local name, or description..."
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                      />
+                    </div>
+                    <select
+                      value={catalogueCategoryFilter}
+                      onChange={(e) => setCatalogueCategoryFilter(e.target.value)}
+                      className="sm:w-56 p-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-700"
+                    >
+                      <option value="all">All Categories ({categories.length})</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Products Table */}
+                  <div className="border border-stone-200 rounded-2xl overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
+                          <th className="p-3">Foodstuff &amp; Image</th>
+                          <th className="p-3">Measurement Variants &amp; Prices</th>
+                          <th className="p-3">Availability</th>
+                          <th className="p-3">Updated</th>
+                          <th className="p-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {filteredAdminProducts.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="p-8 text-center text-stone-400">
+                              No foodstuffs match your search.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredAdminProducts.map((p) => {
+                            const matchedCat = categories.find((c) => c.id === p.category || c.slug === p.category);
+                            return (
+                              <tr key={p.id} className="hover:bg-stone-50 transition-colors">
+                                <td className="p-3">
+                                  <div className="flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditFoodModal(p)}
+                                      className="relative group shrink-0 rounded-xl overflow-hidden border border-stone-200"
+                                      title="Click to change image or edit foodstuff"
+                                    >
+                                      <img
+                                        src={p.image}
+                                        alt={p.name}
+                                        className="w-12 h-12 object-cover bg-stone-100"
+                                      />
+                                      <span className="absolute inset-0 bg-black/45 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                        <ImageIcon className="w-4 h-4" />
+                                      </span>
+                                    </button>
+                                    <div>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <p className="font-bold text-stone-900">{p.name}</p>
+                                        {p.isPopular && (
+                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
+                                            <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
+                                            Popular
+                                          </span>
+                                        )}
+                                      </div>
+                                      {p.localName && (
+                                        <p className="text-[10px] text-[#E67E22] font-semibold">{p.localName}</p>
+                                      )}
+                                      <p className="text-[10px] text-stone-500">
+                                        {matchedCat ? matchedCat.name : p.category.replace(/-/g, ' ')}
+                                      </p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="p-3">
+                                  <div className="space-y-1">
+                                    {p.variants.map((v) => (
+                                      <div key={v.id} className="text-[11px]">
+                                        <span className="font-semibold text-stone-800">{v.name}: </span>
+                                        <span className="font-bold text-[#0f3e2e]">₦{v.price.toLocaleString()}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td className="p-3">
+                                  <button
+                                    onClick={async () => {
+                                      setCatalogTabError(null);
+                                      const res = await updateProduct({ ...p, inStock: !p.inStock });
+                                      if (!res.ok) {
+                                        setCatalogTabError(res.error || 'Failed to update stock status');
+                                      }
+                                    }}
+                                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                      p.inStock
+                                        ? 'bg-emerald-100 text-emerald-900'
+                                        : 'bg-rose-100 text-rose-900'
+                                    }`}
+                                    title="Click to toggle stock availability"
+                                  >
+                                    {p.inStock ? 'Available' : 'Unavailable'}
+                                  </button>
+                                </td>
+                                <td className="p-3 text-[11px] text-stone-500">
+                                  {new Date(p.lastPriceUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  <span className="block text-[10px] text-stone-400">
+                                    {new Date(p.lastPriceUpdated).toLocaleDateString()}
+                                  </span>
+                                </td>
+                                <td className="p-3 text-right">
+                                  <div className="flex justify-end gap-1.5">
+                                    <button
+                                      onClick={() => openEditFoodModal(p)}
+                                      className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5 text-emerald-300" />
+                                      <span>Edit Food</span>
+                                    </button>
+                                    <button
+                                      onClick={async () => {
+                                        if (window.confirm(`Delete "${p.name}" permanently from the storefront?`)) {
+                                          setCatalogTabError(null);
+                                          const res = await deleteProduct(p.id);
+                                          if (!res.ok) {
+                                            setCatalogTabError(res.error || 'Failed to delete foodstuff');
+                                          }
+                                        }
+                                      }}
+                                      className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 p-1.5 rounded-lg"
+                                      title="Delete foodstuff"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 2: CATEGORIES MANAGER */}
+              {catalogueSubTab === 'categories' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {categories.map((cat) => {
+                    const count = products.filter((p) => p.category === cat.id || p.category === cat.slug).length;
+                    return (
+                      <div
+                        key={cat.id}
+                        className="rounded-2xl border border-stone-200 overflow-hidden bg-[#FCFAF6] flex flex-col justify-between shadow-xs"
+                      >
+                        <div>
+                          <div className="relative h-36 bg-stone-200 overflow-hidden">
+                            <img
+                              src={cat.image}
+                              alt={cat.name}
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/60 text-white backdrop-blur-sm">
+                              {count} {count === 1 ? 'foodstuff' : 'foodstuffs'}
+                            </span>
+                          </div>
+                          <div className="p-4 space-y-1">
+                            <h3 className="font-bold text-sm text-stone-900">{cat.name}</h3>
+                            <p className="text-[10px] font-mono text-stone-400">/{cat.slug}</p>
+                            <p className="text-xs text-stone-600 line-clamp-2 pt-1">{cat.description}</p>
+                          </div>
+                        </div>
+
+                        <div className="p-3 bg-white border-t border-stone-200 flex items-center justify-between gap-2">
+                          <button
+                            onClick={() => openEditCategoryModal(cat)}
+                            className="flex-1 bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold py-2 px-3 rounded-xl inline-flex items-center justify-center gap-1.5"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-emerald-300" />
+                            <span>Edit / Change Image</span>
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (
+                                window.confirm(
+                                  `Delete category "${cat.name}"? (${count} linked products will remain in catalogue.)`
+                                )
+                              ) {
+                                setCatalogTabError(null);
+                                const res = await deleteCategory(cat.id);
+                                if (!res.ok) {
+                                  setCatalogTabError(res.error || 'Failed to delete category');
+                                }
+                              }
+                            }}
+                            className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 p-2 rounded-xl"
+                            title="Delete category"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {/* Edit Product Modal */}
-            {editingProduct && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl w-full max-w-lg p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl">
+            {/* UNIFIED FOODSTUFF EDITOR MODAL (Add New OR Edit Name, Image, Category, Description, Units & Prices) */}
+            {foodEditorMode && foodDraft && (
+              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-4">
+                <div className="bg-white rounded-2xl w-full max-w-2xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs my-6">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
-                    <h3 className="font-bold text-stone-900 text-base">
-                      Edit Prices: {editingProduct.name}
-                    </h3>
-                    <button onClick={() => setEditingProduct(null)} className="p-1.5 rounded-full hover:bg-stone-100">
+                    <div>
+                      <h3 className="font-bold text-stone-900 text-base">
+                        {foodEditorMode === 'edit' ? `Edit Foodstuff: ${foodDraft.name}` : 'Add New Foodstuff to Storefront'}
+                      </h3>
+                      <p className="text-stone-500 mt-0.5">
+                        Changes sync automatically to your live Abuja storefront.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setFoodEditorMode(null);
+                        setFoodDraft(null);
+                      }}
+                      className="p-1.5 rounded-full hover:bg-stone-100"
+                    >
                       <X className="w-5 h-5 text-stone-500" />
                     </button>
                   </div>
 
-                  <div className="space-y-4 text-xs">
-                    <p className="font-semibold text-stone-700">Update variant prices (₦):</p>
-                    
-                    {editingProduct.variants.map((v, idx) => (
-                      <div key={v.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-stone-900">{v.name}</p>
-                          <p className="text-[10px] text-stone-500">Unit: {v.unit}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <span>₦</span>
+                  {/* 1. Foodstuff Image Uploader + URL */}
+                  <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-stone-200 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                    <div className="w-24 h-24 rounded-2xl overflow-hidden bg-stone-200 border border-stone-300 shrink-0">
+                      <img
+                        src={foodDraft.image}
+                        alt={foodDraft.name || 'Preview'}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 space-y-2.5 w-full">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-xs">
+                          <Upload className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>{isUploadingImage ? 'Processing Photo...' : 'Upload Photo from Device'}</span>
                           <input
-                            type="number"
-                            value={v.price}
-                            onChange={(e) => {
-                              const newPrice = Number(e.target.value);
-                              const updatedVariants = [...editingProduct.variants];
-                              updatedVariants[idx] = { ...v, price: newPrice };
-                              setEditingProduct({ ...editingProduct, variants: updatedVariants });
-                            }}
-                            className="w-24 p-2 rounded-lg border border-stone-300 font-bold text-right"
+                            type="file"
+                            accept="image/*"
+                            disabled={isUploadingImage}
+                            onChange={(e) => handleFoodImageUpload(e.target.files?.[0])}
+                            className="hidden"
                           />
-                        </div>
+                        </label>
+                        <span className="text-[10px] text-stone-500">Auto-compressed for fast loading</span>
                       </div>
-                    ))}
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                          Or Paste Image URL:
+                        </label>
+                        <input
+                          type="url"
+                          value={foodDraft.image.startsWith('data:') ? '' : foodDraft.image}
+                          onChange={(e) => setFoodDraft({ ...foodDraft, image: e.target.value })}
+                          placeholder={foodDraft.image.startsWith('data:') ? 'Custom uploaded photo active (paste URL to replace)' : 'https://...'}
+                          className="w-full p-2 rounded-xl border border-stone-300 bg-white text-xs"
+                        />
+                      </div>
+                    </div>
                   </div>
 
+                  {/* 2. Foodstuff Core Details */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-stone-700 font-semibold mb-1">Foodstuff Name *</label>
+                      <input
+                        type="text"
+                        value={foodDraft.name}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, name: e.target.value })}
+                        placeholder="e.g. Benue Sweet White Yam"
+                        className="w-full p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-stone-700 font-semibold mb-1">Local / Market Name (Optional)</label>
+                      <input
+                        type="text"
+                        value={foodDraft.localName || ''}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, localName: e.target.value })}
+                        placeholder="e.g. Ji Gwari, Ata Rodo, Ewa Oloyin"
+                        className="w-full p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-stone-700 font-semibold mb-1">Category *</label>
+                      <select
+                        value={foodDraft.category}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, category: e.target.value })}
+                        className="w-full p-2.5 rounded-xl border border-stone-300 bg-white font-medium"
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-stone-700 font-semibold mb-1">Description *</label>
+                      <textarea
+                        rows={2}
+                        value={foodDraft.description}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, description: e.target.value })}
+                        placeholder="Describe freshness, quality, and ideal dishes..."
+                        className="w-full p-2.5 rounded-xl border border-stone-300"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-stone-700 font-semibold mb-1">Storage Advice (Optional)</label>
+                      <input
+                        type="text"
+                        value={foodDraft.storageTips || ''}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, storageTips: e.target.value })}
+                        placeholder="e.g. Store in a cool, dry ventilated basket"
+                        className="w-full p-2.5 rounded-xl border border-stone-300"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Toggles */}
+                  <div className="flex flex-wrap gap-4 pt-1">
+                    <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={foodDraft.inStock}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, inStock: e.target.checked })}
+                        className="w-4 h-4 accent-[#0f3e2e]"
+                      />
+                      <span>In Stock (Available to order)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(foodDraft.isPopular)}
+                        onChange={(e) => setFoodDraft({ ...foodDraft, isPopular: e.target.checked })}
+                        className="w-4 h-4 accent-[#E67E22]"
+                      />
+                      <span>Feature in Popular Products on Homepage</span>
+                    </label>
+                  </div>
+
+                  {/* 3. Measurement Units & Pricing Variants */}
+                  <div className="space-y-2.5 pt-3 border-t border-stone-200">
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-stone-800 uppercase tracking-wider">
+                        Measurement Units &amp; Selling Prices (₦)
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newVar: ProductVariant = {
+                            id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                            name: '',
+                            unit: 'paint bucket',
+                            unitAmount: 1,
+                            price: 0,
+                            marketPurchaseEstCost: 0,
+                            inStock: true,
+                          };
+                          setFoodDraft({ ...foodDraft, variants: [...foodDraft.variants, newVar] });
+                        }}
+                        className="bg-emerald-50 hover:bg-emerald-100 text-[#0f3e2e] border border-emerald-300 px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Unit / Size</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {foodDraft.variants.map((v, idx) => (
+                        <div
+                          key={v.id}
+                          className="p-3 rounded-xl bg-stone-50 border border-stone-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                        >
+                          <div className="sm:col-span-4">
+                            <label className="block text-[10px] text-stone-500 font-semibold mb-0.5">Package Label *</label>
+                            <input
+                              type="text"
+                              value={v.name}
+                              onChange={(e) => {
+                                const updated = [...foodDraft.variants];
+                                updated[idx] = { ...v, name: e.target.value };
+                                setFoodDraft({ ...foodDraft, variants: updated });
+                              }}
+                              placeholder="e.g. 1 Paint Bucket"
+                              className="w-full p-2 rounded-lg border border-stone-300 bg-white font-semibold"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[10px] text-stone-500 font-semibold mb-0.5">Unit Type</label>
+                            <select
+                              value={v.unit}
+                              onChange={(e) => {
+                                const updated = [...foodDraft.variants];
+                                updated[idx] = { ...v, unit: e.target.value as MeasurementUnit };
+                                setFoodDraft({ ...foodDraft, variants: updated });
+                              }}
+                              className="w-full p-2 rounded-lg border border-stone-300 bg-white"
+                            >
+                              {MEASUREMENT_UNITS.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-stone-500 font-semibold mb-0.5">Price (₦) *</label>
+                            <input
+                              type="number"
+                              value={v.price}
+                              onChange={(e) => {
+                                const updated = [...foodDraft.variants];
+                                updated[idx] = { ...v, price: Number(e.target.value) };
+                                setFoodDraft({ ...foodDraft, variants: updated });
+                              }}
+                              className="w-full p-2 rounded-lg border border-stone-300 bg-white font-bold text-[#0f3e2e]"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-stone-500 font-semibold mb-0.5">Est. Cost (₦)</label>
+                            <input
+                              type="number"
+                              value={v.marketPurchaseEstCost || 0}
+                              onChange={(e) => {
+                                const updated = [...foodDraft.variants];
+                                updated[idx] = { ...v, marketPurchaseEstCost: Number(e.target.value) };
+                                setFoodDraft({ ...foodDraft, variants: updated });
+                              }}
+                              className="w-full p-2 rounded-lg border border-stone-300 bg-white"
+                            />
+                          </div>
+                          <div className="sm:col-span-1 flex justify-end sm:pt-4">
+                            {foodDraft.variants.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFoodDraft({
+                                    ...foodDraft,
+                                    variants: foodDraft.variants.filter((item) => item.id !== v.id),
+                                  })
+                                }
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                                title="Remove unit"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Save Error Alert */}
+                  {catalogModalError && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">Changes were NOT published to Supabase</p>
+                        <p className="mt-0.5 text-rose-700 leading-relaxed">{catalogModalError}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Save / Cancel */}
                   <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setEditingProduct(null)}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-100"
+                      disabled={isSavingCatalog}
+                      onClick={() => {
+                        setFoodEditorMode(null);
+                        setFoodDraft(null);
+                        setCatalogModalError(null);
+                      }}
+                      className="px-4 py-2.5 rounded-xl font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-50"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        updateProduct(editingProduct);
-                        setEditingProduct(null);
+                      disabled={isUploadingImage || isSavingCatalog}
+                      onClick={async () => {
+                        if (!foodDraft.name.trim()) {
+                          setCatalogModalError('Please enter a foodstuff name.');
+                          return;
+                        }
+                        const cleanVariants = foodDraft.variants.filter(
+                          (v) => v.name.trim() && v.price > 0
+                        );
+                        if (cleanVariants.length === 0) {
+                          setCatalogModalError('Please add at least one measurement unit with a price above ₦0.');
+                          return;
+                        }
+
+                        const payload: Product = {
+                          ...foodDraft,
+                          name: foodDraft.name.trim(),
+                          localName: foodDraft.localName?.trim() || undefined,
+                          description: foodDraft.description.trim() || 'Fresh Abuja market foodstuff.',
+                          storageTips: foodDraft.storageTips?.trim() || undefined,
+                          sourcingOrigin: foodDraft.sourcingOrigin?.trim() || undefined,
+                          image:
+                            foodDraft.image.trim() ||
+                            'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+                          variants: cleanVariants,
+                          lastPriceUpdated: new Date().toISOString(),
+                        };
+
+                        setIsSavingCatalog(true);
+                        setCatalogModalError(null);
+                        let res: { ok: boolean; error?: string };
+                        if (foodEditorMode === 'edit') {
+                          res = await updateProduct(payload);
+                        } else {
+                          const { id: _id, lastPriceUpdated: _ts, ...newProd } = payload;
+                          res = await addProduct(newProd);
+                        }
+                        setIsSavingCatalog(false);
+
+                        if (res.ok) {
+                          setFoodEditorMode(null);
+                          setFoodDraft(null);
+                          setCatalogModalError(null);
+                        } else {
+                          setCatalogModalError(
+                            res.error || 'Could not save changes to Supabase. Check your admin login & RLS policies.'
+                          );
+                        }
                       }}
-                      className="bg-[#0f3e2e] text-white text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-[#16533f]"
+                      className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-6 py-2.5 rounded-xl shadow-md disabled:opacity-50"
                     >
-                      Save Updated Prices
+                      {isSavingCatalog
+                        ? 'Publishing Live...'
+                        : foodEditorMode === 'edit'
+                        ? 'Save Foodstuff Changes'
+                        : 'Publish to Storefront'}
                     </button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Add Product Modal */}
-            {showAddProductModal && (
+            {/* CATEGORY EDITOR MODAL (Add New Category OR Edit Name, Description & Cover Image) */}
+            {categoryEditorMode && categoryDraft && (
               <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl w-full max-w-lg p-6 sm:p-8 space-y-4 border border-stone-200 shadow-2xl text-xs">
+                <div className="bg-white rounded-2xl w-full max-w-lg p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
-                    <h3 className="font-bold text-stone-900 text-base">Add New Foodstuff to Catalogue</h3>
-                    <button onClick={() => setShowAddProductModal(false)} className="p-1.5 rounded-full hover:bg-stone-100">
+                    <div>
+                      <h3 className="font-bold text-stone-900 text-base">
+                        {categoryEditorMode === 'edit' ? `Edit Category: ${categoryDraft.name}` : 'Add New Foodstuff Category'}
+                      </h3>
+                      <p className="text-stone-500 mt-0.5">
+                        Appears immediately in Shop by Category and storefront filters.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setCategoryEditorMode(null);
+                        setCategoryDraft(null);
+                      }}
+                      className="p-1.5 rounded-full hover:bg-stone-100"
+                    >
                       <X className="w-5 h-5 text-stone-500" />
                     </button>
                   </div>
 
-                  <div>
-                    <label className="block text-stone-700 font-semibold mb-1">Product Name *</label>
-                    <input id="new-name" placeholder="e.g. Scent Leaf (Effirin)" className="w-full p-2.5 border rounded-xl" />
-                  </div>
-
-                  <div>
-                    <label className="block text-stone-700 font-semibold mb-1">Category *</label>
-                    <select id="new-cat" className="w-full p-2.5 border rounded-xl bg-white">
-                      <option value="fresh-vegetables">Fresh Vegetables</option>
-                      <option value="rice-grains">Rice, Beans & Grains</option>
-                      <option value="yam-potatoes">Yam & Potatoes</option>
-                      <option value="garri-swallow">Garri & Swallow</option>
-                      <option value="tomatoes-peppers">Tomatoes & Peppers</option>
-                      <option value="onions-seasonings">Onions & Seasonings</option>
-                      <option value="palm-oil-vegetable-oil">Palm Oil & Vegetable Oil</option>
-                      <option value="dried-fish-seafood">Dried Fish & Seafood</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-stone-700 font-semibold mb-1">Initial Unit & Price *</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input id="new-variant-name" placeholder="e.g. 1 Big Bunch" className="p-2.5 border rounded-xl" />
-                      <input id="new-variant-price" type="number" placeholder="Price (₦)" className="p-2.5 border rounded-xl font-bold" />
+                  {/* Category Image Preview & Uploader */}
+                  <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-stone-200 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                    <div className="w-24 h-20 rounded-xl overflow-hidden bg-stone-200 border border-stone-300 shrink-0">
+                      <img
+                        src={categoryDraft.image}
+                        alt={categoryDraft.name || 'Category preview'}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 space-y-2 w-full">
+                      <label className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-xs">
+                        <Upload className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>{isUploadingImage ? 'Processing...' : 'Upload Category Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isUploadingImage}
+                          onChange={(e) => handleCategoryImageUpload(e.target.files?.[0])}
+                          className="hidden"
+                        />
+                      </label>
+                      <input
+                        type="url"
+                        value={categoryDraft.image.startsWith('data:') ? '' : categoryDraft.image}
+                        onChange={(e) => setCategoryDraft({ ...categoryDraft, image: e.target.value })}
+                        placeholder={categoryDraft.image.startsWith('data:') ? 'Uploaded image active (paste URL to replace)' : 'Or paste image URL (https://...)'}
+                        className="w-full p-2 rounded-xl border border-stone-300 bg-white text-xs"
+                      />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-stone-700 font-semibold mb-1">Description *</label>
-                    <textarea id="new-desc" placeholder="Freshly harvested aromatic leaves..." className="w-full p-2.5 border rounded-xl" />
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-stone-700 font-semibold mb-1">Category Name *</label>
+                      <input
+                        type="text"
+                        value={categoryDraft.name}
+                        onChange={(e) => setCategoryDraft({ ...categoryDraft, name: e.target.value })}
+                        placeholder="e.g. Spices, Herbs & Soup Thickeners"
+                        className="w-full p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-stone-700 font-semibold mb-1">Description</label>
+                      <textarea
+                        rows={2}
+                        value={categoryDraft.description}
+                        onChange={(e) => setCategoryDraft({ ...categoryDraft, description: e.target.value })}
+                        placeholder="Short description shown on the homepage category card..."
+                        className="w-full p-2.5 rounded-xl border border-stone-300"
+                      />
+                    </div>
                   </div>
 
-                  <div className="pt-3 border-t flex justify-end gap-2">
-                    <button onClick={() => setShowAddProductModal(false)} className="px-4 py-2 text-stone-500">Cancel</button>
-                    <button
-                      onClick={() => {
-                        const nameEl = document.getElementById('new-name') as HTMLInputElement;
-                        const catEl = document.getElementById('new-cat') as HTMLSelectElement;
-                        const varNameEl = document.getElementById('new-variant-name') as HTMLInputElement;
-                        const varPriceEl = document.getElementById('new-variant-price') as HTMLInputElement;
-                        const descEl = document.getElementById('new-desc') as HTMLTextAreaElement;
+                  {catalogModalError && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">Category was NOT saved to Supabase</p>
+                        <p className="mt-0.5 text-rose-700 leading-relaxed">{catalogModalError}</p>
+                      </div>
+                    </div>
+                  )}
 
-                        if (!nameEl.value || !varPriceEl.value) {
-                          showToast('Please fill product name and price', 'warning');
+                  <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={isSavingCatalog}
+                      onClick={() => {
+                        setCategoryEditorMode(null);
+                        setCategoryDraft(null);
+                        setCatalogModalError(null);
+                      }}
+                      className="px-4 py-2.5 rounded-xl font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUploadingImage || isSavingCatalog}
+                      onClick={async () => {
+                        if (!categoryDraft.name.trim()) {
+                          setCatalogModalError('Please enter a category name.');
                           return;
                         }
+                        const safeImage =
+                          categoryDraft.image.trim() ||
+                          'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80';
 
-                        addProduct({
-                          name: nameEl.value,
-                          category: catEl.value,
-                          description: descEl.value || 'Fresh market foodstuff.',
-                          image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
-                          inStock: true,
-                          variants: [
-                            {
-                              id: `v-${Date.now()}`,
-                              name: varNameEl.value || 'Standard Unit',
-                              unit: 'bunch',
-                              unitAmount: 1,
-                              price: Number(varPriceEl.value),
-                              inStock: true,
-                            }
-                          ]
-                        });
-                        setShowAddProductModal(false);
+                        setIsSavingCatalog(true);
+                        setCatalogModalError(null);
+                        let res: { ok: boolean; error?: string };
+                        if (categoryEditorMode === 'edit' && categoryDraft.id) {
+                          res = await updateCategory({
+                            id: categoryDraft.id,
+                            slug: categoryDraft.slug || categoryDraft.id,
+                            name: categoryDraft.name.trim(),
+                            description: categoryDraft.description.trim(),
+                            image: safeImage,
+                            itemCount: categoryDraft.itemCount || 0,
+                          });
+                        } else {
+                          res = await addCategory({
+                            name: categoryDraft.name.trim(),
+                            description: categoryDraft.description.trim(),
+                            image: safeImage,
+                          });
+                        }
+                        setIsSavingCatalog(false);
+
+                        if (res.ok) {
+                          setCategoryEditorMode(null);
+                          setCategoryDraft(null);
+                          setCatalogModalError(null);
+                        } else {
+                          setCatalogModalError(
+                            res.error || 'Could not save category to Supabase. Check your admin login & RLS policies.'
+                          );
+                        }
                       }}
-                      className="bg-[#0f3e2e] text-white px-5 py-2.5 rounded-xl font-bold"
+                      className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-6 py-2.5 rounded-xl shadow-md disabled:opacity-50"
                     >
-                      Add to Shop
+                      {isSavingCatalog
+                        ? 'Publishing Live...'
+                        : categoryEditorMode === 'edit'
+                        ? 'Save Category'
+                        : 'Create Category'}
                     </button>
                   </div>
                 </div>
@@ -1241,7 +2390,7 @@ export const AdminDashboard: React.FC = () => {
         {/* SECTION 6: SOURCING & PROFIT TRACKING */}
         {activeSection === 'sourcing-margins' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 sm:p-8 space-y-6">
+            <div className="bg-white rounded-xl border border-stone-200 p-6 sm:p-8 space-y-6">
               <div>
                 <h2 className="text-lg font-bold text-stone-900">Sourcing & Order Margin Analytics</h2>
                 <p className="text-xs text-stone-500">
@@ -1317,6 +2466,591 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
+        {/* SECTION 7: CUSTOMERS & MARKETING LEADS (ZERO-SIGNUP CRM) */}
+        {activeSection === 'customers' && (
+          <div className="space-y-6">
+            {/* CRM KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                  Total Customers Captured
+                </span>
+                <span className="text-2xl font-black text-[#0f3e2e] mt-1 block">{customers.length}</span>
+                <span className="text-[11px] text-stone-500 mt-1 block">Zero-signup automatic CRM</span>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                  Repeat Buyers (2+ Orders)
+                </span>
+                <span className="text-2xl font-black text-emerald-600 mt-1 block">
+                  {customers.filter((c) => c.totalOrders >= 2).length}
+                </span>
+                <span className="text-[11px] text-stone-500 mt-1 block">Loyal households &amp; kitchens</span>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                  Price Alert Subscribers
+                </span>
+                <span className="text-2xl font-black text-[#E67E22] mt-1 block">
+                  {newsletterSubscribers.length}
+                </span>
+                <span className="text-[11px] text-stone-500 mt-1 block">Weekly Abuja market pulse</span>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
+                  Contact &amp; Bulk Inquiries
+                </span>
+                <span className="text-2xl font-black text-purple-700 mt-1 block">
+                  {contactInquiries.length}
+                </span>
+                <span className="text-[11px] text-stone-500 mt-1 block">Support &amp; restaurant leads</span>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-5">
+              {/* Sub-tabs & Export Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-4">
+                <div className="flex flex-wrap gap-2 text-xs font-bold">
+                  <button
+                    onClick={() => setCrmSubTab('directory')}
+                    className={`px-3.5 py-2 rounded-xl transition-all ${
+                      crmSubTab === 'directory' ? 'bg-[#0f3e2e] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Customer Directory ({customers.length})
+                  </button>
+                  <button
+                    onClick={() => setCrmSubTab('subscribers')}
+                    className={`px-3.5 py-2 rounded-xl transition-all ${
+                      crmSubTab === 'subscribers' ? 'bg-[#0f3e2e] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Price Alert Subscribers ({newsletterSubscribers.length})
+                  </button>
+                  <button
+                    onClick={() => setCrmSubTab('inquiries')}
+                    className={`px-3.5 py-2 rounded-xl transition-all ${
+                      crmSubTab === 'inquiries' ? 'bg-[#0f3e2e] text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Contact Inquiries ({contactInquiries.length})
+                  </button>
+                </div>
+
+                {crmSubTab === 'directory' && (
+                  <button
+                    onClick={exportCustomersCsv}
+                    disabled={filteredCustomers.length === 0}
+                    className="bg-emerald-50 hover:bg-emerald-100 text-[#0f3e2e] border border-emerald-300 text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Export CSV ({filteredCustomers.length})</span>
+                  </button>
+                )}
+              </div>
+
+              {/* SUB-TAB 1: Customer Directory */}
+              {crmSubTab === 'directory' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row gap-3 text-xs">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={crmSearch}
+                        onChange={(e) => setCrmSearch(e.target.value)}
+                        placeholder="Search customer by name, phone, email, or street..."
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                      />
+                    </div>
+                    <select
+                      value={crmDistrictFilter}
+                      onChange={(e) => setCrmDistrictFilter(e.target.value)}
+                      className="sm:w-56 p-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-700"
+                    >
+                      <option value="all">All Abuja Districts</option>
+                      {districts.map((d) => (
+                        <option key={d.id} value={d.name}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="border border-stone-200 rounded-2xl overflow-x-auto text-xs">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
+                          <th className="p-3">Customer</th>
+                          <th className="p-3">Contact (WhatsApp &amp; Email)</th>
+                          <th className="p-3">Abuja Location</th>
+                          <th className="p-3">Activity &amp; Spend</th>
+                          <th className="p-3">Price Alerts</th>
+                          <th className="p-3 text-right">Reach Out</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {filteredCustomers.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-8 text-center text-stone-400">
+                              No customer records yet. Customer info is captured automatically on every checkout and custom list submission.
+                            </td>
+                          </tr>
+                        ) : filteredCustomers.map((c) => (
+                          <tr key={c.id} className="hover:bg-stone-50">
+                            <td className="p-3">
+                              <p className="font-bold text-stone-900">{c.name}</p>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
+                                  {c.source.replace(/_/g, ' ')}
+                                </span>
+                                {c.totalOrders >= 2 && (
+                                  <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
+                                    Repeat Buyer
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <p className="font-mono font-semibold text-stone-800">{c.phone}</p>
+                              <p className="text-[11px] text-stone-500">{c.email}</p>
+                            </td>
+                            <td className="p-3 max-w-xs">
+                              <p className="font-semibold text-[#0f3e2e]">📍 {c.district || 'Abuja'}</p>
+                              <p className="text-[11px] text-stone-600 line-clamp-1">{c.address}</p>
+                              {c.landmark && <p className="text-[10px] text-stone-400">Landmark: {c.landmark}</p>}
+                            </td>
+                            <td className="p-3">
+                              <p className="font-black text-[#0f3e2e]">₦{c.totalSpent.toLocaleString()}</p>
+                              <p className="text-[11px] text-stone-500">
+                                {c.totalOrders} order{c.totalOrders === 1 ? '' : 's'} • {c.customListsCount} list{c.customListsCount === 1 ? '' : 's'}
+                              </p>
+                              <p className="text-[10px] text-stone-400">
+                                Last: {new Date(c.lastActivityAt).toLocaleDateString()}
+                              </p>
+                            </td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                c.marketingOptIn ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-100 text-stone-500'
+                              }`}>
+                                {c.marketingOptIn ? 'Opted In' : 'Order Only'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right">
+                              <div className="flex justify-end gap-1.5">
+                                {c.normalizedPhone && (
+                                  <a
+                                    href={`https://wa.me/${c.normalizedPhone}?text=${encodeURIComponent(`Hello ${c.name}, this is MarketBasket Abuja reaching out about your fresh foodstuffs order.`)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1"
+                                  >
+                                    <Phone className="w-3 h-3" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+                                <a
+                                  href={`mailto:${c.email}`}
+                                  className="bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
+                                >
+                                  <Mail className="w-3 h-3" />
+                                  <span>Email</span>
+                                </a>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 2: Price Alert Subscribers */}
+              {crmSubTab === 'subscribers' && (
+                <div className="border border-stone-200 rounded-2xl overflow-x-auto text-xs">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
+                        <th className="p-3">Email Address</th>
+                        <th className="p-3">Phone</th>
+                        <th className="p-3 text-right">Subscribed On</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {newsletterSubscribers.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="p-8 text-center text-stone-400">
+                            No newsletter subscribers yet.
+                          </td>
+                        </tr>
+                      ) : newsletterSubscribers.map((sub) => (
+                        <tr key={sub.id} className="hover:bg-stone-50">
+                          <td className="p-3 font-semibold text-stone-900">{sub.email}</td>
+                          <td className="p-3 text-stone-500 font-mono">{sub.phone || '—'}</td>
+                          <td className="p-3 text-right text-stone-500">
+                            {new Date(sub.createdAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* SUB-TAB 3: Contact & Bulk Inquiries */}
+              {crmSubTab === 'inquiries' && (
+                <div className="space-y-3 text-xs">
+                  {contactInquiries.length === 0 ? (
+                    <div className="p-8 text-center text-stone-400 border border-stone-200 rounded-2xl">
+                      No customer inquiries yet. Messages from the Contact &amp; Support page will appear here automatically.
+                    </div>
+                  ) : contactInquiries.map((inq) => (
+                    <div key={inq.id} className="p-4 rounded-2xl bg-[#FCFAF6] border border-stone-200 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-stone-900">{inq.name}</span>
+                          <span className="text-stone-500">({inq.email})</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
+                            {inq.subject}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-stone-400">
+                          {new Date(inq.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-stone-700 leading-relaxed">{inq.message}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* GLOBAL MODAL 1: DISPATCH RIDER ASSIGNMENT & SOURCING FINANCIALS (Works from Orders & Delivery tabs) */}
+        {selectedAdminOrder && (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-2xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl">
+              <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+                <div>
+                  <h3 className="font-bold text-stone-900 text-base flex items-center gap-2">
+                    <Truck className="w-5 h-5 text-[#E67E22]" />
+                    <span>Assign Dispatch Rider &amp; Sourcing: {selectedAdminOrder.orderNumber}</span>
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Delivering to {selectedAdminOrder.customer.name} • 📍 {selectedAdminOrder.customer.district} ({selectedAdminOrder.customer.address})
+                  </p>
+                </div>
+                <button onClick={() => setSelectedAdminOrder(null)} className="p-1.5 rounded-full hover:bg-stone-100">
+                  <X className="w-5 h-5 text-stone-500" />
+                </button>
+              </div>
+
+              {/* Section 1: Dispatch Rider Details */}
+              <div className="space-y-3 text-xs">
+                <h4 className="font-bold text-[#0f3e2e] uppercase tracking-wider flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-[#E67E22]" />
+                  <span>1. Dispatch Rider Information (Shared Live with Customer)</span>
+                </h4>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-stone-700 mb-1 font-semibold">Dispatch Rider Name *</label>
+                    <input
+                      type="text"
+                      value={riderNameInput}
+                      onChange={(e) => setRiderNameInput(e.target.value)}
+                      placeholder="e.g. Musa Abdullahi"
+                      className="w-full p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-stone-700 mb-1 font-semibold">Rider Phone / WhatsApp *</label>
+                    <input
+                      type="tel"
+                      value={riderPhoneInput}
+                      onChange={(e) => setRiderPhoneInput(e.target.value)}
+                      placeholder="e.g. +234 814 209 1187"
+                      className="w-full p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-stone-700 mb-1 font-semibold">Vehicle / Bike Type</label>
+                    <select
+                      value={riderVehicleTypeInput}
+                      onChange={(e) => setRiderVehicleTypeInput(e.target.value)}
+                      className="w-full p-2.5 rounded-xl border border-stone-300 bg-white font-medium"
+                    >
+                      <option value="Dispatch Bike">Dispatch Bike (Box Bike)</option>
+                      <option value="Delivery Van">Delivery Van / Cooling Van</option>
+                      <option value="Compact Car">Compact Car / Sedan</option>
+                      <option value="Cargo Tricycle (Keke)">Cargo Tricycle (Keke)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-stone-700 mb-1 font-semibold">Vehicle Plate Number</label>
+                    <input
+                      type="text"
+                      value={riderPlateInput}
+                      onChange={(e) => setRiderPlateInput(e.target.value.toUpperCase())}
+                      placeholder="e.g. ABJ-442-KQ"
+                      className="w-full p-2.5 rounded-xl border border-stone-300 font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-stone-700 mb-1 font-semibold">Estimated Arrival (ETA)</label>
+                    <input
+                      type="text"
+                      value={riderEtaInput}
+                      onChange={(e) => setRiderEtaInput(e.target.value)}
+                      placeholder="e.g. 30 - 45 mins or Before 5:00 PM"
+                      className="w-full p-2.5 rounded-xl border border-stone-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-stone-700 mb-1 font-semibold">Rider Payout Fee (₦)</label>
+                    <input
+                      type="number"
+                      value={riderFeePaidInput}
+                      onChange={(e) => setRiderFeePaidInput(Number(e.target.value))}
+                      className="w-full p-2.5 rounded-xl border border-stone-300 font-bold"
+                    />
+                    <span className="text-[10px] text-stone-500 mt-0.5 block">
+                      Customer paid ₦{selectedAdminOrder.deliveryFee.toLocaleString()} (Spread: ₦{(selectedAdminOrder.deliveryFee - riderFeePaidInput).toLocaleString()})
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-stone-700 mb-1 font-semibold">Dispatch Note for Customer (Optional)</label>
+                    <input
+                      type="text"
+                      value={riderDispatchNoteInput}
+                      onChange={(e) => setRiderDispatchNoteInput(e.target.value)}
+                      placeholder="e.g. Departed dispatch hub with insulated produce crate; rider will call on arrival"
+                      className="w-full p-2.5 rounded-xl border border-stone-300"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={dispatchOutImmediately}
+                    onChange={(e) => setDispatchOutImmediately(e.target.checked)}
+                    className="w-4 h-4 accent-[#0f3e2e] rounded"
+                  />
+                  <span className="font-semibold text-emerald-950">
+                    Dispatch immediately &amp; update customer status to &ldquo;Out for Delivery&rdquo;
+                  </span>
+                </label>
+              </div>
+
+              {/* Section 2: Sourcing Financials */}
+              <div className="space-y-3 text-xs pt-3 border-t border-stone-200">
+                <h4 className="font-bold text-stone-800 uppercase tracking-wider">2. Internal Sourcing Financials (Staff Only)</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-stone-600 mb-1 font-semibold">Actual Market Cost (₦):</label>
+                    <input
+                      type="number"
+                      value={marketCostInput}
+                      onChange={(e) => setMarketCostInput(Number(e.target.value))}
+                      className="w-full p-2.5 rounded-xl border border-stone-300 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-stone-600 mb-1 font-semibold">Packaging Expenses (₦):</label>
+                    <input
+                      type="number"
+                      value={packagingCostInput}
+                      onChange={(e) => setPackagingCostInput(Number(e.target.value))}
+                      className="w-full p-2.5 rounded-xl border border-stone-300 font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 bg-stone-50 rounded-xl flex flex-wrap justify-between gap-2 font-bold text-xs">
+                  <span>Product Revenue: ₦{selectedAdminOrder.subtotal.toLocaleString()}</span>
+                  <span className="text-emerald-700">
+                    Net Contribution: ₦{(selectedAdminOrder.subtotal - marketCostInput - packagingCostInput).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              {/* Save button */}
+              <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedAdminOrder(null)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateOrderSourcing(selectedAdminOrder.id, {
+                      actualMarketTotalCost: marketCostInput,
+                      packagingCost: packagingCostInput,
+                      riderDeliveryFeePaid: riderFeePaidInput,
+                    });
+                    if (riderNameInput.trim()) {
+                      if (!riderPhoneInput.trim()) {
+                        showToast('Please enter the dispatch rider phone number', 'warning');
+                        return;
+                      }
+                      assignRider(
+                        selectedAdminOrder.id,
+                        {
+                          name: riderNameInput.trim(),
+                          phone: riderPhoneInput.trim(),
+                          vehicleType: riderVehicleTypeInput,
+                          vehiclePlate: riderPlateInput.trim() || undefined,
+                          eta: riderEtaInput.trim() || undefined,
+                          dispatchNote: riderDispatchNoteInput.trim() || undefined,
+                        },
+                        dispatchOutImmediately
+                      );
+                    }
+                    setSelectedAdminOrder(null);
+                  }}
+                  className="bg-[#0f3e2e] text-white text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-[#16533f] shadow-md flex items-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                  <span>Save Dispatch &amp; Notify Customer</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* GLOBAL MODAL 2: CUSTOM LIST FULFILMENT STAGE & LIVE CUSTOMER UPDATE */}
+        {activeRequestForStageUpdate && (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
+              <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+                <div>
+                  <h3 className="font-bold text-stone-900 text-base flex items-center gap-2">
+                    <ClipboardList className="w-5 h-5 text-[#E67E22]" />
+                    <span>Update Custom List Stage: {activeRequestForStageUpdate.requestNumber}</span>
+                  </h3>
+                  <p className="text-stone-500 mt-0.5">
+                    Customer: {activeRequestForStageUpdate.customerName} ({activeRequestForStageUpdate.phone}) • 📍 {activeRequestForStageUpdate.district}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setActiveRequestForStageUpdate(null)}
+                  className="p-1.5 rounded-full hover:bg-stone-100"
+                >
+                  <X className="w-5 h-5 text-stone-500" />
+                </button>
+              </div>
+
+              {/* Stage Selector Pills */}
+              <div className="space-y-2">
+                <label className="block font-bold text-stone-800 uppercase tracking-wider">
+                  1. Select Fulfilment Stage
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {CUSTOM_LIST_STAGES.map((stage) => (
+                    <button
+                      key={stage.key}
+                      type="button"
+                      onClick={() => setStageUpdateStatus(stage.key)}
+                      className={`p-3 rounded-xl border text-left transition-all ${
+                        stageUpdateStatus === stage.key
+                          ? 'border-[#0f3e2e] bg-[#EBF4EE] ring-2 ring-[#0f3e2e]/20'
+                          : 'border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <p className={`font-bold ${stageUpdateStatus === stage.key ? 'text-[#0f3e2e]' : 'text-stone-800'}`}>
+                        {stage.label}
+                      </p>
+                      <p className="text-[10px] text-stone-500 mt-0.5">{stage.desc}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Customer-Facing Progress Note */}
+              <div className="space-y-2">
+                <label className="block font-bold text-stone-800 uppercase tracking-wider">
+                  2. Live Update Message to Customer
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Reviewing your requested foodstuffs & preferred varieties now.',
+                    'Our shopper is verifying live availability and fresh daily pricing for your list.',
+                    'Checking top fresh produce quality; your itemized quote will be ready in 15 mins.',
+                    'All items confirmed available! Preparing your itemized quotation now.',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setStageUpdateNote(preset)}
+                      className="text-[10px] bg-stone-100 hover:bg-emerald-50 hover:text-[#0f3e2e] text-stone-600 px-2.5 py-1 rounded-full border border-stone-200 transition-colors"
+                    >
+                      + {preset.slice(0, 42)}...
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={3}
+                  value={stageUpdateNote}
+                  onChange={(e) => setStageUpdateNote(e.target.value)}
+                  placeholder="Write a live update the customer will see immediately on their Custom List tracker..."
+                  className="w-full p-3 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                />
+              </div>
+
+              {/* Past Updates Log */}
+              {activeRequestForStageUpdate.statusHistory && activeRequestForStageUpdate.statusHistory.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-stone-100">
+                  <p className="font-bold text-stone-600 uppercase tracking-wider text-[10px]">
+                    Previous Updates Sent ({activeRequestForStageUpdate.statusHistory.length})
+                  </p>
+                  <div className="max-h-28 overflow-y-auto space-y-1.5 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+                    {activeRequestForStageUpdate.statusHistory.map((h, idx) => (
+                      <div key={idx} className="text-[11px] flex items-start justify-between gap-2">
+                        <span className="text-stone-700">
+                          <strong className="uppercase text-[#0f3e2e]">{h.status.replace(/_/g, ' ')}:</strong> {h.note}
+                        </span>
+                        <span className="text-[10px] text-stone-400 shrink-0">
+                          {new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveRequestForStageUpdate(null)}
+                  className="px-4 py-2.5 rounded-xl font-semibold text-stone-600 hover:bg-stone-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCustomRequestStage(
+                      activeRequestForStageUpdate.id,
+                      stageUpdateStatus,
+                      stageUpdateNote
+                    );
+                    setActiveRequestForStageUpdate(null);
+                  }}
+                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-5 py-2.5 rounded-xl shadow-md flex items-center gap-2"
+                >
+                  <Send className="w-4 h-4 text-emerald-300" />
+                  <span>Send Live Stage Update</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        </main>
       </div>
     </div>
   );

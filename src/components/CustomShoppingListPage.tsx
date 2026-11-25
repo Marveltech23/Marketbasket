@@ -13,8 +13,7 @@ import {
   HelpCircle,
   Clock,
   MapPin,
-  FileText,
-  Eye
+  FileText
 } from 'lucide-react';
 
 interface RowItem {
@@ -31,44 +30,37 @@ export const CustomShoppingListPage: React.FC = () => {
     districts, 
     selectedDistrict, 
     submitCustomRequest, 
-    customRequests,
-    setActiveQuotationForModal, 
+    customerProfile,
     setActiveTab,
     showToast 
   } = useApp();
 
-  const [customerName, setCustomerName] = useState('Dr. Chidinma Okafor');
-  const [phone, setPhone] = useState('+234 803 445 9921');
-  const [email, setEmail] = useState('c.okafor@gmail.com');
-  const [address, setAddress] = useState('Flat 4B, Hillview Residences, Mississippi St, Maitama');
-  const [district, setDistrict] = useState(selectedDistrict.name);
-  const [additionalInstructions, setAdditionalInstructions] = useState('Please ensure the crayfish is 100% sand-free and yams are dry.');
+  const [customerName, setCustomerName] = useState(customerProfile?.name || '');
+  const [phone, setPhone] = useState(customerProfile?.phone || '');
+  const [email, setEmail] = useState(customerProfile?.email || '');
+  const [address, setAddress] = useState(customerProfile?.address || '');
+  const [district, setDistrict] = useState(customerProfile?.district || selectedDistrict.name);
+  const [additionalInstructions, setAdditionalInstructions] = useState(customerProfile?.deliveryInstructions || '');
   const [attachedPhotoName, setAttachedPhotoName] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (customerProfile) {
+      if (!customerName) setCustomerName(customerProfile.name);
+      if (!phone) setPhone(customerProfile.phone);
+      if (!email) setEmail(customerProfile.email);
+      if (!address) setAddress(customerProfile.address);
+      if (customerProfile.district) setDistrict(customerProfile.district);
+    }
+  }, [customerProfile]);
 
   const [items, setItems] = useState<RowItem[]>([
     {
       id: 'row-1',
-      foodstuffName: 'Old Benue White Yam',
-      quantity: '4',
-      unit: 'tuber',
-      qualityVariety: 'Very firm and dry, not soft heads',
-      notes: 'For pounded yam',
-    },
-    {
-      id: 'row-2',
-      foodstuffName: 'Clean Oron/Calabar Crayfish',
-      quantity: '2',
-      unit: 'paint bucket',
-      qualityVariety: 'Large whole crayfish, sifted sand-free',
-      notes: 'Clean whole, not ground',
-    },
-    {
-      id: 'row-3',
-      foodstuffName: 'Fresh Scotch Bonnet (Ata Rodo)',
+      foodstuffName: '',
       quantity: '1',
       unit: 'paint bucket',
-      qualityVariety: 'Bright red and yellow, very spicy',
-      notes: 'Morning fresh harvest',
+      qualityVariety: '',
+      notes: '',
     }
   ]);
 
@@ -144,135 +136,96 @@ export const CustomShoppingListPage: React.FC = () => {
     window.scrollTo({ top: 300, behavior: 'smooth' });
   };
 
-  // Find a sample quotation ready for preview
-  const sampleQuotation = customRequests.find(r => r.quotation)?.quotation;
-
   return (
-    <div className="py-12 bg-[#FCFAF6]">
+    <div className="py-10 sm:py-14 bg-[#FCFAF6] min-h-screen">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-        
-        {/* Header Hero */}
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EBF4EE] border border-emerald-200 text-[#0f3e2e] text-xs font-bold mb-3">
-            <ClipboardList className="w-4 h-4 text-[#E67E22]" />
-            <span>Abuja Market Shopper Service</span>
-          </div>
-
-          <h1 className="text-3xl sm:text-5xl font-black text-[#0f3e2e] font-display tracking-tight">
+        {/* Editorial Page Header */}
+        <div className="pb-8 mb-8 border-b border-stone-200 max-w-2xl">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
+            Personal Shopper Service
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
             Your List. Our Market Run.
           </h1>
-
-          <p className="text-sm sm:text-base text-stone-600 mt-3 leading-relaxed">
-            Have a list of foodstuffs you need? Send it to us, and we’ll source the items from local markets for you. You’ll receive an itemized quotation to review and approve before paying anything.
+          <p className="text-sm text-stone-600 mt-2 leading-relaxed">
+            Have a list of foodstuffs you need? Send it to us and we&apos;ll handle the shopping for you. You&apos;ll receive an itemized quotation to review and approve before paying anything.
           </p>
         </div>
 
-        {/* 6-Step Custom List Workflow Bar */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200/80 shadow-xs mb-10">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-4 text-center">
-            How The Custom List Workflow Operates:
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center text-xs">
-            <div className="p-2.5 rounded-xl bg-[#FCFAF6] border border-stone-100">
-              <span className="w-5 h-5 rounded-full bg-[#0f3e2e] text-white text-[11px] font-bold flex items-center justify-center mx-auto mb-1.5">1</span>
-              <p className="font-bold text-stone-900">Submit List</p>
-              <p className="text-[10px] text-stone-500 mt-0.5">Type or photo upload</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#FCFAF6] border border-stone-100">
-              <span className="w-5 h-5 rounded-full bg-[#0f3e2e] text-white text-[11px] font-bold flex items-center justify-center mx-auto mb-1.5">2</span>
-              <p className="font-bold text-stone-900">Market Check</p>
-              <p className="text-[10px] text-stone-500 mt-0.5">We check Utako/Wuse</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#FCFAF6] border border-stone-100">
-              <span className="w-5 h-5 rounded-full bg-[#0f3e2e] text-white text-[11px] font-bold flex items-center justify-center mx-auto mb-1.5">3</span>
-              <p className="font-bold text-stone-900">Receive Quote</p>
-              <p className="text-[10px] text-stone-500 mt-0.5">Itemized with delivery</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#EBF4EE] border border-emerald-200">
-              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center mx-auto mb-1.5">4</span>
-              <p className="font-bold text-emerald-950">You Approve</p>
-              <p className="text-[10px] text-emerald-800 mt-0.5">Zero pressure</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#FCFAF6] border border-stone-100">
-              <span className="w-5 h-5 rounded-full bg-[#0f3e2e] text-white text-[11px] font-bold flex items-center justify-center mx-auto mb-1.5">5</span>
-              <p className="font-bold text-stone-900">Pay Quoted Total</p>
-              <p className="text-[10px] text-stone-500 mt-0.5">Paystack secured</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#FCFAF6] border border-stone-100">
-              <span className="w-5 h-5 rounded-full bg-[#0f3e2e] text-white text-[11px] font-bold flex items-center justify-center mx-auto mb-1.5">6</span>
-              <p className="font-bold text-stone-900">We Shop & Drop</p>
-              <p className="text-[10px] text-stone-500 mt-0.5">Delivered to door</p>
-            </div>
+        {/* Hairline-Divided 6-Step Strip (No 6 Mini Cards) */}
+        <div className="pb-8 mb-8 border-b border-stone-200">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-5 text-xs">
+            {[
+              { n: '01', title: 'Submit List', sub: 'Type or attach photo' },
+              { n: '02', title: 'Price Check', sub: 'We verify live rates' },
+              { n: '03', title: 'Receive Quote', sub: 'Itemized + delivery' },
+              { n: '04', title: 'You Approve', sub: 'Zero obligation' },
+              { n: '05', title: 'Pay Total', sub: 'Paystack secured' },
+              { n: '06', title: 'Delivered', sub: 'Straight to your door' },
+            ].map((s) => (
+              <div key={s.n} className="space-y-1">
+                <span className="text-[11px] font-bold text-[#C85A17] num">{s.n}</span>
+                <p className="font-bold text-stone-900">{s.title}</p>
+                <p className="text-[11px] text-stone-500">{s.sub}</p>
+              </div>
+            ))}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-center gap-2 text-xs text-stone-600">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span className="font-semibold text-[#0f3e2e]">
+          <div className="mt-5 flex items-center gap-2 text-xs text-[#0f3e2e]">
+            <ShieldCheck className="w-4 h-4 text-[#0f3e2e] shrink-0" />
+            <span className="font-semibold">
               No automatic charge upon submission. You always inspect and approve the quotation first.
             </span>
           </div>
         </div>
 
-        {/* Success Confirmation Card if just submitted */}
+        {/* Success Confirmation Banner */}
         {submittedRequestNumber && (
-          <div className="mb-10 p-6 sm:p-8 rounded-3xl bg-emerald-50 border-2 border-emerald-300 shadow-lg animate-fade-in text-center space-y-4">
-            <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
-              <CheckCircle2 className="w-8 h-8" />
+          <div className="mb-8 p-6 rounded-xl bg-[#EBF4EE] border border-emerald-300 animate-fade-in flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="w-6 h-6 text-[#0f3e2e] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                  Shopping List Received
+                </p>
+                <h2 className="text-xl font-extrabold text-[#0f3e2e] num">
+                  Request #{submittedRequestNumber}
+                </h2>
+                <p className="text-xs text-stone-700 mt-1 max-w-lg leading-relaxed">
+                  Our Abuja order team is verifying live availability and fresh pricing for your items. An itemized quotation will be ready for your approval shortly.
+                </p>
+              </div>
             </div>
 
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                Shopping List Successfully Received
-              </span>
-              <h2 className="text-2xl font-black text-[#0f3e2e] mt-1">
-                Request #{submittedRequestNumber}
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 max-w-lg mx-auto mt-2 leading-relaxed">
-                Our Abuja market sourcing team is reviewing current vendor prices at Utako and Wuse markets. An itemized quotation will be ready for your approval shortly.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                onClick={() => {
-                  setActiveTab('account');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-6 py-3 rounded-xl transition-all shadow-sm"
-              >
-                Track Status in Customer Account
-              </button>
-
-              {sampleQuotation && (
-                <button
-                  onClick={() => setActiveQuotationForModal(sampleQuotation)}
-                  className="bg-white hover:bg-stone-50 text-[#0f3e2e] border border-emerald-300 text-xs font-bold px-5 py-3 rounded-xl transition-all flex items-center gap-1.5"
-                >
-                  <Eye className="w-4 h-4 text-[#E67E22]" />
-                  <span>View Sample Quotation</span>
-                </button>
-              )}
-            </div>
+            <button
+              onClick={() => {
+                setActiveTab('account');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-3 rounded-lg transition-colors shrink-0"
+            >
+              Track in My Orders &amp; Lists
+            </button>
           </div>
         )}
 
-        {/* Preset List Buttons */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 bg-stone-100/70 p-3.5 rounded-2xl border border-stone-200">
-          <span className="text-xs font-bold text-stone-700">Quick-Fill Popular List Presets:</span>
-          <div className="flex gap-2">
+        {/* Quick-Fill Presets Strip */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 py-3 border-b border-stone-200">
+          <span className="text-xs font-bold text-stone-700">Quick-Fill List Templates:</span>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => loadPreset('soup')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-stone-300 hover:border-emerald-600 hover:text-[#0f3e2e] transition-colors"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-stone-300 hover:border-[#0f3e2e] text-stone-800 hover:text-[#0f3e2e] transition-colors"
             >
-              🍲 Sunday Soup Essentials
+              Sunday Soup Essentials
             </button>
             <button
               type="button"
               onClick={() => loadPreset('pantry')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-stone-300 hover:border-emerald-600 hover:text-[#0f3e2e] transition-colors"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-stone-300 hover:border-[#0f3e2e] text-stone-800 hover:text-[#0f3e2e] transition-colors"
             >
-              🌾 Monthly Pantry Restock
+              Monthly Pantry Restock
             </button>
           </div>
         </div>

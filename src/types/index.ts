@@ -143,11 +143,23 @@ export interface Order {
   assignedRider?: {
     name: string;
     phone: string;
+    vehicleType?: string;
     vehiclePlate?: string;
+    eta?: string;
+    dispatchNote?: string;
+    assignedAt?: string;
   };
   isCustomListOrder?: boolean;
   quotationId?: string;
 }
+
+export type CustomListStatus =
+  | 'submitted'
+  | 'under_review'
+  | 'market_survey'
+  | 'quotation_ready'
+  | 'approved'
+  | 'declined';
 
 // Custom Shopping List Request
 export interface CustomShoppingRequestItem {
@@ -206,6 +218,61 @@ export interface CustomShoppingRequest {
   additionalInstructions?: string;
   attachedPhotoUrl?: string;
   items: CustomShoppingRequestItem[];
-  status: 'submitted' | 'under_review' | 'quotation_ready' | 'approved' | 'declined';
+  status: CustomListStatus;
+  statusHistory?: {
+    status: CustomListStatus;
+    timestamp: string;
+    note: string;
+  }[];
+  linkedOrderNumber?: string;
   quotation?: CustomQuotation;
+}
+
+// Saved Guest Customer Profile (stored locally & synced to Supabase CRM without requiring signup)
+export interface CustomerProfile {
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  district: string;
+  landmark?: string;
+  deliveryInstructions?: string;
+  marketingOptIn?: boolean;
+}
+
+// Admin CRM Customer Directory Record
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  phone: string;
+  normalizedPhone: string;
+  email: string;
+  district: string;
+  address: string;
+  landmark?: string;
+  deliveryInstructions?: string;
+  totalOrders: number;
+  totalSpent: number;
+  customListsCount: number;
+  marketingOptIn: boolean;
+  source: 'checkout' | 'custom_list' | 'contact' | 'newsletter';
+  firstSeenAt: string;
+  lastActivityAt: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  phone?: string;
+  createdAt: string;
+}
+
+export interface ContactInquiry {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  subject: string;
+  message: string;
+  createdAt: string;
 }

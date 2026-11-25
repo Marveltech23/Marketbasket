@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { 
   Product, 
   ProductVariant, 
@@ -9,8 +9,13 @@ import {
   OrderStatus, 
   OrderSourcingRecord, 
   CustomShoppingRequest, 
+  CustomListStatus,
   CustomQuotation,
-  QuotationLineItem
+  QuotationLineItem,
+  CustomerProfile,
+  CustomerRecord,
+  NewsletterSubscriber,
+  ContactInquiry
 } from '../types';
 import { 
   ABUJA_DISTRICTS, 
@@ -19,7 +24,46 @@ import {
   INITIAL_ORDERS, 
   INITIAL_CUSTOM_REQUESTS 
 } from '../data/mockData';
-import { getProducts, saveOrder, saveCustomRequest } from '../services/supabaseService';
+import { 
+  getCategories,
+  upsertCategoryInDb,
+  deleteCategoryInDb,
+  getProducts, 
+  upsertProductInDb,
+  deleteProductInDb,
+  getOrdersFromDb,
+  saveOrder, 
+  updateOrderStatusInDb,
+  assignRiderInDb,
+  upsertOrderSourcingInDb,
+  getCustomRequestsFromDb,
+  saveCustomRequest, 
+  updateCustomRequestStageInDb,
+  saveQuotationInDb,
+  updateQuotationDecisionInDb,
+  getTrackedOrdersFromDb,
+  getTrackedCustomRequestsFromDb,
+  subscribeToLiveChanges,
+  recordCustomerActivityInDb,
+  restoreCustomerHistoryFromDb,
+  getCustomersFromDb,
+  saveNewsletterSubscriberInDb,
+  getNewsletterSubscribersFromDb,
+  saveContactMessageInDb,
+  getContactMessagesFromDb,
+  isSupabaseLive,
+  authenticateStaffWithSupabase,
+  getActiveSupabaseStaffSession,
+  signOutSupabaseStaff,
+  AdminSession
+} from '../services/supabaseService';
+
+const checkIsAdminUrl = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+  const hash = window.location.hash.toLowerCase();
+  return path === '/admin' || path === '/ops' || hash === '#admin' || hash === '#/admin';
+};
 
 interface AppContextType {
   // Navigation & Page State
@@ -29,16 +73,32 @@ interface AppContextType {
   setSelectedCategory: (cat: string | null) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
+  isAdminRoute: boolean;
   isAdminMode: boolean;
-  setIsAdminMode: (admin: boolean) => void;
+  isAdminAuthenticated: boolean;
+  adminUser: AdminSession | null;
+  loginAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  logoutAdmin: () => Promise<void>;
+  exitAdminToStorefront: () => void;
+  openAdminRoute: () => void;
 
-  // Products
+  // Live Supabase Sync Status
+  isLiveDatabase: boolean;
+  isSyncingData: boolean;
+  lastSyncedAt: string | null;
+  syncFromSupabase: (silent?: boolean) => Promise<void>;
+
+  // Products & Categories
   products: Product[];
   categories: Category[];
   selectedProductForModal: Product | null;
   setSelectedProductForModal: (product: Product | null) => void;
-  updateProduct: (product: Product) => void;
-  addProduct: (product: Omit<Product, 'id' | 'lastPriceUpdated'>) => void;
+  updateProduct: (product: Product) => Promise<{ ok: boolean; error?: string }>;
+  addProduct: (product: Omit<Product, 'id' | 'lastPriceUpdated'>) => Promise<{ ok: boolean; error?: string }>;
+  deleteProduct: (productId: string) => Promise<{ ok: boolean; error?: string }>;
+  addCategory: (category: Omit<Category, 'id' | 'slug' | 'itemCount'> & { slug?: string }) => Promise<{ ok: boolean; category?: Category; error?: string }>;
+  updateCategory: (category: Category) => Promise<{ ok: boolean; error?: string }>;
+  deleteCategory: (categoryId: string) => Promise<{ ok: boolean; error?: string }>;
 
   // Cart
   cart: CartItem[];
@@ -61,12 +121,37 @@ interface AppContextType {
 
   // Orders
   orders: Order[];
-  createOrderFromCart: (customer: Order['customer'], paymentMethod: Order['paymentMethod']) => Order;
+  createOrderFromCart: (
+    customer: Order['customer'],
+    paymentMethod: Order['paymentMethod'],
+    marketingOptIn?: boolean
+  ) => Order;
   updateOrderStatus: (orderId: string, status: OrderStatus, note: string) => void;
   updateOrderSourcing: (orderId: string, sourcing: Partial<OrderSourcingRecord>) => void;
-  assignRider: (orderId: string, rider: { name: string; phone: string; vehiclePlate?: string }) => void;
+  assignRider: (
+    orderId: string,
+    rider: NonNullable<Order['assignedRider']>,
+    markOutForDelivery?: boolean
+  ) => void;
   selectedOrderForTracking: Order | null;
   setSelectedOrderForTracking: (order: Order | null) => void;
+  trackByReference: (referenceCode: string) => Promise<{ ok: boolean; type?: 'order' | 'custom_request'; message: string }>;
+
+  // Saved Guest Customer Profile & Zero-Password History Recovery
+  customerProfile: CustomerProfile | null;
+  saveCustomerProfile: (profile: CustomerProfile) => void;
+  clearCustomerProfile: () => void;
+  restoreCustomerSession: (
+    phone: string,
+    email: string
+  ) => Promise<{ ok: boolean; ordersCount: number; requestsCount: number; message: string }>;
+
+  // Admin CRM & Marketing Leads
+  customers: CustomerRecord[];
+  newsletterSubscribers: NewsletterSubscriber[];
+  contactInquiries: ContactInquiry[];
+  subscribeNewsletter: (email: string, phone?: string) => Promise<void>;
+  submitContactInquiry: (inquiry: { name: string; email: string; phone?: string; subject: string; message: string }) => Promise<void>;
 
   // Custom Shopping Lists & Quotations
   customRequests: CustomShoppingRequest[];
@@ -77,8 +162,10 @@ interface AppContextType {
     deliveryAddress: string;
     district: string;
     additionalInstructions?: string;
+    marketingOptIn?: boolean;
     items: { foodstuffName: string; quantity: string; unit: string; qualityVariety?: string; notes?: string }[];
   }) => CustomShoppingRequest;
+  updateCustomRequestStage: (requestId: string, status: CustomListStatus, note: string) => void;
   createQuotation: (
     requestId: string, 
     items: QuotationLineItem[], 
@@ -104,24 +191,136 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeTab, setActiveTab] = useState<string>('home');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminUrl());
+  const [adminUser, setAdminUser] = useState<AdminSession | null>(() => {
+    try {
+      const saved = sessionStorage.getItem('mb_admin_session');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const isAdminAuthenticated = Boolean(adminUser);
+  const isAdminMode = isAdminRoute && isAdminAuthenticated;
+
+  // Keep admin route synced with browser navigation (/admin or #admin)
+  useEffect(() => {
+    const syncRoute = () => setIsAdminRoute(checkIsAdminUrl());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  // Restore live Supabase staff session if connected (clear stale local/expired sessions)
+  useEffect(() => {
+    if (isSupabaseLive()) {
+      getActiveSupabaseStaffSession().then((session) => {
+        if (session) {
+          setAdminUser(session);
+          sessionStorage.setItem('mb_admin_session', JSON.stringify(session));
+        } else {
+          // Clear stale unauthenticated sessionStorage so staff never edits without a valid JWT
+          sessionStorage.removeItem('mb_admin_session');
+          setAdminUser(null);
+        }
+      });
+    }
+  }, []);
+
+  // Private owner shortcut: Ctrl+Shift+A (or Cmd+Shift+A on Mac) opens /admin
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        window.history.pushState({}, '', '/admin');
+        setIsAdminRoute(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const openAdminRoute = () => {
+    window.history.pushState({}, '', '/admin');
+    setIsAdminRoute(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const exitAdminToStorefront = () => {
+    window.history.pushState({}, '', '/');
+    setIsAdminRoute(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const loginAdmin = async (
+    email: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !password) {
+      return { ok: false, error: 'Please enter both your staff email and password.' };
+    }
+
+    // 1. If Supabase is connected, authenticate strictly via Supabase Auth + profiles.role
+    if (isSupabaseLive()) {
+      const result = await authenticateStaffWithSupabase(trimmedEmail, password);
+      if (result.ok && result.session) {
+        setAdminUser(result.session);
+        sessionStorage.setItem('mb_admin_session', JSON.stringify(result.session));
+        showToast(`Welcome back, ${result.session.name}`, 'success');
+        return { ok: true };
+      }
+      return { ok: false, error: result.error || 'Authentication failed.' };
+    }
+
+    // 2. Local Owner Authentication (prior to Supabase connection)
+    const configuredEmail = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@marketbasket.ng').trim().toLowerCase();
+    const configuredPassword = import.meta.env.VITE_ADMIN_PASSWORD || 'MB-Abuja-2026!';
+
+    if (trimmedEmail === configuredEmail && password === configuredPassword) {
+      const session: AdminSession = {
+        email: configuredEmail,
+        name: 'Operations Owner',
+        role: 'admin',
+        authMode: 'local',
+      };
+      setAdminUser(session);
+      sessionStorage.setItem('mb_admin_session', JSON.stringify(session));
+      showToast('Signed in to MarketBasket Operations Desk', 'success');
+      return { ok: true };
+    }
+
+    return { ok: false, error: 'Invalid staff email or password.' };
+  };
+
+  const logoutAdmin = async () => {
+    await signOutSupabaseStaff();
+    sessionStorage.removeItem('mb_admin_session');
+    setAdminUser(null);
+    window.history.pushState({}, '', '/');
+    setIsAdminRoute(false);
+    showToast('Signed out of Operations Desk', 'info');
+  };
 
   // Products & Categories
   const [products, setProducts] = useState<Product[]>(() => {
     const saved = localStorage.getItem('mb_products');
     return saved ? JSON.parse(saved) : INITIAL_PRODUCTS;
   });
-  const categories = CATEGORIES;
+  const [categories, setCategories] = useState<Category[]>(() => {
+    try {
+      const saved = localStorage.getItem('mb_categories');
+      return saved ? JSON.parse(saved) : CATEGORIES;
+    } catch {
+      return CATEGORIES;
+    }
+  });
   const [selectedProductForModal, setSelectedProductForModal] = useState<Product | null>(null);
-
-  // Load live products from Supabase on mount (falls back to localStorage/mock silently)
-  useEffect(() => {
-    getProducts().then((liveProducts: Product[]) => {
-      if (liveProducts && liveProducts.length > 0) {
-        setProducts(liveProducts);
-      }
-    }).catch(() => { /* Supabase not configured — using local data */ });
-  }, []);
 
   // Districts
   const districts = ABUJA_DISTRICTS;
@@ -135,19 +334,151 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
 
-  // Orders & Tracking
+  // Orders & Tracking (clean empty list when Supabase is live — no fake Dr. Amina Bello mock orders)
   const [orders, setOrders] = useState<Order[]>(() => {
     const saved = localStorage.getItem('mb_orders');
-    return saved ? JSON.parse(saved) : INITIAL_ORDERS;
+    if (saved) {
+      try {
+        const parsed: Order[] = JSON.parse(saved);
+        if (isSupabaseLive()) {
+          // Strip legacy hardcoded mock order IDs if present
+          return parsed.filter((o) => !['ord-1001', 'ord-1002', 'ord-1003'].includes(o.id));
+        }
+        return parsed;
+      } catch {
+        return isSupabaseLive() ? [] : INITIAL_ORDERS;
+      }
+    }
+    return isSupabaseLive() ? [] : INITIAL_ORDERS;
   });
   const [selectedOrderForTracking, setSelectedOrderForTracking] = useState<Order | null>(null);
 
   // Custom Requests & Quotations
   const [customRequests, setCustomRequests] = useState<CustomShoppingRequest[]>(() => {
     const saved = localStorage.getItem('mb_custom_requests');
-    return saved ? JSON.parse(saved) : INITIAL_CUSTOM_REQUESTS;
+    if (saved) {
+      try {
+        const parsed: CustomShoppingRequest[] = JSON.parse(saved);
+        if (isSupabaseLive()) {
+          return parsed.filter((r) => !['req-501', 'req-502'].includes(r.id));
+        }
+        return parsed;
+      } catch {
+        return isSupabaseLive() ? [] : INITIAL_CUSTOM_REQUESTS;
+      }
+    }
+    return isSupabaseLive() ? [] : INITIAL_CUSTOM_REQUESTS;
   });
   const [activeQuotationForModal, setActiveQuotationForModal] = useState<CustomQuotation | null>(null);
+
+  // Returning Guest Customer Profile (stored locally in browser + backed up in Supabase CRM)
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(() => {
+    try {
+      const saved = localStorage.getItem('mb_customer_profile');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Admin CRM Customers, Subscribers & Contact Leads
+  const [customers, setCustomers] = useState<CustomerRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('mb_admin_customers');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriber[]>([]);
+  const [contactInquiries, setContactInquiries] = useState<ContactInquiry[]>([]);
+
+  const normalizePhoneClient = (phone: string): string => {
+    const digits = (phone || '').replace(/\D/g, '');
+    if (digits.length === 10 && /^[789]/.test(digits)) return `234${digits}`;
+    if (digits.length === 11 && digits.startsWith('0')) return `234${digits.slice(1)}`;
+    if (digits.length === 14 && digits.startsWith('2340')) return `234${digits.slice(4)}`;
+    return digits;
+  };
+
+  // Helper to build a fallback CRM view from live orders/requests if SQL migration hasn't run yet
+  const deriveCustomersFromOrdersAndLists = (
+    ordList: Order[],
+    reqList: CustomShoppingRequest[]
+  ): CustomerRecord[] => {
+    const map = new Map<string, CustomerRecord>();
+
+    for (const o of ordList) {
+      const norm = normalizePhoneClient(o.customer.phone) || o.customer.email.toLowerCase();
+      if (!norm) continue;
+      const existing = map.get(norm);
+      if (existing) {
+        existing.totalOrders += 1;
+        existing.totalSpent += o.total;
+        if (new Date(o.createdAt) > new Date(existing.lastActivityAt)) {
+          existing.lastActivityAt = o.createdAt;
+          existing.name = o.customer.name;
+          existing.district = o.customer.district;
+          existing.address = o.customer.address;
+        }
+        if (new Date(o.createdAt) < new Date(existing.firstSeenAt)) {
+          existing.firstSeenAt = o.createdAt;
+        }
+      } else {
+        map.set(norm, {
+          id: `cust-${norm}`,
+          normalizedPhone: norm,
+          name: o.customer.name,
+          phone: o.customer.phone,
+          email: o.customer.email,
+          district: o.customer.district,
+          address: o.customer.address,
+          landmark: o.customer.landmark,
+          deliveryInstructions: o.customer.deliveryInstructions,
+          totalOrders: 1,
+          totalSpent: o.total,
+          customListsCount: 0,
+          marketingOptIn: true,
+          source: 'checkout',
+          firstSeenAt: o.createdAt,
+          lastActivityAt: o.createdAt,
+        });
+      }
+    }
+
+    for (const r of reqList) {
+      const norm = normalizePhoneClient(r.phone) || r.email.toLowerCase();
+      if (!norm) continue;
+      const existing = map.get(norm);
+      if (existing) {
+        existing.customListsCount += 1;
+        if (new Date(r.createdAt) > new Date(existing.lastActivityAt)) {
+          existing.lastActivityAt = r.createdAt;
+        }
+      } else {
+        map.set(norm, {
+          id: `cust-${norm}`,
+          normalizedPhone: norm,
+          name: r.customerName,
+          phone: r.phone,
+          email: r.email,
+          district: r.district,
+          address: r.deliveryAddress,
+          totalOrders: 0,
+          totalSpent: 0,
+          customListsCount: 1,
+          marketingOptIn: true,
+          source: 'custom_list',
+          firstSeenAt: r.createdAt,
+          lastActivityAt: r.createdAt,
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+    );
+  };
 
   // Toast
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' | 'warning' | 'error' } | null>(null);
@@ -159,22 +490,487 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 4500);
   };
 
-  // Sync to LocalStorage
-  useEffect(() => {
-    localStorage.setItem('mb_cart', JSON.stringify(cart));
-  }, [cart]);
+  // Tracked Order & Request IDs for Automatic Storefront Live Updates
+  const readTrackedIds = (storageKey: string): string[] => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  };
 
-  useEffect(() => {
-    localStorage.setItem('mb_products', JSON.stringify(products));
-  }, [products]);
+  const rememberTrackedId = (storageKey: string, ...ids: string[]) => {
+    try {
+      const current = new Set(readTrackedIds(storageKey));
+      ids.filter(Boolean).forEach((id) => current.add(id));
+      localStorage.setItem(storageKey, JSON.stringify(Array.from(current)));
+    } catch { /* ignore storage errors */ }
+  };
 
+  // Refs to prevent stale closures in Realtime & automatic background sync
+  const ordersRef = useRef<Order[]>(orders);
+  const customRequestsRef = useRef<CustomShoppingRequest[]>(customRequests);
+  const adminUserRef = useRef<AdminSession | null>(adminUser);
+
+  useEffect(() => { ordersRef.current = orders; }, [orders]);
+  useEffect(() => { customRequestsRef.current = customRequests; }, [customRequests]);
+  useEffect(() => { adminUserRef.current = adminUser; }, [adminUser]);
+
+  // Keep selectedOrderForTracking automatically synced when live orders update
   useEffect(() => {
-    localStorage.setItem('mb_orders', JSON.stringify(orders));
+    setSelectedOrderForTracking((current) => {
+      if (!current) return null;
+      const updated = orders.find((o) => o.id === current.id || o.orderNumber === current.orderNumber);
+      return updated || current;
+    });
   }, [orders]);
 
+  // Supabase Live Sync State (Automatic on both Storefront & Admin)
+  const isLiveDatabase = isSupabaseLive();
+  const [isSyncingData, setIsSyncingData] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
+  const pendingWriteCountRef = useRef<number>(0);
+  const writeGenerationRef = useRef<number>(0);
+
+  const syncFromSupabase = async (silent: boolean = true) => {
+    if (!isSupabaseLive() || syncInFlightRef.current || pendingWriteCountRef.current > 0) return;
+    syncInFlightRef.current = true;
+    const syncStartGen = writeGenerationRef.current;
+    setIsSyncingData(true);
+
+    try {
+      const [liveCategories, liveProducts] = await Promise.all([
+        getCategories(),
+        getProducts(),
+      ]);
+
+      // Never overwrite state if a staff catalogue write began while this read was in flight
+      if (pendingWriteCountRef.current === 0 && writeGenerationRef.current === syncStartGen) {
+        if (liveCategories && liveCategories.length > 0) {
+          setCategories(liveCategories);
+        }
+        if (liveProducts && liveProducts.length > 0) {
+          setProducts(liveProducts);
+        }
+      }
+
+      const activeAdmin = adminUserRef.current;
+
+      if (activeAdmin?.authMode === 'supabase') {
+        // Admin Operations Desk: pull ALL live orders, custom lists, CRM customers & leads automatically
+        const [liveOrders, liveRequests, liveCustomers, liveSubscribers, liveInquiries] = await Promise.all([
+          getOrdersFromDb(),
+          getCustomRequestsFromDb(),
+          getCustomersFromDb(),
+          getNewsletterSubscribersFromDb(),
+          getContactMessagesFromDb(),
+        ]);
+
+        const effectiveOrders = liveOrders !== null ? liveOrders : ordersRef.current;
+        const effectiveRequests = liveRequests !== null ? liveRequests : customRequestsRef.current;
+
+        if (liveOrders !== null) {
+          setOrders(liveOrders);
+        }
+        if (liveRequests !== null) {
+          setCustomRequests(liveRequests);
+        }
+        if (liveCustomers !== null && liveCustomers.length > 0) {
+          setCustomers(liveCustomers);
+        } else {
+          // Derive live customer directory immediately from real orders & custom lists
+          setCustomers(deriveCustomersFromOrdersAndLists(effectiveOrders, effectiveRequests));
+        }
+        if (liveSubscribers !== null) {
+          setNewsletterSubscribers(liveSubscribers);
+        }
+        if (liveInquiries !== null) {
+          setContactInquiries(liveInquiries);
+        }
+      } else {
+        // Customer Storefront: automatically sync live status, rider assignment & quotations for tracked orders/lists
+        const orderKeys = Array.from(
+          new Set([
+            ...readTrackedIds('mb_tracked_order_ids'),
+            ...ordersRef.current.flatMap((o) => [o.id, o.orderNumber]),
+          ])
+        );
+        const requestKeys = Array.from(
+          new Set([
+            ...readTrackedIds('mb_tracked_request_ids'),
+            ...customRequestsRef.current.flatMap((r) => [r.id, r.requestNumber]),
+          ])
+        );
+
+        const [trackedOrders, trackedRequests] = await Promise.all([
+          orderKeys.length > 0 ? getTrackedOrdersFromDb(orderKeys) : Promise.resolve(null),
+          requestKeys.length > 0 ? getTrackedCustomRequestsFromDb(requestKeys) : Promise.resolve(null),
+        ]);
+
+        if (trackedOrders && trackedOrders.length > 0) {
+          setOrders((prev) => {
+            const byId = new Map(trackedOrders.map((o) => [o.id, o]));
+            const merged = [...trackedOrders];
+            for (const localOrd of prev) {
+              if (!byId.has(localOrd.id)) {
+                merged.push(localOrd);
+              }
+            }
+            return merged.sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          });
+        }
+
+        if (trackedRequests && trackedRequests.length > 0) {
+          setCustomRequests((prev) => {
+            const byId = new Map(trackedRequests.map((r) => [r.id, r]));
+            const merged = [...trackedRequests];
+            for (const localReq of prev) {
+              if (!byId.has(localReq.id)) {
+                merged.push(localReq);
+              }
+            }
+            return merged.sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          });
+        }
+      }
+
+      setLastSyncedAt(new Date().toISOString());
+      if (!silent) {
+        showToast('Live data updated', 'success');
+      }
+    } catch (err) {
+      console.error('Automatic Supabase sync error:', err);
+    } finally {
+      syncInFlightRef.current = false;
+      setIsSyncingData(false);
+    }
+  };
+
+  // Automatic Live Sync: Initial load + Supabase Realtime WebSockets + 8s Background Sync + Tab Focus
   useEffect(() => {
-    localStorage.setItem('mb_custom_requests', JSON.stringify(customRequests));
-  }, [customRequests]);
+    if (!isSupabaseLive()) return;
+
+    syncFromSupabase(true);
+
+    const unsubscribeRealtime = subscribeToLiveChanges(() => {
+      syncFromSupabase(true);
+    });
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncFromSupabase(true);
+      }
+    }, 8000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncFromSupabase(true);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      unsubscribeRealtime();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [adminUser?.email, adminUser?.authMode, isAdminRoute]);
+
+  const trackByReference = async (
+    referenceCode: string
+  ): Promise<{ ok: boolean; type?: 'order' | 'custom_request'; message: string }> => {
+    const code = referenceCode.trim().toUpperCase();
+    if (!code) {
+      return { ok: false, message: 'Enter an Order Number (e.g. MB-ABJ-...) or Request Number (REQ-ABJ-...)' };
+    }
+
+    // Check existing state first
+    const localOrder = ordersRef.current.find(
+      (o) => o.orderNumber.toUpperCase() === code || o.id.toUpperCase() === code
+    );
+    if (localOrder) {
+      rememberTrackedId('mb_tracked_order_ids', localOrder.id, localOrder.orderNumber);
+      setSelectedOrderForTracking(localOrder);
+      syncFromSupabase(true);
+      return { ok: true, type: 'order', message: `Tracking live order ${localOrder.orderNumber}` };
+    }
+
+    const localReq = customRequestsRef.current.find(
+      (r) => r.requestNumber.toUpperCase() === code || r.id.toUpperCase() === code
+    );
+    if (localReq) {
+      rememberTrackedId('mb_tracked_request_ids', localReq.id, localReq.requestNumber);
+      syncFromSupabase(true);
+      return { ok: true, type: 'custom_request', message: `Found custom shopping list ${localReq.requestNumber}` };
+    }
+
+    // Query live Supabase database
+    if (isSupabaseLive()) {
+      const [foundOrders, foundRequests] = await Promise.all([
+        getTrackedOrdersFromDb([code]),
+        getTrackedCustomRequestsFromDb([code]),
+      ]);
+
+      if (foundOrders && foundOrders.length > 0) {
+        const match = foundOrders[0];
+        rememberTrackedId('mb_tracked_order_ids', match.id, match.orderNumber);
+        setOrders((prev) => [match, ...prev.filter((o) => o.id !== match.id)]);
+        setSelectedOrderForTracking(match);
+        showToast(`Live order ${match.orderNumber} loaded!`, 'success');
+        return { ok: true, type: 'order', message: `Tracking live order ${match.orderNumber}` };
+      }
+
+      if (foundRequests && foundRequests.length > 0) {
+        const match = foundRequests[0];
+        rememberTrackedId('mb_tracked_request_ids', match.id, match.requestNumber);
+        setCustomRequests((prev) => [match, ...prev.filter((r) => r.id !== match.id)]);
+        showToast(`Live custom list ${match.requestNumber} loaded!`, 'success');
+        return { ok: true, type: 'custom_request', message: `Found custom shopping list ${match.requestNumber}` };
+      }
+    }
+
+    return { ok: false, message: `No order or custom list found matching "${code}".` };
+  };
+
+  // Persist Customer Profile locally so returning buyers see their name & saved details
+  useEffect(() => {
+    if (customerProfile) {
+      localStorage.setItem('mb_customer_profile', JSON.stringify(customerProfile));
+    } else {
+      localStorage.removeItem('mb_customer_profile');
+    }
+  }, [customerProfile]);
+
+  useEffect(() => {
+    localStorage.setItem('mb_admin_customers', JSON.stringify(customers));
+  }, [customers]);
+
+  // If running locally (offline), keep Admin CRM list derived automatically from orders/lists
+  useEffect(() => {
+    if (!isSupabaseLive() || adminUser?.authMode !== 'supabase') {
+      setCustomers((prev) =>
+        prev.length > 0 ? prev : deriveCustomersFromOrdersAndLists(orders, customRequests)
+      );
+    }
+  }, [orders, customRequests, adminUser?.authMode]);
+
+  const saveCustomerProfile = (profile: CustomerProfile) => {
+    setCustomerProfile(profile);
+    const matchedDistrict = districts.find((d) => d.name === profile.district);
+    if (matchedDistrict) setSelectedDistrict(matchedDistrict);
+    recordCustomerActivityInDb({
+      name: profile.name,
+      phone: profile.phone,
+      email: profile.email,
+      district: profile.district,
+      address: profile.address,
+      landmark: profile.landmark,
+      deliveryInstructions: profile.deliveryInstructions,
+      marketingOptIn: profile.marketingOptIn ?? true,
+      source: 'checkout',
+    }).catch(() => {});
+  };
+
+  const clearCustomerProfile = () => {
+    setCustomerProfile(null);
+    showToast('Cleared saved browser profile on this device', 'info');
+  };
+
+  // Zero-Password Customer Recovery (restores profile, orders & custom lists after cache clear or device switch)
+  const restoreCustomerSession = async (
+    phone: string,
+    email: string
+  ): Promise<{ ok: boolean; ordersCount: number; requestsCount: number; message: string }> => {
+    const cleanPhone = phone.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanPhone || !cleanEmail) {
+      return {
+        ok: false,
+        ordersCount: 0,
+        requestsCount: 0,
+        message: 'Please enter both your WhatsApp phone number and email address.',
+      };
+    }
+
+    // 1. Live Supabase Lookup (works across cleared cache, new browsers & new phones)
+    if (isSupabaseLive()) {
+      const restored = await restoreCustomerHistoryFromDb(cleanPhone, cleanEmail);
+      if (restored.error) {
+        return {
+          ok: false,
+          ordersCount: 0,
+          requestsCount: 0,
+          message: `Database sync setup needed (${restored.error}). Please run the latest schema.sql in Supabase SQL Editor.`,
+        };
+      }
+      if (restored.found) {
+        if (restored.profile) {
+          setCustomerProfile(restored.profile);
+          const dist = districts.find((d) => d.name === restored.profile?.district);
+          if (dist) setSelectedDistrict(dist);
+        }
+
+        if (restored.orders.length > 0) {
+          rememberTrackedId(
+            'mb_tracked_order_ids',
+            ...restored.orders.flatMap((o) => [o.id, o.orderNumber])
+          );
+          setOrders((prev) => {
+            const byId = new Map(restored.orders.map((o) => [o.id, o]));
+            const merged = [...restored.orders, ...prev.filter((o) => !byId.has(o.id))];
+            return merged.sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          });
+          setSelectedOrderForTracking(restored.orders[0]);
+        }
+
+        if (restored.customRequests.length > 0) {
+          rememberTrackedId(
+            'mb_tracked_request_ids',
+            ...restored.customRequests.flatMap((r) => [r.id, r.requestNumber])
+          );
+          setCustomRequests((prev) => {
+            const byId = new Map(restored.customRequests.map((r) => [r.id, r]));
+            const merged = [...restored.customRequests, ...prev.filter((r) => !byId.has(r.id))];
+            return merged.sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          });
+        }
+
+        const displayName = restored.profile?.name ? `Welcome back, ${restored.profile.name}!` : 'History restored!';
+        const summary = `${displayName} Loaded ${restored.orders.length} order${restored.orders.length === 1 ? '' : 's'} and ${restored.customRequests.length} custom list${restored.customRequests.length === 1 ? '' : 's'}.`;
+        showToast(summary, 'success');
+        return {
+          ok: true,
+          ordersCount: restored.orders.length,
+          requestsCount: restored.customRequests.length,
+          message: summary,
+        };
+      }
+    }
+
+    // 2. Local fallback match
+    const normInput = normalizePhoneClient(cleanPhone);
+    const localMatchedOrders = ordersRef.current.filter(
+      (o) =>
+        normalizePhoneClient(o.customer.phone) === normInput &&
+        o.customer.email.trim().toLowerCase() === cleanEmail
+    );
+    const localMatchedReqs = customRequestsRef.current.filter(
+      (r) =>
+        normalizePhoneClient(r.phone) === normInput &&
+        r.email.trim().toLowerCase() === cleanEmail
+    );
+
+    if (localMatchedOrders.length > 0 || localMatchedReqs.length > 0) {
+      const firstOrd = localMatchedOrders[0];
+      const firstReq = localMatchedReqs[0];
+      const restoredProf: CustomerProfile = firstOrd
+        ? {
+            name: firstOrd.customer.name,
+            phone: firstOrd.customer.phone,
+            email: firstOrd.customer.email,
+            address: firstOrd.customer.address,
+            district: firstOrd.customer.district,
+            landmark: firstOrd.customer.landmark,
+            deliveryInstructions: firstOrd.customer.deliveryInstructions,
+          }
+        : {
+            name: firstReq.customerName,
+            phone: firstReq.phone,
+            email: firstReq.email,
+            address: firstReq.deliveryAddress,
+            district: firstReq.district,
+          };
+      setCustomerProfile(restoredProf);
+      if (firstOrd) setSelectedOrderForTracking(firstOrd);
+      const summary = `Welcome back, ${restoredProf.name}! Found ${localMatchedOrders.length} orders and ${localMatchedReqs.length} custom lists.`;
+      showToast(summary, 'success');
+      return {
+        ok: true,
+        ordersCount: localMatchedOrders.length,
+        requestsCount: localMatchedReqs.length,
+        message: summary,
+      };
+    }
+
+    return {
+      ok: false,
+      ordersCount: 0,
+      requestsCount: 0,
+      message:
+        'No past records matched that phone number and email together. Double-check the exact phone and email used on your previous order.',
+    };
+  };
+
+  const subscribeNewsletter = async (email: string, phone?: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return;
+    await saveNewsletterSubscriberInDb(cleanEmail, phone);
+    setNewsletterSubscribers((prev) =>
+      prev.some((s) => s.email === cleanEmail)
+        ? prev
+        : [{ id: `sub-${Date.now()}`, email: cleanEmail, phone, createdAt: new Date().toISOString() }, ...prev]
+    );
+    showToast('Subscribed to Abuja weekly market price updates!', 'success');
+  };
+
+  const submitContactInquiry = async (inquiry: {
+    name: string;
+    email: string;
+    phone?: string;
+    subject: string;
+    message: string;
+  }) => {
+    await saveContactMessageInDb(inquiry);
+    setContactInquiries((prev) => [
+      { id: `msg-${Date.now()}`, ...inquiry, createdAt: new Date().toISOString() },
+      ...prev,
+    ]);
+    showToast('Your message has been sent to our Abuja customer support desk', 'success');
+  };
+
+  // Safe LocalStorage Sync (never crashes on storage quota)
+  const safeStore = (key: string, value: unknown) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+      console.warn(`LocalStorage cache skipped for ${key}:`, err);
+    }
+  };
+
+  useEffect(() => { safeStore('mb_cart', cart); }, [cart]);
+  useEffect(() => { safeStore('mb_products', products); }, [products]);
+  useEffect(() => { safeStore('mb_categories', categories); }, [categories]);
+  useEffect(() => { safeStore('mb_orders', orders); }, [orders]);
+  useEffect(() => { safeStore('mb_custom_requests', customRequests); }, [customRequests]);
+
+  // Instant Cross-Tab Sync (Admin tab -> Storefront tab in the same browser updates in <10ms)
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (!e.newValue) return;
+      try {
+        if (e.key === 'mb_products') {
+          setProducts(JSON.parse(e.newValue));
+        } else if (e.key === 'mb_categories') {
+          setCategories(JSON.parse(e.newValue));
+        }
+      } catch { /* ignore parse errors */ }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   // Cart Calculations
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
@@ -242,24 +1038,181 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCart([]);
   };
 
-  // Product Admin Operations
-  const updateProduct = (updated: Product) => {
-    setProducts(prev => prev.map(p => p.id === updated.id ? { ...updated, lastPriceUpdated: new Date().toISOString() } : p));
-    showToast(`Updated product "${updated.name}" prices and availability`, 'success');
+  // Product Admin Operations (Confirmed Live Persistence to Supabase + Write Lock)
+  const updateProduct = async (updated: Product): Promise<{ ok: boolean; error?: string }> => {
+    const stampedProduct: Product = {
+      ...updated,
+      lastPriceUpdated: new Date().toISOString(),
+    };
+    const previousProducts = products;
+    writeGenerationRef.current += 1;
+    pendingWriteCountRef.current += 1;
+    setProducts((prev) => prev.map((p) => (p.id === stampedProduct.id ? stampedProduct : p)));
+
+    try {
+      if (isSupabaseLive()) {
+        const res = await upsertProductInDb(stampedProduct);
+        if (!res.ok) {
+          setProducts(previousProducts);
+          showToast(res.error || 'Failed to save product to Supabase', 'error');
+          return { ok: false, error: res.error };
+        }
+      }
+      showToast(`Saved "${stampedProduct.name}" live to storefront!`, 'success');
+      return { ok: true };
+    } finally {
+      pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
+    }
   };
 
-  const addProduct = (newProdData: Omit<Product, 'id' | 'lastPriceUpdated'>) => {
+  const addProduct = async (
+    newProdData: Omit<Product, 'id' | 'lastPriceUpdated'>
+  ): Promise<{ ok: boolean; error?: string }> => {
     const newProduct: Product = {
       ...newProdData,
       id: `prod-${Date.now()}`,
       lastPriceUpdated: new Date().toISOString(),
     };
-    setProducts(prev => [newProduct, ...prev]);
-    showToast(`Added new foodstuff: ${newProduct.name}`, 'success');
+    const previousProducts = products;
+    writeGenerationRef.current += 1;
+    pendingWriteCountRef.current += 1;
+    setProducts((prev) => [newProduct, ...prev]);
+
+    try {
+      if (isSupabaseLive()) {
+        const res = await upsertProductInDb(newProduct);
+        if (!res.ok) {
+          setProducts(previousProducts);
+          showToast(res.error || 'Failed to publish product to Supabase', 'error');
+          return { ok: false, error: res.error };
+        }
+      }
+      showToast(`Published "${newProduct.name}" live to storefront!`, 'success');
+      return { ok: true };
+    } finally {
+      pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
+    }
+  };
+
+  const deleteProduct = async (productId: string): Promise<{ ok: boolean; error?: string }> => {
+    const target = products.find((p) => p.id === productId);
+    const previousProducts = products;
+    writeGenerationRef.current += 1;
+    pendingWriteCountRef.current += 1;
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+
+    try {
+      if (isSupabaseLive()) {
+        const res = await deleteProductInDb(productId);
+        if (!res.ok) {
+          setProducts(previousProducts);
+          showToast(res.error || 'Failed to delete product from Supabase', 'error');
+          return { ok: false, error: res.error };
+        }
+      }
+      showToast(`Deleted "${target?.name || 'foodstuff'}" from storefront`, 'info');
+      return { ok: true };
+    } finally {
+      pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
+    }
+  };
+
+  // Category Admin Operations (Confirmed Live Persistence to Supabase + Write Lock)
+  const slugify = (text: string) =>
+    text
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || `cat-${Date.now()}`;
+
+  const addCategory = async (
+    catData: Omit<Category, 'id' | 'slug' | 'itemCount'> & { slug?: string }
+  ): Promise<{ ok: boolean; category?: Category; error?: string }> => {
+    const baseSlug = slugify(catData.slug || catData.name);
+    const exists = categories.some((c) => c.id === baseSlug || c.slug === baseSlug);
+    const finalSlug = exists ? `${baseSlug}-${Date.now().toString().slice(-4)}` : baseSlug;
+
+    const newCategory: Category = {
+      id: finalSlug,
+      slug: finalSlug,
+      name: catData.name.trim(),
+      description: catData.description.trim(),
+      image: catData.image,
+      itemCount: 0,
+    };
+
+    const previousCategories = categories;
+    writeGenerationRef.current += 1;
+    pendingWriteCountRef.current += 1;
+    setCategories((prev) => [...prev, newCategory]);
+
+    try {
+      if (isSupabaseLive()) {
+        const res = await upsertCategoryInDb(newCategory);
+        if (!res.ok) {
+          setCategories(previousCategories);
+          showToast(res.error || 'Failed to save category to Supabase', 'error');
+          return { ok: false, error: res.error };
+        }
+      }
+      showToast(`Created category "${newCategory.name}" live on storefront!`, 'success');
+      return { ok: true, category: newCategory };
+    } finally {
+      pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
+    }
+  };
+
+  const updateCategory = async (updatedCat: Category): Promise<{ ok: boolean; error?: string }> => {
+    const previousCategories = categories;
+    writeGenerationRef.current += 1;
+    pendingWriteCountRef.current += 1;
+    setCategories((prev) => prev.map((c) => (c.id === updatedCat.id ? updatedCat : c)));
+
+    try {
+      if (isSupabaseLive()) {
+        const res = await upsertCategoryInDb(updatedCat);
+        if (!res.ok) {
+          setCategories(previousCategories);
+          showToast(res.error || 'Failed to update category in Supabase', 'error');
+          return { ok: false, error: res.error };
+        }
+      }
+      showToast(`Saved category "${updatedCat.name}" live to storefront!`, 'success');
+      return { ok: true };
+    } finally {
+      pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
+    }
+  };
+
+  const deleteCategory = async (categoryId: string): Promise<{ ok: boolean; error?: string }> => {
+    const target = categories.find((c) => c.id === categoryId);
+    const previousCategories = categories;
+    writeGenerationRef.current += 1;
+    pendingWriteCountRef.current += 1;
+    setCategories((prev) => prev.filter((c) => c.id !== categoryId));
+
+    try {
+      if (isSupabaseLive()) {
+        const res = await deleteCategoryInDb(categoryId);
+        if (!res.ok) {
+          setCategories(previousCategories);
+          showToast(res.error || 'Failed to delete category from Supabase', 'error');
+          return { ok: false, error: res.error };
+        }
+      }
+      showToast(`Deleted category "${target?.name || categoryId}"`, 'info');
+      return { ok: true };
+    } finally {
+      pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
+    }
   };
 
   // Order Operations
-  const createOrderFromCart = (customer: Order['customer'], paymentMethod: Order['paymentMethod']): Order => {
+  const createOrderFromCart = (
+    customer: Order['customer'],
+    paymentMethod: Order['paymentMethod'],
+    marketingOptIn: boolean = true
+  ): Order => {
     const matchedDistrict = districts.find(d => d.name === customer.district) || selectedDistrict;
     const deliveryFee = matchedDistrict.deliveryFee;
     const subtotal = cartSubtotal;
@@ -311,34 +1264,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setOrders(prev => [newOrder, ...prev]);
-    saveOrder(newOrder).catch(() => { /* Supabase not configured */ });
+    rememberTrackedId('mb_tracked_order_ids', newOrder.id, newOrder.orderNumber);
+    // Remember guest customer profile locally + sync to Supabase Customer CRM
+    setCustomerProfile({
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      address: customer.address,
+      district: customer.district,
+      landmark: customer.landmark,
+      deliveryInstructions: customer.deliveryInstructions,
+      marketingOptIn,
+    });
+    saveOrder(newOrder).catch(() => { /* Supabase sync error handled */ });
+    recordCustomerActivityInDb({
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      district: customer.district,
+      address: customer.address,
+      landmark: customer.landmark,
+      deliveryInstructions: customer.deliveryInstructions,
+      orderAmount: total,
+      isOrder: true,
+      marketingOptIn,
+      source: 'checkout',
+    }).catch(() => {});
     clearCart();
     setSelectedOrderForTracking(newOrder);
     return newOrder;
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus, note: string) => {
+    const existing = orders.find(o => o.id === orderId);
+    const nextHistory = [
+      ...(existing?.statusHistory || []),
+      { status, timestamp: new Date().toISOString(), note }
+    ];
+
     setOrders(prev => prev.map(o => {
       if (o.id === orderId) {
         return {
           ...o,
           orderStatus: status,
-          statusHistory: [
-            ...o.statusHistory,
-            { status, timestamp: new Date().toISOString(), note }
-          ]
+          statusHistory: nextHistory
         };
       }
       return o;
     }));
+
+    updateOrderStatusInDb(orderId, status, nextHistory).then((res) => {
+      if (isSupabaseLive() && !res.ok && res.error) {
+        showToast(`Status updated locally, Supabase sync warning: ${res.error}`, 'warning');
+      }
+    });
     showToast(`Order status updated to "${status.replace(/_/g, ' ').toUpperCase()}"`, 'info');
   };
 
   const updateOrderSourcing = (orderId: string, sourcingUpdates: Partial<OrderSourcingRecord>) => {
+    const existing = orders.find(o => o.id === orderId);
+    let mergedRecord: OrderSourcingRecord | null = null;
+
+    if (existing?.sourcing) {
+      const merged = { ...existing.sourcing, ...sourcingUpdates };
+      merged.netContribution = merged.productRevenue - merged.actualMarketTotalCost - merged.packagingCost;
+      mergedRecord = merged;
+    }
+
     setOrders(prev => prev.map(o => {
       if (o.id === orderId && o.sourcing) {
         const merged = { ...o.sourcing, ...sourcingUpdates };
-        // recalculate contribution
         merged.netContribution = merged.productRevenue - merged.actualMarketTotalCost - merged.packagingCost;
         return {
           ...o,
@@ -347,25 +1342,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return o;
     }));
+
+    if (mergedRecord) {
+      upsertOrderSourcingInDb(orderId, mergedRecord).then((res) => {
+        if (isSupabaseLive() && !res.ok && res.error) {
+          showToast(`Sourcing saved locally, Supabase sync warning: ${res.error}`, 'warning');
+        }
+      });
+    }
     showToast('Updated order sourcing and profit records', 'success');
   };
 
-  const assignRider = (orderId: string, rider: { name: string; phone: string; vehiclePlate?: string }) => {
+  const assignRider = (
+    orderId: string,
+    rider: NonNullable<Order['assignedRider']>,
+    markOutForDelivery: boolean = false
+  ) => {
+    const existing = orders.find(o => o.id === orderId);
+    const enrichedRider: NonNullable<Order['assignedRider']> = {
+      ...rider,
+      assignedAt: new Date().toISOString(),
+    };
+
+    const nextStatus: OrderStatus = markOutForDelivery
+      ? 'out_for_delivery'
+      : existing &&
+          (existing.orderStatus === 'order_received' ||
+            existing.orderStatus === 'payment_confirmed' ||
+            existing.orderStatus === 'shopping_in_progress' ||
+            existing.orderStatus === 'checked_and_packed')
+        ? 'awaiting_dispatch'
+        : existing?.orderStatus || 'awaiting_dispatch';
+
+    const vehicleDetails = [rider.vehicleType, rider.vehiclePlate].filter(Boolean).join(' • ');
+    const etaPart = rider.eta ? ` • ETA: ${rider.eta}` : '';
+    const notePart = rider.dispatchNote ? ` — ${rider.dispatchNote}` : '';
+    const logMessage = `${markOutForDelivery ? 'Out for delivery with' : 'Assigned dispatch rider:'} ${rider.name} (${rider.phone})${vehicleDetails ? ` [${vehicleDetails}]` : ''}${etaPart}${notePart}`;
+
+    const nextHistory = [
+      ...(existing?.statusHistory || []),
+      { status: nextStatus, timestamp: new Date().toISOString(), note: logMessage }
+    ];
+
     setOrders(prev => prev.map(o => {
       if (o.id === orderId) {
         return {
           ...o,
-          assignedRider: rider,
-          orderStatus: o.orderStatus === 'shopping_in_progress' || o.orderStatus === 'checked_and_packed' ? 'awaiting_dispatch' : o.orderStatus,
-          statusHistory: [
-            ...o.statusHistory,
-            { status: 'awaiting_dispatch', timestamp: new Date().toISOString(), note: `Dispatched to rider: ${rider.name} (${rider.phone})` }
-          ]
+          assignedRider: enrichedRider,
+          orderStatus: nextStatus,
+          statusHistory: nextHistory
         };
       }
       return o;
     }));
-    showToast(`Assigned dispatch rider ${rider.name}`, 'success');
+
+    assignRiderInDb(orderId, enrichedRider, nextStatus, nextHistory).then((res) => {
+      if (isSupabaseLive() && !res.ok && res.error) {
+        showToast(`Rider assigned locally, Supabase sync warning: ${res.error}`, 'warning');
+      }
+    });
+    showToast(
+      markOutForDelivery
+        ? `${rider.name} dispatched — order marked Out for Delivery`
+        : `Assigned dispatch rider ${rider.name}`,
+      'success'
+    );
   };
 
   // Custom Shopping List Flow
@@ -376,12 +1417,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deliveryAddress: string;
     district: string;
     additionalInstructions?: string;
+    marketingOptIn?: boolean;
     items: { foodstuffName: string; quantity: string; unit: string; qualityVariety?: string; notes?: string }[];
   }) => {
+    const nowIso = new Date().toISOString();
     const newReq: CustomShoppingRequest = {
       id: `req-${Date.now()}`,
       requestNumber: `REQ-ABJ-${Math.floor(1000 + Math.random() * 9000)}`,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       customerName: data.customerName,
       phone: data.phone,
       email: data.email,
@@ -389,6 +1432,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       district: data.district,
       additionalInstructions: data.additionalInstructions,
       status: 'submitted',
+      statusHistory: [
+        {
+          status: 'submitted',
+          timestamp: nowIso,
+          note: `Custom shopping list submitted (${data.items.length} item${data.items.length === 1 ? '' : 's'}) for ${data.district}.`,
+        },
+      ],
       items: data.items.map((it, idx) => ({
         id: `ri-${Date.now()}-${idx}`,
         ...it
@@ -396,9 +1446,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setCustomRequests(prev => [newReq, ...prev]);
-    saveCustomRequest(newReq).catch(() => { /* Supabase not configured */ });
-    showToast('Custom shopping list submitted! Our team will check market prices and prepare your quotation.', 'success');
+    rememberTrackedId('mb_tracked_request_ids', newReq.id, newReq.requestNumber);
+    setCustomerProfile((prev) => ({
+      name: data.customerName,
+      phone: data.phone,
+      email: data.email,
+      address: data.deliveryAddress,
+      district: data.district,
+      landmark: prev?.landmark,
+      deliveryInstructions: data.additionalInstructions || prev?.deliveryInstructions,
+      marketingOptIn: data.marketingOptIn ?? prev?.marketingOptIn ?? true,
+    }));
+    saveCustomRequest(newReq).catch(() => { /* Supabase sync error handled */ });
+    recordCustomerActivityInDb({
+      name: data.customerName,
+      phone: data.phone,
+      email: data.email,
+      district: data.district,
+      address: data.deliveryAddress,
+      deliveryInstructions: data.additionalInstructions,
+      isCustomList: true,
+      marketingOptIn: data.marketingOptIn ?? true,
+      source: 'custom_list',
+    }).catch(() => {});
+    showToast('Custom shopping list submitted! Track live market updates in My Orders & Lists.', 'success');
     return newReq;
+  };
+
+  const updateCustomRequestStage = (
+    requestId: string,
+    status: CustomListStatus,
+    note: string
+  ) => {
+    const existing = customRequests.find((r) => r.id === requestId);
+    const defaultNotes: Record<CustomListStatus, string> = {
+      submitted: 'Custom list received at MarketBasket Abuja desk.',
+      under_review: 'Operations staff reviewing requested items, varieties, and quantities.',
+      market_survey: 'Personal shopper verifying live availability and fresh daily pricing for your list.',
+      quotation_ready: 'Itemized quotation prepared and awaiting customer approval.',
+      approved: 'Customer approved quotation — moving into active market shopping & dispatch.',
+      declined: 'Quotation declined or pending revision.',
+    };
+
+    const nextHistory = [
+      ...(existing?.statusHistory || []),
+      {
+        status,
+        timestamp: new Date().toISOString(),
+        note: note.trim() || defaultNotes[status],
+      },
+    ];
+
+    setCustomRequests((prev) =>
+      prev.map((req) =>
+        req.id === requestId
+          ? {
+              ...req,
+              status,
+              statusHistory: nextHistory,
+            }
+          : req
+      )
+    );
+
+    updateCustomRequestStageInDb(requestId, status, nextHistory).then((res) => {
+      if (isSupabaseLive() && !res.ok && res.error) {
+        showToast(`List updated locally, Supabase sync warning: ${res.error}`, 'warning');
+      }
+    });
+    showToast(`Customer notified: ${status.replace(/_/g, ' ').toUpperCase()}`, 'success');
   };
 
   const createQuotation = (
@@ -434,21 +1550,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deliveryFee,
       totalPayable,
       status: 'awaiting_customer_approval',
-      staffNotes: staffNotes || 'Market survey conducted at Wuse & Utako markets today.',
+      staffNotes: staffNotes || 'Fresh daily pricing confirmed by our Abuja order desk. Valid 24 hours.',
     };
+
+    const nextHistory = [
+      ...(targetRequest.statusHistory || []),
+      {
+        status: 'quotation_ready' as CustomListStatus,
+        timestamp: new Date().toISOString(),
+        note: `Itemized market quotation ${quotation.quotationNumber} issued (₦${totalPayable.toLocaleString()} incl. delivery). Ready for review.`,
+      },
+    ];
 
     setCustomRequests(prev => prev.map(req => {
       if (req.id === requestId) {
         return {
           ...req,
           status: 'quotation_ready',
+          statusHistory: nextHistory,
           quotation,
         };
       }
       return req;
     }));
 
-    showToast(`Quotation #${quotation.quotationNumber} generated and ready for customer review`, 'success');
+    saveQuotationInDb(requestId, quotation, nextHistory).then((res) => {
+      if (isSupabaseLive() && !res.ok && res.error) {
+        showToast(`Quotation created locally, Supabase sync warning: ${res.error}`, 'warning');
+      }
+    });
+
+    showToast(`Quotation #${quotation.quotationNumber} generated and sent live to customer`, 'success');
   };
 
   const approveQuotationAndPay = (
@@ -470,12 +1602,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       throw new Error("Quotation not found");
     }
 
-    // Mark quotation approved & paid
+    const newOrderNumber = `MB-ABJ-CL-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    // Mark quotation approved & paid with linked order number
     setCustomRequests(prev => prev.map(req => {
       if (req.id === targetReq?.id && req.quotation) {
         return {
           ...req,
           status: 'approved',
+          linkedOrderNumber: newOrderNumber,
+          statusHistory: [
+            ...(req.statusHistory || []),
+            {
+              status: 'approved',
+              timestamp: new Date().toISOString(),
+              note: `Quotation approved & paid — converted to active order ${newOrderNumber}`,
+            },
+          ],
           quotation: {
             ...req.quotation,
             status: 'approved_and_paid',
@@ -496,13 +1639,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subtotal: item.itemSubtotal,
       instructions: item.staffComment,
       actualMarketCost: Math.round(item.itemSubtotal * 0.8),
-      sourcingNotes: `Sourced from ${item.sourcingMarket}`,
+      sourcingNotes: 'Verified fresh by MarketBasket Abuja shopper team',
       substitutionStatus: 'original',
     }));
 
     const newOrder: Order = {
       id: `ord-${Date.now()}`,
-      orderNumber: `MB-ABJ-CL-${Math.floor(1000 + Math.random() * 9000)}`,
+      orderNumber: newOrderNumber,
       createdAt: new Date().toISOString(),
       customer: {
         name: targetQuot.customer.name,
@@ -540,6 +1683,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setOrders(prev => [newOrder, ...prev]);
+    rememberTrackedId('mb_tracked_order_ids', newOrder.id, newOrder.orderNumber);
+    saveOrder(newOrder).catch(() => { /* Supabase sync error handled */ });
+    recordCustomerActivityInDb({
+      name: targetQuot.customer.name,
+      phone: targetQuot.customer.phone,
+      email: targetQuot.customer.email,
+      district: targetQuot.customer.district,
+      address: targetQuot.customer.deliveryAddress,
+      orderAmount: targetQuot.totalPayable,
+      isOrder: true,
+      source: 'custom_list',
+    }).catch(() => {});
+    updateQuotationDecisionInDb(targetReq.id, quotationId, 'approved', 'approved_and_paid', newOrderNumber).catch(() => {});
     setSelectedOrderForTracking(newOrder);
     setActiveQuotationForModal(null);
     showToast('Quotation approved! Order placed into shopping queue.', 'success');
@@ -547,11 +1703,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const declineQuotation = (quotationId: string) => {
+    const matchedReq = customRequests.find(req => req.quotation?.id === quotationId);
     setCustomRequests(prev => prev.map(req => {
       if (req.quotation?.id === quotationId) {
         return {
           ...req,
           status: 'declined',
+          statusHistory: [
+            ...(req.statusHistory || []),
+            {
+              status: 'declined',
+              timestamp: new Date().toISOString(),
+              note: 'Quotation declined or adjustment requested by customer',
+            },
+          ],
           quotation: {
             ...req.quotation,
             status: 'declined',
@@ -560,6 +1725,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return req;
     }));
+    if (matchedReq) {
+      updateQuotationDecisionInDb(matchedReq.id, quotationId, 'declined', 'declined').catch(() => {});
+    }
     setActiveQuotationForModal(null);
     showToast('Quotation declined. You can contact support or submit an adjusted list.', 'info');
   };
@@ -573,8 +1741,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedCategory,
         searchQuery,
         setSearchQuery,
+        isAdminRoute,
         isAdminMode,
-        setIsAdminMode,
+        isAdminAuthenticated,
+        adminUser,
+        loginAdmin,
+        logoutAdmin,
+        exitAdminToStorefront,
+        openAdminRoute,
+
+        isLiveDatabase,
+        isSyncingData,
+        lastSyncedAt,
+        syncFromSupabase,
 
         products,
         categories,
@@ -582,6 +1761,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedProductForModal,
         updateProduct,
         addProduct,
+        deleteProduct,
+        addCategory,
+        updateCategory,
+        deleteCategory,
 
         cart,
         isCartOpen,
@@ -607,9 +1790,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         assignRider,
         selectedOrderForTracking,
         setSelectedOrderForTracking,
+        trackByReference,
+
+        customerProfile,
+        saveCustomerProfile,
+        clearCustomerProfile,
+        restoreCustomerSession,
+
+        customers,
+        newsletterSubscribers,
+        contactInquiries,
+        subscribeNewsletter,
+        submitContactInquiry,
 
         customRequests,
         submitCustomRequest,
+        updateCustomRequestStage,
         createQuotation,
         approveQuotationAndPay,
         declineQuotation,

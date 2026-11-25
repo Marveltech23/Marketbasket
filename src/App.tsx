@@ -14,18 +14,15 @@ import { CustomShoppingListPage } from './components/CustomShoppingListPage';
 import { AccountPage } from './components/AccountPage';
 import { ContactPage } from './components/ContactPage';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AdminLoginGate } from './components/AdminLoginGate';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { QuotationReviewModal } from './components/QuotationReviewModal';
 import { Toast } from './components/Toast';
 
-const MainContent: React.FC = () => {
-  const { activeTab, isAdminMode } = useApp();
-
-  if (isAdminMode) {
-    return <AdminDashboard />;
-  }
+const StorefrontContent: React.FC = () => {
+  const { activeTab } = useApp();
 
   switch (activeTab) {
     case 'shop':
@@ -59,26 +56,34 @@ const MainContent: React.FC = () => {
   }
 };
 
-const FloatingModeSwitcher: React.FC = () => {
-  const { isAdminMode, setIsAdminMode } = useApp();
+const AppShell: React.FC = () => {
+  const { isAdminRoute, isAdminAuthenticated } = useApp();
 
+  // Dedicated Private Admin Route (/admin or #admin) — never exposed in storefront UI
+  if (isAdminRoute) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-stone-800 font-sans">
+        {isAdminAuthenticated ? <AdminDashboard /> : <AdminLoginGate />}
+        <Toast />
+      </div>
+    );
+  }
+
+  // Public Customer Storefront
   return (
-    <div className="fixed bottom-6 left-6 z-40">
-      <button
-        onClick={() => {
-          setIsAdminMode(!isAdminMode);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        className={`px-4 py-2.5 rounded-full text-xs font-bold shadow-2xl border flex items-center gap-2.5 transition-all transform hover:scale-105 active:scale-95 ${
-          isAdminMode
-            ? 'bg-amber-400 text-stone-950 border-amber-500 ring-4 ring-amber-400/30'
-            : 'bg-[#0f3e2e] text-emerald-100 border-emerald-700 hover:bg-[#16533f] ring-4 ring-emerald-950/20'
-        }`}
-        title="Toggle between Storefront and Staff Operations Desk"
-      >
-        <span className={`w-2 h-2 rounded-full ${isAdminMode ? 'bg-stone-950' : 'bg-emerald-400 animate-ping'}`} />
-        <span>{isAdminMode ? '✕ Return to Storefront' : '🛡️ Admin Operations Desk'}</span>
-      </button>
+    <div className="min-h-screen flex flex-col bg-[#FCFAF6] text-stone-800 font-sans">
+      <Header />
+      <div className="flex-1">
+        <StorefrontContent />
+      </div>
+      <Footer />
+
+      {/* Customer Slide-overs & Modals */}
+      <ProductDetailModal />
+      <CartDrawer />
+      <CheckoutModal />
+      <QuotationReviewModal />
+      <Toast />
     </div>
   );
 };
@@ -86,23 +91,7 @@ const FloatingModeSwitcher: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <AppProvider>
-      <div className="min-h-screen flex flex-col bg-[#FCFAF6] text-stone-800 font-sans">
-        <Header />
-        <div className="flex-1">
-          <MainContent />
-        </div>
-        <Footer />
-
-        {/* Persistent Floating Mode Switcher */}
-        <FloatingModeSwitcher />
-
-        {/* Global Slide-overs & Modals */}
-        <ProductDetailModal />
-        <CartDrawer />
-        <CheckoutModal />
-        <QuotationReviewModal />
-        <Toast />
-      </div>
+      <AppShell />
     </AppProvider>
   );
 };

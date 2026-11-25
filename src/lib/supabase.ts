@@ -6,7 +6,8 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 export const isSupabaseConfigured = Boolean(
   supabaseUrl && 
   supabaseAnonKey && 
-  !supabaseUrl.includes('your-project-ref')
+  !supabaseUrl.includes('your-project-ref') &&
+  !supabaseUrl.includes('your-project-id')
 );
 
 // Fallback client for when env variables are not yet provided

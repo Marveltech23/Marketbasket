@@ -8,10 +8,9 @@ import {
   Menu, 
   X, 
   ClipboardList, 
-  ShieldCheck, 
   ArrowRight,
   ChevronDown,
-  Sparkles
+  Phone
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -24,13 +23,14 @@ export const Header: React.FC = () => {
     districts,
     selectedDistrict,
     setSelectedDistrict,
-    isAdminMode,
-    setIsAdminMode,
     searchQuery,
     setSearchQuery,
     customRequests,
-    orders
+    orders,
+    customerProfile
   } = useApp();
+
+  const firstName = customerProfile?.name?.trim().split(/\s+/)[0] || '';
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
@@ -55,86 +55,74 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80 shadow-xs">
-      {/* Top Banner Notice */}
-      <div className="bg-[#0f3e2e] text-[#e8f5ed] text-xs py-1.5 px-4">
+    <header className="sticky top-0 z-40 bg-[#FCFAF6]/95 backdrop-blur-md border-b border-stone-200/90">
+      {/* Slim Utility Bar */}
+      <div className="bg-[#0f3e2e] text-emerald-50/90 text-[11px] py-1.5 px-4 border-b border-emerald-950/60">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-medium">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-[#E67E22] text-white tracking-wider">
-              MARKET RUNS ACTIVE
+          <div className="flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E67E22] shrink-0" />
+            <span className="tracking-wide">
+              Same-day foodstuff delivery across Abuja &middot; Hand-picked fresh daily
             </span>
-            <span>Abuja’s Dedicated Foodstuff Sourcing & Delivery Service • Sourced fresh from Utako, Wuse & Dei-Dei Markets</span>
           </div>
 
-          <div className="flex items-center gap-4 text-xs">
-            <button 
-              onClick={() => setIsAdminMode(!isAdminMode)}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all shadow-sm ${
-                isAdminMode 
-                  ? 'bg-amber-400 text-stone-900 ring-2 ring-white/50' 
-                  : 'bg-amber-400 hover:bg-amber-300 text-stone-900 font-extrabold'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-950" />
-              <span>{isAdminMode ? '✕ Return to Storefront' : '🛡️ Open Admin Portal'}</span>
-            </button>
-            <span className="hidden sm:inline text-emerald-300/60">•</span>
-            <span className="hidden sm:inline text-emerald-200/90">
-              Hotline: +234 803 821 0044
+          <div className="hidden sm:flex items-center gap-4 text-emerald-100/90">
+            <span className="inline-flex items-center gap-1.5 font-medium num">
+              <Phone className="w-3 h-3 text-[#E67E22]" />
+              <span>Order Desk: +234 803 821 0044</span>
             </span>
           </div>
         </div>
       </div>
 
-      {/* Main Header Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20 gap-4">
-          
-          {/* Brand Logo & Tagline */}
-          <div className="flex items-center gap-3">
-            <button 
+      {/* Main Navigation Row */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 sm:h-[72px] gap-2 sm:gap-4">
+          {/* Brand Wordmark & District */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
               onClick={() => handleNavClick('home')}
-              className="flex items-center gap-3 text-left group"
+              className="flex items-center gap-2.5 text-left group shrink-0"
             >
-              <div className="w-11 h-11 rounded-xl bg-[#0f3e2e] flex items-center justify-center text-white shadow-md group-hover:bg-[#16533f] transition-colors">
-                <ShoppingBag className="w-6 h-6 text-emerald-300" />
+              <div className="w-9 h-9 rounded-lg bg-[#0f3e2e] flex items-center justify-center text-white group-hover:bg-[#16533f] transition-colors shrink-0">
+                <ShoppingBag className="w-4 h-4 text-emerald-200" />
               </div>
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xl sm:text-2xl font-black tracking-tight text-[#0f3e2e] font-display">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#0f3e2e] font-display whitespace-nowrap">
                     MarketBasket
                   </span>
-                  <span className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-[#0f3e2e] rounded">
+                  <span className="hidden md:inline-block text-[10px] font-bold uppercase tracking-[0.12em] text-[#C85A17]">
                     Abuja
                   </span>
                 </div>
-                <p className="text-[11px] font-medium text-stone-500 italic tracking-tight -mt-0.5">
+                <p className="text-[10px] font-medium text-stone-500 tracking-tight -mt-0.5 whitespace-nowrap">
                   Your Market, Delivered.
                 </p>
               </div>
             </button>
 
-            {/* Location Selector Pill */}
-            <div className="relative hidden lg:block ml-4">
+            <span className="hidden lg:block h-6 w-px bg-stone-200" aria-hidden="true" />
+
+            {/* Location Selector */}
+            <div className="relative hidden lg:block">
               <button
                 onClick={() => setIsDistrictPickerOpen(!isDistrictPickerOpen)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-[#F7F4EC] hover:bg-[#EFE8DA] text-stone-700 border border-stone-200/70 transition-all"
-                title="Change Abuja delivery district"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-stone-700 hover:bg-stone-100/90 border border-stone-200/90 bg-white transition-colors whitespace-nowrap"
+                title={`Delivering to ${selectedDistrict.name} — Click to change district`}
               >
-                <MapPin className="w-3.5 h-3.5 text-[#E67E22]" />
-                <span className="text-stone-500">Delivering to:</span>
-                <span className="font-semibold text-stone-900">{selectedDistrict.name}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-stone-400" />
+                <MapPin className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
+                <span className="font-semibold text-stone-900 max-w-[115px] truncate">{selectedDistrict.name}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
               </button>
 
-              {/* District Picker Dropdown */}
               {isDistrictPickerOpen && (
-                <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-stone-200 p-2 z-50 animate-fade-in">
+                <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-elevated border border-stone-200 p-1.5 z-50 animate-fade-in">
                   <div className="px-3 py-2 border-b border-stone-100 mb-1">
-                    <p className="text-xs font-bold text-stone-900">Select Your Abuja District</p>
-                    <p className="text-[11px] text-stone-500">Delivery fees vary accurately by zone</p>
+                    <p className="text-xs font-bold text-stone-900">Abuja Delivery District</p>
+                    <p className="text-[11px] text-stone-500">Transparent zone-based dispatch rates</p>
                   </div>
-                  <div className="max-h-60 overflow-y-auto space-y-1 py-1">
+                  <div className="max-h-60 overflow-y-auto divide-y divide-stone-100">
                     {districts.map(d => (
                       <button
                         key={d.id}
@@ -142,19 +130,19 @@ export const Header: React.FC = () => {
                           setSelectedDistrict(d);
                           setIsDistrictPickerOpen(false);
                         }}
-                        className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                        className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors ${
                           selectedDistrict.id === d.id
-                            ? 'bg-[#0f3e2e] text-white font-semibold'
-                            : 'hover:bg-stone-100 text-stone-700'
+                            ? 'bg-[#0f3e2e] text-white font-semibold rounded-lg'
+                            : 'hover:bg-[#F7F4EC] text-stone-700'
                         }`}
                       >
                         <div>
                           <p>{d.name}</p>
                           <p className={`text-[10px] ${selectedDistrict.id === d.id ? 'text-emerald-200' : 'text-stone-400'}`}>
-                            {d.zone} • {d.estimatedHours}
+                            {d.zone} &middot; {d.estimatedHours}
                           </p>
                         </div>
-                        <span className="text-xs font-bold">₦{d.deliveryFee.toLocaleString()}</span>
+                        <span className="text-xs font-bold num">₦{d.deliveryFee.toLocaleString()}</span>
                       </button>
                     ))}
                   </div>
@@ -163,28 +151,24 @@ export const Header: React.FC = () => {
             </div>
           </div>
 
-          {/* Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1.5">
-            <button
-              onClick={() => handleNavClick('home')}
-              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
-                activeTab === 'home' 
-                  ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
-                  : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
-              }`}
-            >
-              Home
-            </button>
-            <button
-              onClick={() => handleNavClick('shop')}
-              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
-                activeTab === 'shop' 
-                  ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
-                  : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
-              }`}
-            >
-              Shop Foodstuffs
-            </button>
+          {/* Desktop Navigation — Clean Editorial Underline Active State */}
+          <nav className="hidden lg:flex items-center gap-1 xl:gap-2 shrink-0 h-full">
+            {[
+              { id: 'home', label: 'Home' },
+              { id: 'shop', label: 'Shop' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                onClick={() => handleNavClick(item.id)}
+                className={`h-full px-2.5 text-[13px] whitespace-nowrap border-b-2 transition-colors ${
+                  activeTab === item.id
+                    ? 'border-[#0f3e2e] text-[#0f3e2e] font-bold'
+                    : 'border-transparent text-stone-600 hover:text-stone-950 font-medium'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
             <button
               onClick={() => {
                 handleNavClick('home');
@@ -193,136 +177,122 @@ export const Header: React.FC = () => {
                   el?.scrollIntoView({ behavior: 'smooth' });
                 }, 100);
               }}
-              className="px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition-colors"
+              className="h-full px-2.5 text-[13px] font-medium whitespace-nowrap border-b-2 border-transparent text-stone-600 hover:text-stone-950 transition-colors"
             >
               Categories
             </button>
             <button
               onClick={() => handleNavClick('custom-list')}
-              className={`relative px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium flex items-center gap-1.5 transition-all ${
+              className={`h-full px-2.5 text-[13px] whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
                 activeTab === 'custom-list'
-                  ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE] ring-1 ring-emerald-200'
-                  : 'text-stone-700 hover:text-[#0f3e2e] hover:bg-stone-50'
+                  ? 'border-[#0f3e2e] text-[#0f3e2e] font-bold'
+                  : 'border-transparent text-stone-700 hover:text-[#0f3e2e] font-medium'
               }`}
             >
-              <ClipboardList className="w-4 h-4 text-[#E67E22]" />
+              <ClipboardList className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
               <span>Custom List</span>
-              <span className="hidden xl:inline-block text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
-                Market Run
-              </span>
             </button>
             <button
               onClick={() => handleNavClick('how-it-works')}
-              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
-                activeTab === 'how-it-works' 
-                  ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
-                  : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
+              className={`h-full px-2.5 text-[13px] whitespace-nowrap border-b-2 transition-colors ${
+                activeTab === 'how-it-works'
+                  ? 'border-[#0f3e2e] text-[#0f3e2e] font-bold'
+                  : 'border-transparent text-stone-600 hover:text-stone-950 font-medium'
               }`}
             >
               How It Works
             </button>
             <button
               onClick={() => handleNavClick('contact')}
-              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
-                activeTab === 'contact' 
-                  ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
-                  : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
+              className={`h-full px-2.5 text-[13px] whitespace-nowrap border-b-2 transition-colors ${
+                activeTab === 'contact'
+                  ? 'border-[#0f3e2e] text-[#0f3e2e] font-bold'
+                  : 'border-transparent text-stone-600 hover:text-stone-950 font-medium'
               }`}
             >
               Contact
             </button>
-            <button
-              onClick={() => {
-                setIsAdminMode(true);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="ml-1 px-2.5 xl:px-3 py-1.5 rounded-xl text-xs font-bold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-all flex items-center gap-1.5 shadow-xs"
-              title="Open Staff Operations Portal"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-800" />
-              <span>Admin</span>
-              <span className="text-[9px] uppercase px-1 py-0.2 bg-amber-400 text-stone-950 rounded font-black">
-                Staff
-              </span>
-            </button>
           </nav>
 
-          {/* Right Header Controls */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Search Bar or Search Button */}
+          {/* Right Action Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {showSearchInput ? (
               <form onSubmit={handleSearchSubmit} className="relative flex items-center">
                 <input
                   type="text"
-                  placeholder="Search yam, garri, peppers..."
+                  placeholder="Search foodstuffs..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   autoFocus
-                  className="w-48 sm:w-64 pl-9 pr-8 py-2 text-xs rounded-full border border-stone-300 focus:outline-none focus:ring-2 focus:ring-[#0f3e2e] focus:border-transparent bg-stone-50"
+                  className="w-36 sm:w-56 pl-8 pr-7 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e] bg-white"
                 />
-                <Search className="w-4 h-4 text-stone-400 absolute left-3" />
-                <button 
-                  type="button" 
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5" />
+                <button
+                  type="button"
                   onClick={() => setShowSearchInput(false)}
-                  className="absolute right-2 text-stone-400 hover:text-stone-600"
+                  className="absolute right-2 text-stone-400 hover:text-stone-700"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </form>
             ) : (
               <button
                 onClick={() => setShowSearchInput(true)}
-                className="p-2.5 rounded-full text-stone-600 hover:text-stone-900 hover:bg-stone-100 transition-colors"
+                className="p-2 rounded-lg text-stone-600 hover:text-stone-950 hover:bg-stone-200/60 transition-colors"
                 title="Search foodstuffs"
+                aria-label="Search foodstuffs"
               >
-                <Search className="w-5 h-5" />
+                <Search className="w-[18px] h-[18px]" />
               </button>
             )}
 
-            {/* Account / Tracking Button */}
             <button
               onClick={() => handleNavClick('account')}
-              className={`relative p-2.5 rounded-full transition-colors ${
-                activeTab === 'account' 
-                  ? 'bg-[#0f3e2e] text-white' 
-                  : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
+              className={`relative flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-2 rounded-lg transition-colors ${
+                activeTab === 'account'
+                  ? 'bg-[#0f3e2e] text-white'
+                  : 'text-stone-600 hover:text-stone-950 hover:bg-stone-200/60'
               }`}
-              title="Customer Account & Order Tracking"
+              title={firstName ? `Welcome back, ${customerProfile?.name} — My Orders & Lists` : 'My Orders & Market Lists'}
+              aria-label="My Orders and Lists"
             >
-              <User className="w-5 h-5" />
+              <User className="w-[18px] h-[18px] shrink-0" />
+              {firstName && (
+                <span className="hidden 2xl:inline text-xs font-semibold max-w-[90px] truncate">
+                  {firstName}
+                </span>
+              )}
               {(pendingQuotationCount > 0 || activeOrdersCount > 0) && (
-                <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-[#E67E22] rounded-full ring-2 ring-white animate-pulse" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#E67E22] rounded-full ring-2 ring-[#FCFAF6]" />
               )}
             </button>
 
-            {/* Cart Trigger Button */}
             <button
               onClick={() => setIsCartOpen(true)}
-              className="flex items-center gap-2.5 bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3.5 sm:px-4 py-2.5 rounded-full shadow-sm hover:shadow-md transition-all active:scale-95 group"
+              className="flex items-center gap-2 bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3 sm:px-3.5 py-2 rounded-lg transition-colors active:scale-[0.98]"
             >
               <div className="relative">
-                <ShoppingBag className="w-5 h-5 text-emerald-300" />
+                <ShoppingBag className="w-4 h-4 text-emerald-200" />
                 {cartCount > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-[#E67E22] text-white font-bold text-[10px] w-5 h-5 rounded-full flex items-center justify-center ring-2 ring-[#0f3e2e]">
+                  <span className="absolute -top-2 -right-2 bg-[#E67E22] text-white font-bold text-[10px] min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center ring-2 ring-[#0f3e2e] num">
                     {cartCount}
                   </span>
                 )}
               </div>
-              <div className="hidden sm:block text-left pr-1">
-                <p className="text-[10px] font-semibold text-emerald-200 uppercase tracking-wider leading-none">Basket</p>
-                <p className="text-xs font-bold leading-tight mt-0.5">
+              <div className="hidden sm:flex items-baseline gap-1.5">
+                <span className="text-[11px] font-medium text-emerald-200/90">Basket</span>
+                <span className="text-xs font-bold num">
                   ₦{cartSubtotal.toLocaleString()}
-                </p>
+                </span>
               </div>
             </button>
 
-            {/* Mobile Hamburger Menu */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden p-2.5 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-stone-100 transition-colors"
+              className="lg:hidden p-2 rounded-lg text-stone-700 hover:text-stone-950 hover:bg-stone-200/60 transition-colors"
               aria-label="Toggle menu"
             >
-              {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
@@ -330,11 +300,10 @@ export const Header: React.FC = () => {
 
       {/* Mobile Drawer Menu */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden border-t border-stone-200 bg-white shadow-xl animate-fade-in">
-          {/* Mobile District Selector */}
-          <div className="p-4 bg-[#F8F5EE] border-b border-stone-200">
-            <label className="text-xs font-semibold text-stone-700 block mb-1">
-              Select Abuja Delivery District:
+        <div className="lg:hidden border-t border-stone-200 bg-white shadow-elevated animate-fade-in">
+          <div className="px-4 py-3 bg-[#F6F2EA] border-b border-stone-200">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-stone-500 block mb-1.5">
+              Abuja Delivery District
             </label>
             <select
               value={selectedDistrict.id}
@@ -342,7 +311,7 @@ export const Header: React.FC = () => {
                 const found = districts.find(d => d.id === e.target.value);
                 if (found) setSelectedDistrict(found);
               }}
-              className="w-full bg-white border border-stone-300 rounded-lg p-2.5 text-xs font-medium text-stone-800 focus:ring-2 focus:ring-[#0f3e2e]"
+              className="w-full bg-white border border-stone-300 rounded-lg p-2.5 text-xs font-medium text-stone-900 focus:outline-none focus:border-[#0f3e2e]"
             >
               {districts.map(d => (
                 <option key={d.id} value={d.id}>
@@ -352,91 +321,38 @@ export const Header: React.FC = () => {
             </select>
           </div>
 
-          <div className="p-4 space-y-2">
-            <button
-              onClick={() => handleNavClick('home')}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
-                activeTab === 'home' ? 'bg-[#0f3e2e] text-white' : 'text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <span>Home</span>
-              <ArrowRight className="w-4 h-4 opacity-70" />
-            </button>
-            <button
-              onClick={() => handleNavClick('shop')}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
-                activeTab === 'shop' ? 'bg-[#0f3e2e] text-white' : 'text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <span>Shop Foodstuffs</span>
-              <ArrowRight className="w-4 h-4 opacity-70" />
-            </button>
-            <button
-              onClick={() => handleNavClick('custom-list')}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
-                activeTab === 'custom-list' ? 'bg-[#0f3e2e] text-white' : 'bg-amber-50/80 text-amber-900 border border-amber-200/50'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <ClipboardList className="w-4 h-4 text-[#E67E22]" />
-                <span>Custom Shopping List</span>
-              </div>
-              <span className="text-[10px] font-bold bg-[#E67E22] text-white px-2 py-0.5 rounded-full">
-                Market Run
-              </span>
-            </button>
-            <button
-              onClick={() => handleNavClick('account')}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
-                activeTab === 'account' ? 'bg-[#0f3e2e] text-white' : 'text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <User className="w-4 h-4" />
-                <span>My Orders & Quotations</span>
-              </div>
-              {(pendingQuotationCount > 0 || activeOrdersCount > 0) && (
-                <span className="text-[10px] font-bold bg-[#E67E22] text-white px-2 py-0.5 rounded-full">
-                  {pendingQuotationCount + activeOrdersCount} Active
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => handleNavClick('how-it-works')}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
-                activeTab === 'how-it-works' ? 'bg-[#0f3e2e] text-white' : 'text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <span>How It Works</span>
-              <ArrowRight className="w-4 h-4 opacity-70" />
-            </button>
-            <button
-              onClick={() => handleNavClick('contact')}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
-                activeTab === 'contact' ? 'bg-[#0f3e2e] text-white' : 'text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <span>Contact & Support</span>
-              <ArrowRight className="w-4 h-4 opacity-70" />
-            </button>
-
-            {/* Staff Mode Switcher in Mobile Drawer */}
-            <div className="pt-4 border-t border-stone-200 mt-2">
+          <div className="divide-y divide-stone-100 px-2 py-1">
+            {[
+              { id: 'home', label: 'Home' },
+              { id: 'shop', label: 'Shop Foodstuffs' },
+              { id: 'custom-list', label: 'Custom Shopping List', accent: true },
+              { id: 'account', label: 'My Orders & Quotations', badge: pendingQuotationCount + activeOrdersCount },
+              { id: 'how-it-works', label: 'How It Works' },
+              { id: 'contact', label: 'Contact & Support' },
+            ].map((item) => (
               <button
-                onClick={() => {
-                  setIsAdminMode(!isAdminMode);
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`w-full py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                  isAdminMode 
-                    ? 'bg-amber-400 text-stone-900 shadow-sm' 
-                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                key={item.id}
+                onClick={() => handleNavClick(item.id)}
+                className={`w-full text-left px-3 py-3.5 text-sm flex items-center justify-between transition-colors ${
+                  activeTab === item.id
+                    ? 'text-[#0f3e2e] font-bold'
+                    : 'text-stone-700 font-medium hover:text-stone-950'
                 }`}
               >
-                <ShieldCheck className="w-4 h-4 text-emerald-800" />
-                <span>{isAdminMode ? 'Exit Staff Portal' : 'Switch to Staff & Admin Dashboard'}</span>
+                <span className="flex items-center gap-2">
+                  {item.accent && <ClipboardList className="w-4 h-4 text-[#E67E22]" />}
+                  <span>{item.label}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  {item.badge ? (
+                    <span className="text-[10px] font-bold bg-[#E67E22] text-white px-2 py-0.5 rounded-full num">
+                      {item.badge} Active
+                    </span>
+                  ) : null}
+                  <ArrowRight className="w-4 h-4 text-stone-400" />
+                </span>
               </button>
-            </div>
+            ))}
           </div>
         </div>
       )}

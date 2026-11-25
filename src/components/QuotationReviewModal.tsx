@@ -70,8 +70,8 @@ export const QuotationReviewModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-      <div className="relative bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden border border-stone-200">
         
         {/* Header */}
         <div className="p-6 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between">
@@ -115,7 +115,7 @@ export const QuotationReviewModal: React.FC = () => {
                 <span>Quotation Valid Until: Today 6:00 PM</span>
               </div>
               <p className="text-[10px] text-stone-400">
-                Prices tied to today's wholesale auction in Abuja
+                Prices locked for today&apos;s Abuja delivery window
               </p>
             </div>
           </div>
@@ -131,7 +131,7 @@ export const QuotationReviewModal: React.FC = () => {
                 <thead>
                   <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
                     <th className="p-3">Foodstuff Description</th>
-                    <th className="p-3">Sourced Market</th>
+                    <th className="p-3">Quantity</th>
                     <th className="p-3 text-right">Unit Price</th>
                     <th className="p-3 text-right">Amount</th>
                   </tr>
@@ -141,17 +141,14 @@ export const QuotationReviewModal: React.FC = () => {
                     <tr key={item.id} className="hover:bg-stone-50/80 transition-colors">
                       <td className="p-3">
                         <p className="font-bold text-stone-900">{item.foodstuffName}</p>
-                        <p className="text-[11px] text-[#E67E22] font-medium">
-                          Quoted: {item.quantityQuoted}
-                        </p>
                         {item.staffComment && (
                           <p className="text-[10px] text-stone-500 italic mt-0.5">
                             Note: {item.staffComment}
                           </p>
                         )}
                       </td>
-                      <td className="p-3 text-stone-600 font-medium">
-                        {item.sourcingMarket}
+                      <td className="p-3 text-[#E67E22] font-semibold">
+                        {item.quantityQuoted}
                       </td>
                       <td className="p-3 text-right font-medium text-stone-700">
                         ₦{item.unitPrice.toLocaleString()}
