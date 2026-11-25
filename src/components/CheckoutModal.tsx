@@ -1,0 +1,401 @@
+import React, { useState } from 'react';
+import { useApp } from '../context/AppContext';
+import confetti from 'canvas-confetti';
+import { 
+  X, 
+  CreditCard, 
+  Building2, 
+  Smartphone, 
+  ShieldCheck, 
+  CheckCircle2, 
+  MapPin, 
+  ArrowRight,
+  AlertCircle,
+  Lock,
+  Sparkles
+} from 'lucide-react';
+
+export const CheckoutModal: React.FC = () => {
+  const { 
+    isCheckoutOpen, 
+    setIsCheckoutOpen, 
+    cart, 
+    cartSubtotal, 
+    districts, 
+    selectedDistrict, 
+    setSelectedDistrict,
+    createOrderFromCart,
+    setActiveTab,
+    showToast 
+  } = useApp();
+
+  const [customerName, setCustomerName] = useState('Dr. Amina Bello');
+  const [phone, setPhone] = useState('+234 803 719 4482');
+  const [email, setEmail] = useState('amina.bello@fct.gov.ng');
+  const [address, setAddress] = useState('Flat 3, Savannah Court, Off Aminu Kano Crescent');
+  const [district, setDistrict] = useState(selectedDistrict.name);
+  const [landmark, setLandmark] = useState('Behind Sahad Stores, Wuse 2');
+  const [deliveryInstructions, setDeliveryInstructions] = useState('Please call when entering the estate gate.');
+
+  const [paymentMethod, setPaymentMethod] = useState<'paystack_card' | 'paystack_transfer' | 'paystack_ussd'>('paystack_card');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [step, setStep] = useState<'details' | 'paystack_simulator'>('details');
+
+  if (!isCheckoutOpen) return null;
+
+  const currentDistrictObj = districts.find(d => d.name === district) || selectedDistrict;
+  const deliveryFee = currentDistrictObj.deliveryFee;
+  const grandTotal = cartSubtotal + deliveryFee;
+
+  const handleDistrictChange = (distName: string) => {
+    setDistrict(distName);
+    const found = districts.find(d => d.name === distName);
+    if (found) setSelectedDistrict(found);
+  };
+
+  const handleProceedToPayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customerName || !phone || !email || !address) {
+      showToast('Please complete all required customer & delivery fields', 'warning');
+      return;
+    }
+    setStep('paystack_simulator');
+  };
+
+  const handleSimulatePaymentSuccess = () => {
+    setIsProcessing(true);
+
+    setTimeout(() => {
+      const order = createOrderFromCart(
+        {
+          name: customerName,
+          phone,
+          email,
+          address,
+          district: currentDistrictObj.name,
+          landmark,
+          deliveryInstructions,
+        },
+        paymentMethod
+      );
+
+      setIsProcessing(false);
+      setIsCheckoutOpen(false);
+
+      // Trigger Confetti
+      try {
+        confetti({
+          particleCount: 80,
+          spread: 70,
+          origin: { y: 0.6 }
+        });
+      } catch (err) {
+        // ignore
+      }
+
+      showToast(`Order #${order.orderNumber} placed! Shoppers assigned in Utako Market.`, 'success');
+      setActiveTab('account');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 1500);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+      <div className="relative bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200">
+        
+        {/* Header */}
+        <div className="p-5 sm:p-6 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#0f3e2e] flex items-center justify-center text-white">
+              <Lock className="w-5 h-5 text-emerald-300" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-stone-900">
+                {step === 'details' ? 'Abuja Foodstuff Checkout' : 'Secure Paystack Payment'}
+              </h2>
+              <p className="text-xs text-stone-500">
+                {step === 'details' ? 'Delivery address & order verification' : 'Fast payment via Paystack'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => setIsCheckoutOpen(false)}
+            className="p-2 rounded-full hover:bg-stone-200/80 text-stone-500 hover:text-stone-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* STEP 1: Details & Address Form */}
+        {step === 'details' ? (
+          <form onSubmit={handleProceedToPayment} className="p-6 sm:p-8 space-y-6">
+            
+            {/* Delivery & Paystack Info */}
+            <div>
+              <h3 className="text-xs font-bold text-stone-800 uppercase tracking-wider mb-3">
+                1. Customer Information
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Phone Number (WhatsApp) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Email Address (for Receipt) *</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Delivery Details */}
+            <div>
+              <h3 className="text-xs font-bold text-stone-800 uppercase tracking-wider mb-3">
+                2. Abuja Delivery Address
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Street Address / House No. *</label>
+                  <input
+                    type="text"
+                    required
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">District / Area in Abuja *</label>
+                  <select
+                    value={district}
+                    onChange={(e) => handleDistrictChange(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none font-medium text-stone-800 bg-white"
+                  >
+                    {districts.map(d => (
+                      <option key={d.id} value={d.name}>
+                        {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Nearby Landmark (Optional)</label>
+                  <input
+                    type="text"
+                    value={landmark}
+                    onChange={(e) => setLandmark(e.target.value)}
+                    placeholder="e.g. Near Banex Plaza"
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Rider / Delivery Instructions (Optional)</label>
+                  <input
+                    type="text"
+                    value={deliveryInstructions}
+                    onChange={(e) => setDeliveryInstructions(e.target.value)}
+                    placeholder="e.g. Security will open gate; call on arrival"
+                    className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Order Cost Breakdown */}
+            <div className="p-4 rounded-2xl bg-[#FCFAF6] border border-stone-200/80 space-y-2 text-xs">
+              <div className="flex justify-between text-stone-600">
+                <span>Items Subtotal ({cart.length} items):</span>
+                <span className="font-bold text-stone-900">₦{cartSubtotal.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-stone-600">
+                <span className="flex items-center gap-1">
+                  <span>Dispatch Fee ({currentDistrictObj.name}):</span>
+                </span>
+                <span className="font-bold text-stone-900">₦{deliveryFee.toLocaleString()}</span>
+              </div>
+              <div className="pt-2 border-t border-stone-200 flex justify-between text-sm font-black text-[#0f3e2e]">
+                <span>Total Payable:</span>
+                <span className="text-base">₦{grandTotal.toLocaleString()}</span>
+              </div>
+            </div>
+
+            {/* Submit to Payment Simulator */}
+            <div className="pt-2 flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => setIsCheckoutOpen(false)}
+                className="text-xs font-semibold text-stone-500 hover:text-stone-800"
+              >
+                Cancel & Return
+              </button>
+
+              <button
+                type="submit"
+                className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-6 py-3.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all flex items-center gap-2"
+              >
+                <span>Continue to Pay ₦{grandTotal.toLocaleString()}</span>
+                <ArrowRight className="w-4 h-4 text-emerald-300" />
+              </button>
+            </div>
+
+          </form>
+        ) : (
+          /* STEP 2: Paystack Simulator Screen */
+          <div className="p-6 sm:p-8 space-y-6">
+            
+            {/* Paystack Header Mock */}
+            <div className="bg-[#0b241b] text-white p-4 rounded-2xl flex items-center justify-between shadow-xs">
+              <div>
+                <p className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">MarketBasket Abuja Gateway</p>
+                <p className="text-lg font-black mt-0.5">Pay ₦{grandTotal.toLocaleString()}</p>
+                <p className="text-[11px] text-emerald-200/70">{email}</p>
+              </div>
+              <div className="text-right">
+                <span className="px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase bg-emerald-500 text-white">
+                  Paystack Secured
+                </span>
+              </div>
+            </div>
+
+            {/* Payment Method Selector Tabs */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('paystack_card')}
+                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                  paymentMethod === 'paystack_card'
+                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
+                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>Card</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('paystack_transfer')}
+                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                  paymentMethod === 'paystack_transfer'
+                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
+                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Transfer</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('paystack_ussd')}
+                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                  paymentMethod === 'paystack_ussd'
+                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
+                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>USSD</span>
+              </button>
+            </div>
+
+            {/* Simulated Method Details */}
+            {paymentMethod === 'paystack_card' && (
+              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-3">
+                <div className="flex items-center justify-between text-stone-500 font-medium">
+                  <span>Card Number</span>
+                  <span>4084 08 •••• •••• 1192</span>
+                </div>
+                <div className="flex items-center justify-between text-stone-500 font-medium">
+                  <span>Expires</span>
+                  <span>12 / 28</span>
+                </div>
+                <p className="text-[11px] text-stone-400 italic">
+                  Simulating automated Paystack card authentication for Nigerian Mastercard/Visa/Verve.
+                </p>
+              </div>
+            )}
+
+            {paymentMethod === 'paystack_transfer' && (
+              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-2">
+                <p className="font-bold text-stone-800">Simulated Dedicated Virtual Account:</p>
+                <div className="bg-white p-3 rounded-xl border border-stone-200 flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] text-stone-400">Wema Bank / Titan</p>
+                    <p className="text-sm font-bold font-mono text-stone-900">9938 1204 88</p>
+                  </div>
+                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                    Active
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {paymentMethod === 'paystack_ussd' && (
+              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-2">
+                <p className="font-bold text-stone-800">Simulated Bank USSD Code:</p>
+                <div className="bg-white p-3 rounded-xl border border-stone-200 text-center font-mono font-bold text-sm text-[#0f3e2e]">
+                  *737*000*4928#
+                </div>
+              </div>
+            )}
+
+            {/* Simulated Action Button */}
+            <div className="space-y-3">
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={handleSimulatePaymentSuccess}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {isProcessing ? (
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Verifying Paystack Webhook...</span>
+                  </span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Pay ₦{grandTotal.toLocaleString()} Securely</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStep('details')}
+                className="w-full text-center text-xs font-semibold text-stone-500 hover:text-stone-800 py-1"
+              >
+                ← Back to Delivery Details
+              </button>
+            </div>
+
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+};

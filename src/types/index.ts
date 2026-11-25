@@ -1,0 +1,211 @@
+export type MeasurementUnit = 
+  | 'kg' 
+  | 'paint bucket' 
+  | 'derica' 
+  | 'tuber' 
+  | 'pieces' 
+  | 'basket' 
+  | 'bag' 
+  | 'litre' 
+  | 'bottle' 
+  | 'bunch' 
+  | 'pack';
+
+export interface ProductVariant {
+  id: string;
+  name: string; // e.g., "1 Large Tuber", "3 Medium Tubers", "1 Paint Bucket (4kg)", "1 Derica"
+  unit: MeasurementUnit;
+  unitAmount: number; // e.g. 1, 4, 25
+  price: number; // in NGN (Nigerian Naira)
+  marketPurchaseEstCost?: number; // Estimated market sourcing cost for margin tracking
+  inStock: boolean;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  localName?: string; // e.g. "Ata Rodo", "Ijebu Garri", "Benue Yam", "Okporoko"
+  category: string;
+  description: string;
+  storageTips?: string;
+  sourcingOrigin?: string; // e.g. "Utako Market / Direct Benue farmers"
+  image: string;
+  additionalImages?: string[];
+  variants: ProductVariant[];
+  selectedVariantId?: string;
+  isPopular?: boolean;
+  isSeasonal?: boolean;
+  inStock: boolean;
+  lastPriceUpdated: string; // ISO date string
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  image: string;
+  itemCount: number;
+}
+
+export interface CartItem {
+  productId: string;
+  variantId: string;
+  productName: string;
+  localName?: string;
+  variantName: string;
+  unit: MeasurementUnit;
+  unitPrice: number; // captured at time of adding
+  quantity: number;
+  image: string;
+  specialInstructions?: string; // e.g. "Pick very dry tubers", "Separate peppers"
+}
+
+export interface AbujaDistrict {
+  id: string;
+  name: string;
+  zone: 'Central' | 'Phase 1' | 'Phase 2' | 'Phase 3' | 'Suburbs';
+  deliveryFee: number; // in NGN
+  estimatedHours: string;
+}
+
+export type OrderStatus = 
+  | 'order_received'
+  | 'payment_confirmed'
+  | 'shopping_in_progress'
+  | 'checked_and_packed'
+  | 'awaiting_dispatch'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled'
+  | 'refunded';
+
+export type PaymentStatus = 
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'refunded';
+
+export interface OrderItem {
+  id: string;
+  productId?: string;
+  productName: string;
+  variantName: string;
+  unit: string;
+  unitPrice: number; // Locked price at order time
+  quantity: number;
+  subtotal: number;
+  instructions?: string;
+  // Sourcing tracking
+  actualMarketCost?: number;
+  sourcingNotes?: string;
+  substitutionStatus?: 'original' | 'substituted_approved' | 'refunded';
+}
+
+export interface OrderSourcingRecord {
+  marketLocation: string; // e.g. "Utako Market", "Wuse Market"
+  shopperName: string;
+  actualMarketTotalCost: number;
+  packagingCost: number;
+  riderDeliveryFeePaid: number;
+  customerDeliveryFeeCollected: number;
+  productRevenue: number;
+  netContribution: number; // productRevenue - actualMarketTotalCost - packagingCost
+  internalStaffNotes?: string;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string; // e.g., "MB-2026-8942"
+  createdAt: string;
+  customer: {
+    name: string;
+    phone: string;
+    email: string;
+    address: string;
+    district: string;
+    landmark?: string;
+    deliveryInstructions?: string;
+  };
+  items: OrderItem[];
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  paymentStatus: PaymentStatus;
+  paymentMethod: 'paystack_card' | 'paystack_transfer' | 'paystack_ussd';
+  orderStatus: OrderStatus;
+  statusHistory: {
+    status: OrderStatus;
+    timestamp: string;
+    note: string;
+  }[];
+  sourcing?: OrderSourcingRecord;
+  assignedRider?: {
+    name: string;
+    phone: string;
+    vehiclePlate?: string;
+  };
+  isCustomListOrder?: boolean;
+  quotationId?: string;
+}
+
+// Custom Shopping List Request
+export interface CustomShoppingRequestItem {
+  id: string;
+  foodstuffName: string;
+  quantity: string;
+  unit: string;
+  qualityVariety?: string; // e.g. "Extra dry Ijebu garri", "Old sweet Benue yam"
+  notes?: string;
+}
+
+export interface QuotationLineItem {
+  id: string;
+  originalRequestItemId: string;
+  foodstuffName: string;
+  quantityRequested: string;
+  quantityQuoted: string;
+  unit: string;
+  unitPrice: number;
+  itemSubtotal: number;
+  availability: 'available' | 'seasonal_high' | 'unavailable' | 'substituted';
+  sourcingMarket: string; // e.g. "Wuse Market"
+  staffComment?: string;
+}
+
+export interface CustomQuotation {
+  id: string;
+  quotationNumber: string; // e.g., "QT-ABJ-1049"
+  requestId: string;
+  createdAt: string;
+  expiresAt: string; // 24hr or same-day validity due to market price fluctuation
+  customer: {
+    name: string;
+    phone: string;
+    email: string;
+    deliveryAddress: string;
+    district: string;
+  };
+  items: QuotationLineItem[];
+  itemsSubtotal: number;
+  deliveryFee: number;
+  totalPayable: number;
+  status: 'draft' | 'awaiting_customer_approval' | 'approved_and_paid' | 'declined' | 'expired';
+  staffNotes?: string;
+}
+
+export interface CustomShoppingRequest {
+  id: string;
+  requestNumber: string;
+  createdAt: string;
+  customerName: string;
+  phone: string;
+  email: string;
+  deliveryAddress: string;
+  district: string;
+  additionalInstructions?: string;
+  attachedPhotoUrl?: string;
+  items: CustomShoppingRequestItem[];
+  status: 'submitted' | 'under_review' | 'quotation_ready' | 'approved' | 'declined';
+  quotation?: CustomQuotation;
+}
