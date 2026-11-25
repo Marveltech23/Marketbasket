@@ -164,10 +164,10 @@ export const Header: React.FC = () => {
           </div>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-2">
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1.5">
             <button
               onClick={() => handleNavClick('home')}
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
                 activeTab === 'home' 
                   ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
@@ -177,7 +177,7 @@ export const Header: React.FC = () => {
             </button>
             <button
               onClick={() => handleNavClick('shop')}
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
                 activeTab === 'shop' 
                   ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
@@ -193,13 +193,13 @@ export const Header: React.FC = () => {
                   el?.scrollIntoView({ behavior: 'smooth' });
                 }, 100);
               }}
-              className="px-3 py-2 rounded-lg text-sm font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition-colors"
+              className="px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition-colors"
             >
               Categories
             </button>
             <button
               onClick={() => handleNavClick('custom-list')}
-              className={`relative px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-all ${
+              className={`relative px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium flex items-center gap-1.5 transition-all ${
                 activeTab === 'custom-list'
                   ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE] ring-1 ring-emerald-200'
                   : 'text-stone-700 hover:text-[#0f3e2e] hover:bg-stone-50'
@@ -207,13 +207,13 @@ export const Header: React.FC = () => {
             >
               <ClipboardList className="w-4 h-4 text-[#E67E22]" />
               <span>Custom List</span>
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
+              <span className="hidden xl:inline-block text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
                 Market Run
               </span>
             </button>
             <button
               onClick={() => handleNavClick('how-it-works')}
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
                 activeTab === 'how-it-works' 
                   ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
@@ -223,7 +223,7 @@ export const Header: React.FC = () => {
             </button>
             <button
               onClick={() => handleNavClick('contact')}
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-2.5 xl:px-3 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors ${
                 activeTab === 'contact' 
                   ? 'text-[#0f3e2e] font-bold bg-[#EBF4EE]' 
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
@@ -236,8 +236,16 @@ export const Header: React.FC = () => {
                 setIsAdminMode(true);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="ml-1 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-all flex items-center gap-1.5 shadow-xs"
+              className="ml-1 px-2.5 xl:px-3 py-1.5 rounded-xl text-xs font-bold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-all flex items-center gap-1.5 shadow-xs"
               title="Open Staff Operations Portal"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-800" />
+              <span>Admin</span>
+              <span className="text-[9px] uppercase px-1 py-0.2 bg-amber-400 text-stone-950 rounded font-black">
+                Staff
+              </span>
+            </button>
+          </nav>
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-800" />
               <span>Admin Desk</span>

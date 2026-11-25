@@ -114,9 +114,9 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Firm, dry and naturally sweet old-crop white yams sourced directly from Benue farmers at Utako Market. Excellent for smooth pounded yam or crispy boiled yam with egg sauce.',
     storageTips: 'Store in a cool, airy, dry basket away from direct sunlight and damp floors.',
     sourcingOrigin: 'Utako Market, Abuja (Sourced from Zaki Biam, Benue State)',
-    image: 'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?auto=format&fit=crop&w=800&q=80',
     additionalImages: [
-      'https://images.unsplash.com/photo-1518977676601-b53f82aba655?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=800&q=80',
     ],
     variants: [
       { id: 'v-yam-1', name: '1 Large Tuber (Approx. 2.5kg)', unit: 'tuber', unitAmount: 1, price: 3500, marketPurchaseEstCost: 2700, inStock: true },
@@ -135,7 +135,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Crisp, sour, oil-infused yellow garri. Well-fried and thoroughly dried without moisture or sand. Ideal for heavy eba swallow or refreshing cold soak with roasted groundnuts.',
     storageTips: 'Keep tightly sealed in an airtight plastic drum or bucket.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1627483262268-9c2b5b2834b5?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=800&q=80',
     variants: [
       { id: 'v-gy-paint', name: '1 Paint Bucket (Approx. 3.8kg)', unit: 'paint bucket', unitAmount: 1, price: 4200, marketPurchaseEstCost: 3300, inStock: true },
       { id: 'v-gy-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 1200, marketPurchaseEstCost: 900, inStock: true },
@@ -189,7 +189,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Naturally sweet, fast-cooking brown honey beans. Carefully hand-picked to remove stones, dirt, and damaged grains.',
     storageTips: 'Store in tightly sealed airtight containers.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1551462147-ff29053bfc14?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1515543237350-b3eea1ec8082?auto=format&fit=crop&w=800&q=80',
     variants: [
       { id: 'v-beans-paint', name: '1 Paint Bucket (Approx. 4.2kg)', unit: 'paint bucket', unitAmount: 1, price: 7800, marketPurchaseEstCost: 6300, inStock: true },
       { id: 'v-beans-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 2100, marketPurchaseEstCost: 1650, inStock: true },

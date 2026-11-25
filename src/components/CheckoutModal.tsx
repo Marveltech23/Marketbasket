@@ -41,6 +41,12 @@ export const CheckoutModal: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [step, setStep] = useState<'details' | 'paystack_simulator'>('details');
 
+  React.useEffect(() => {
+    if (isCheckoutOpen) {
+      setDistrict(selectedDistrict.name);
+    }
+  }, [isCheckoutOpen, selectedDistrict.name]);
+
   if (!isCheckoutOpen) return null;
 
   const currentDistrictObj = districts.find(d => d.name === district) || selectedDistrict;
