@@ -246,14 +246,6 @@ export const Header: React.FC = () => {
               </span>
             </button>
           </nav>
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-800" />
-              <span>Admin Desk</span>
-              <span className="text-[9px] uppercase px-1 py-0.2 bg-amber-400 text-stone-950 rounded font-black">
-                Staff
-              </span>
-            </button>
-          </nav>
 
           {/* Right Header Controls */}
           <div className="flex items-center gap-2 sm:gap-3">
