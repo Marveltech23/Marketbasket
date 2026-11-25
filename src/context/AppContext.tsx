@@ -956,7 +956,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => { safeStore('mb_orders', orders); }, [orders]);
   useEffect(() => { safeStore('mb_custom_requests', customRequests); }, [customRequests]);
 
-  // Instant Cross-Tab Sync (Admin tab -> Storefront tab in the same browser updates in <10ms)
+  // Instant Cross-Tab Sync (BroadcastChannel + storage event — works even with large uploaded images)
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('marketbasket-live-sync');
+      broadcastRef.current = channel;
+      channel.onmessage = (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'PRODUCTS_UPDATED' && Array.isArray(msg.payload)) {
+          setProducts(msg.payload);
+        } else if (msg.type === 'CATEGORIES_UPDATED' && Array.isArray(msg.payload)) {
+          setCategories(msg.payload);
+        } else if (msg.type === 'SYNC_REQUEST') {
+          syncFromSupabase(true);
+        }
+      };
+      return () => {
+        channel.close();
+        broadcastRef.current = null;
+      };
+    }
+  }, []);
+
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
       if (!e.newValue) return;
@@ -971,6 +995,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
+
+  // Keep cart item names & images synced when Admin updates product titles or photos
+  useEffect(() => {
+    if (products.length === 0) return;
+    setCart((prev) => {
+      let changed = false;
+      const next = prev.map((item) => {
+        const liveProd = products.find((p) => p.id === item.productId);
+        if (!liveProd) return item;
+        if (liveProd.name !== item.productName || liveProd.image !== item.image) {
+          changed = true;
+          return {
+            ...item,
+            productName: liveProd.name,
+            localName: liveProd.localName,
+            image: liveProd.image,
+          };
+        }
+        return item;
+      });
+      return changed ? next : prev;
+    });
+  }, [products]);
 
   // Cart Calculations
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
@@ -1045,9 +1092,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastPriceUpdated: new Date().toISOString(),
     };
     const previousProducts = products;
+    const nextProducts = products.map((p) => (p.id === stampedProduct.id ? stampedProduct : p));
     writeGenerationRef.current += 1;
     pendingWriteCountRef.current += 1;
-    setProducts((prev) => prev.map((p) => (p.id === stampedProduct.id ? stampedProduct : p)));
+    setProducts(nextProducts);
 
     try {
       if (isSupabaseLive()) {
@@ -1058,6 +1106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
+      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts });
       showToast(`Saved "${stampedProduct.name}" live to storefront!`, 'success');
       return { ok: true };
     } finally {
@@ -1074,9 +1123,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastPriceUpdated: new Date().toISOString(),
     };
     const previousProducts = products;
+    const nextProducts = [newProduct, ...products];
     writeGenerationRef.current += 1;
     pendingWriteCountRef.current += 1;
-    setProducts((prev) => [newProduct, ...prev]);
+    setProducts(nextProducts);
 
     try {
       if (isSupabaseLive()) {
@@ -1087,6 +1137,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
+      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts });
       showToast(`Published "${newProduct.name}" live to storefront!`, 'success');
       return { ok: true };
     } finally {
@@ -1097,9 +1148,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteProduct = async (productId: string): Promise<{ ok: boolean; error?: string }> => {
     const target = products.find((p) => p.id === productId);
     const previousProducts = products;
+    const nextProducts = products.filter((p) => p.id !== productId);
     writeGenerationRef.current += 1;
     pendingWriteCountRef.current += 1;
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    setProducts(nextProducts);
 
     try {
       if (isSupabaseLive()) {
@@ -1110,6 +1162,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
+      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts });
       showToast(`Deleted "${target?.name || 'foodstuff'}" from storefront`, 'info');
       return { ok: true };
     } finally {
@@ -1142,9 +1195,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const previousCategories = categories;
+    const nextCategories = [...categories, newCategory];
     writeGenerationRef.current += 1;
     pendingWriteCountRef.current += 1;
-    setCategories((prev) => [...prev, newCategory]);
+    setCategories(nextCategories);
 
     try {
       if (isSupabaseLive()) {
@@ -1155,6 +1209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
+      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories });
       showToast(`Created category "${newCategory.name}" live on storefront!`, 'success');
       return { ok: true, category: newCategory };
     } finally {
@@ -1164,9 +1219,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateCategory = async (updatedCat: Category): Promise<{ ok: boolean; error?: string }> => {
     const previousCategories = categories;
+    const nextCategories = categories.map((c) => (c.id === updatedCat.id ? updatedCat : c));
     writeGenerationRef.current += 1;
     pendingWriteCountRef.current += 1;
-    setCategories((prev) => prev.map((c) => (c.id === updatedCat.id ? updatedCat : c)));
+    setCategories(nextCategories);
 
     try {
       if (isSupabaseLive()) {
@@ -1177,6 +1233,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
+      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories });
       showToast(`Saved category "${updatedCat.name}" live to storefront!`, 'success');
       return { ok: true };
     } finally {
@@ -1187,9 +1244,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteCategory = async (categoryId: string): Promise<{ ok: boolean; error?: string }> => {
     const target = categories.find((c) => c.id === categoryId);
     const previousCategories = categories;
+    const nextCategories = categories.filter((c) => c.id !== categoryId);
     writeGenerationRef.current += 1;
     pendingWriteCountRef.current += 1;
-    setCategories((prev) => prev.filter((c) => c.id !== categoryId));
+    setCategories(nextCategories);
 
     try {
       if (isSupabaseLive()) {
@@ -1200,6 +1258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
+      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories });
       showToast(`Deleted category "${target?.name || categoryId}"`, 'info');
       return { ok: true };
     } finally {
