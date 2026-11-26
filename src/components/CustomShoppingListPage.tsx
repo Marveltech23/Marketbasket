@@ -33,6 +33,7 @@ export const CustomShoppingListPage: React.FC = () => {
     submitCustomRequest, 
     customerProfile,
     setActiveTab,
+    setAccountInitialTab,
     showToast 
   } = useApp();
 
@@ -207,12 +208,13 @@ export const CustomShoppingListPage: React.FC = () => {
 
             <button
               onClick={() => {
+                setAccountInitialTab('quotations');
                 setActiveTab('account');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-3 rounded-lg transition-colors shrink-0"
             >
-              Track in My Orders &amp; Lists
+              Track List in My Orders &amp; Lists
             </button>
           </div>
         )}

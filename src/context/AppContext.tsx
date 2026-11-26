@@ -71,6 +71,8 @@ interface AppContextType {
   // Navigation & Page State
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  accountInitialTab: 'orders' | 'quotations' | 'addresses';
+  setAccountInitialTab: (tab: 'orders' | 'quotations' | 'addresses') => void;
   selectedCategory: string | null;
   setSelectedCategory: (cat: string | null) => void;
   searchQuery: string;
@@ -191,6 +193,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<string>('home');
+  const [accountInitialTab, setAccountInitialTab] = useState<'orders' | 'quotations' | 'addresses'>('orders');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminUrl());
@@ -1854,6 +1857,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         activeTab,
         setActiveTab,
+        accountInitialTab,
+        setAccountInitialTab,
         selectedCategory,
         setSelectedCategory,
         searchQuery,

@@ -28,6 +28,7 @@ export const CheckoutModal: React.FC = () => {
     customerProfile,
     restoreCustomerSession,
     setActiveTab,
+    setAccountInitialTab,
     showToast 
   } = useApp();
 
@@ -134,6 +135,7 @@ export const CheckoutModal: React.FC = () => {
     }
 
     showToast(`Order #${res.order.orderNumber} verified & placed! Total: ₦${res.order.total.toLocaleString()}`, 'success');
+    setAccountInitialTab('orders');
     setActiveTab('account');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
