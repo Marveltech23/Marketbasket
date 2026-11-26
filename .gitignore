@@ -23,7 +23,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment variables
+# Environment variables & private keys
 .env
-.env.production
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+.vercel
+.env*

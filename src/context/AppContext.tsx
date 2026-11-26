@@ -32,6 +32,8 @@ import {
   upsertProductInDb,
   deleteProductInDb,
   getOrdersFromDb,
+  createVerifiedOrderInDb,
+  approveQuotationAndCreateOrderInDb,
   saveOrder, 
   updateOrderStatusInDb,
   assignRiderInDb,
@@ -125,7 +127,7 @@ interface AppContextType {
     customer: Order['customer'],
     paymentMethod: Order['paymentMethod'],
     marketingOptIn?: boolean
-  ) => Order;
+  ) => Promise<{ ok: boolean; order?: Order; error?: string }>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note: string) => void;
   updateOrderSourcing: (orderId: string, sourcing: Partial<OrderSourcingRecord>) => void;
   assignRider: (
@@ -175,7 +177,7 @@ interface AppContextType {
   approveQuotationAndPay: (
     quotationId: string, 
     paymentMethod: 'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
-  ) => Order;
+  ) => Promise<{ ok: boolean; order?: Order; error?: string }>;
   declineQuotation: (quotationId: string) => void;
   activeQuotationForModal: CustomQuotation | null;
   setActiveQuotationForModal: (quotation: CustomQuotation | null) => void;
@@ -278,11 +280,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: result.error || 'Authentication failed.' };
     }
 
-    // 2. Local Owner Authentication (prior to Supabase connection)
-    const configuredEmail = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@marketbasket.ng').trim().toLowerCase();
-    const configuredPassword = import.meta.env.VITE_ADMIN_PASSWORD || 'MB-Abuja-2026!';
+    // 2. Local Owner Authentication (only when Supabase is NOT configured and env credentials exist)
+    const configuredEmail = (import.meta.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase();
+    const configuredPassword = import.meta.env.VITE_ADMIN_PASSWORD || '';
 
-    if (trimmedEmail === configuredEmail && password === configuredPassword) {
+    if (configuredEmail && configuredPassword && trimmedEmail === configuredEmail && password === configuredPassword) {
       const session: AdminSession = {
         email: configuredEmail,
         name: 'Operations Owner',
@@ -809,7 +811,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ok: false,
           ordersCount: 0,
           requestsCount: 0,
-          message: `Database sync setup needed (${restored.error}). Please run the latest schema.sql in Supabase SQL Editor.`,
+          message: restored.error,
         };
       }
       if (restored.found) {
@@ -1024,11 +1026,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const cartSubtotal = cart.reduce((total, item) => total + item.unitPrice * item.quantity, 0);
 
   const addToCart = (product: Product, variant: ProductVariant, quantity: number = 1, instructions?: string) => {
+    const safeQty = Math.min(500, Math.max(1, Math.floor(Number(quantity) || 1)));
     setCart(prev => {
       const existingIndex = prev.findIndex(item => item.productId === product.id && item.variantId === variant.id);
       if (existingIndex > -1) {
         const updated = [...prev];
-        updated[existingIndex].quantity += quantity;
+        updated[existingIndex].quantity = Math.min(500, updated[existingIndex].quantity + safeQty);
         if (instructions) {
           updated[existingIndex].specialInstructions = instructions;
         }
@@ -1043,25 +1046,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             localName: product.localName,
             variantName: variant.name,
             unit: variant.unit,
-            unitPrice: variant.price, // fixed at time of addition
-            quantity,
+            unitPrice: variant.price, // Display estimate only — authoritative price is verified on server at checkout
+            quantity: safeQty,
             image: product.image,
             specialInstructions: instructions || '',
           }
         ];
       }
     });
-    showToast(`Added ${quantity}x ${variant.name} to your MarketBasket`, 'success');
+    showToast(`Added ${safeQty}x ${variant.name} to your MarketBasket`, 'success');
   };
 
   const updateCartQuantity = (productId: string, variantId: string, quantity: number) => {
-    if (quantity <= 0) {
+    const safeQty = Math.floor(Number(quantity) || 0);
+    if (safeQty <= 0) {
       removeFromCart(productId, variantId);
       return;
     }
+    const clampedQty = Math.min(500, safeQty);
     setCart(prev => prev.map(item => {
       if (item.productId === productId && item.variantId === variantId) {
-        return { ...item, quantity };
+        return { ...item, quantity: clampedQty };
       }
       return item;
     }));
@@ -1266,12 +1271,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Order Operations
-  const createOrderFromCart = (
+  // Order Operations (Server-Verified Pricing & Whole-Number Quantity Validation)
+  const createOrderFromCart = async (
     customer: Order['customer'],
     paymentMethod: Order['paymentMethod'],
     marketingOptIn: boolean = true
-  ): Order => {
+  ): Promise<{ ok: boolean; order?: Order; error?: string }> => {
+    if (cart.length === 0) {
+      return { ok: false, error: 'Your basket is empty.' };
+    }
+
+    // Strict whole-number quantity validation before sending to server
+    for (const item of cart) {
+      if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 500) {
+        const err = `Invalid quantity for "${item.productName}". Quantity must be a whole number of at least 1.`;
+        showToast(err, 'error');
+        return { ok: false, error: err };
+      }
+    }
+
+    // 1. Live Supabase Mode: NEVER send frontend prices or totals — server computes everything from DB
+    if (isSupabaseLive()) {
+      const serverRes = await createVerifiedOrderInDb({
+        customer,
+        paymentMethod,
+        marketingOptIn,
+        items: cart.map((item) => ({
+          product_id: item.productId,
+          variant_id: item.variantId,
+          quantity: item.quantity,
+          instructions: item.specialInstructions || undefined,
+        })),
+      });
+
+      if (!serverRes.ok || !serverRes.order) {
+        const errMsg = serverRes.error || 'Order verification failed on server.';
+        showToast(errMsg, 'error');
+        return { ok: false, error: errMsg };
+      }
+
+      const verifiedOrder = serverRes.order;
+      setOrders((prev) => [verifiedOrder, ...prev.filter((o) => o.id !== verifiedOrder.id)]);
+      rememberTrackedId('mb_tracked_order_ids', verifiedOrder.id, verifiedOrder.orderNumber);
+      setCustomerProfile({
+        name: verifiedOrder.customer.name,
+        phone: verifiedOrder.customer.phone,
+        email: verifiedOrder.customer.email,
+        address: verifiedOrder.customer.address,
+        district: verifiedOrder.customer.district,
+        landmark: verifiedOrder.customer.landmark,
+        deliveryInstructions: verifiedOrder.customer.deliveryInstructions,
+        marketingOptIn,
+      });
+      clearCart();
+      setSelectedOrderForTracking(verifiedOrder);
+      return { ok: true, order: verifiedOrder };
+    }
+
+    // 2. Offline / Local fallback mode (only when Supabase is not configured)
     const matchedDistrict = districts.find(d => d.name === customer.district) || selectedDistrict;
     const deliveryFee = matchedDistrict.deliveryFee;
     const subtotal = cartSubtotal;
@@ -1285,16 +1342,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       items: cart.map(item => {
         const product = products.find(p => p.id === item.productId);
         const variant = product?.variants.find(v => v.id === item.variantId);
-        const estCost = variant?.marketPurchaseEstCost ? variant.marketPurchaseEstCost * item.quantity : item.unitPrice * 0.78 * item.quantity;
+        const authoritativePrice = variant?.price ?? item.unitPrice;
+        const estCost = variant?.marketPurchaseEstCost ? variant.marketPurchaseEstCost * item.quantity : authoritativePrice * 0.78 * item.quantity;
         return {
           id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
           productId: item.productId,
-          productName: item.productName,
-          variantName: item.variantName,
-          unit: item.unit,
-          unitPrice: item.unitPrice,
+          productName: product?.name || item.productName,
+          variantName: variant?.name || item.variantName,
+          unit: variant?.unit || item.unit,
+          unitPrice: authoritativePrice,
           quantity: item.quantity,
-          subtotal: item.unitPrice * item.quantity,
+          subtotal: authoritativePrice * item.quantity,
           instructions: item.specialInstructions,
           actualMarketCost: Math.round(estCost),
           substitutionStatus: 'original',
@@ -1303,7 +1361,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subtotal,
       deliveryFee,
       total,
-      paymentStatus: 'paid', // Payment confirmed via Paystack
+      paymentStatus: 'paid',
       paymentMethod,
       orderStatus: 'payment_confirmed',
       statusHistory: [
@@ -1311,7 +1369,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         { status: 'payment_confirmed', timestamp: new Date().toISOString(), note: `Payment verified via ${paymentMethod.replace('_', ' ').toUpperCase()}` },
       ],
       sourcing: {
-        marketLocation: 'Utako Market & Wuse Market',
+        marketLocation: 'Abuja Operations Hub',
         shopperName: 'Assigned Shopper Pool',
         actualMarketTotalCost: Math.round(subtotal * 0.78),
         packagingCost: 500,
@@ -1324,7 +1382,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setOrders(prev => [newOrder, ...prev]);
     rememberTrackedId('mb_tracked_order_ids', newOrder.id, newOrder.orderNumber);
-    // Remember guest customer profile locally + sync to Supabase Customer CRM
     setCustomerProfile({
       name: customer.name,
       phone: customer.phone,
@@ -1335,23 +1392,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deliveryInstructions: customer.deliveryInstructions,
       marketingOptIn,
     });
-    saveOrder(newOrder).catch(() => { /* Supabase sync error handled */ });
-    recordCustomerActivityInDb({
-      name: customer.name,
-      phone: customer.phone,
-      email: customer.email,
-      district: customer.district,
-      address: customer.address,
-      landmark: customer.landmark,
-      deliveryInstructions: customer.deliveryInstructions,
-      orderAmount: total,
-      isOrder: true,
-      marketingOptIn,
-      source: 'checkout',
-    }).catch(() => {});
     clearCart();
     setSelectedOrderForTracking(newOrder);
-    return newOrder;
+    return { ok: true, order: newOrder };
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus, note: string) => {
@@ -1642,10 +1685,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Quotation #${quotation.quotationNumber} generated and sent live to customer`, 'success');
   };
 
-  const approveQuotationAndPay = (
-    quotationId: string, 
+  const approveQuotationAndPay = async (
+    quotationId: string,
     paymentMethod: 'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
-  ): Order => {
+  ): Promise<{ ok: boolean; order?: Order; error?: string }> => {
     let targetReq: CustomShoppingRequest | undefined;
     let targetQuot: CustomQuotation | undefined;
 
@@ -1658,12 +1701,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (!targetReq || !targetQuot) {
-      throw new Error("Quotation not found");
+      return { ok: false, error: 'Quotation not found' };
     }
 
+    // 1. Live Supabase Mode: Server creates order strictly from DB-stored quotation prices
+    if (isSupabaseLive()) {
+      const serverRes = await approveQuotationAndCreateOrderInDb(quotationId, paymentMethod);
+      if (!serverRes.ok || !serverRes.order) {
+        const errMsg = serverRes.error || 'Could not approve quotation on server.';
+        showToast(errMsg, 'error');
+        return { ok: false, error: errMsg };
+      }
+
+      const verifiedOrder = serverRes.order;
+      setCustomRequests((prev) =>
+        prev.map((req) =>
+          req.id === targetReq?.id && req.quotation
+            ? {
+                ...req,
+                status: 'approved',
+                linkedOrderNumber: verifiedOrder.orderNumber,
+                quotation: { ...req.quotation, status: 'approved_and_paid' },
+              }
+            : req
+        )
+      );
+      setOrders((prev) => [verifiedOrder, ...prev.filter((o) => o.id !== verifiedOrder.id)]);
+      rememberTrackedId('mb_tracked_order_ids', verifiedOrder.id, verifiedOrder.orderNumber);
+      setSelectedOrderForTracking(verifiedOrder);
+      setActiveQuotationForModal(null);
+      return { ok: true, order: verifiedOrder };
+    }
+
+    // 2. Offline / Local fallback mode
     const newOrderNumber = `MB-ABJ-CL-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    // Mark quotation approved & paid with linked order number
     setCustomRequests(prev => prev.map(req => {
       if (req.id === targetReq?.id && req.quotation) {
         return {
@@ -1687,7 +1759,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return req;
     }));
 
-    // Create active order from quotation
     const orderItems: Order['items'] = targetQuot.items.map(item => ({
       id: `item-q-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       productName: item.foodstuffName,
@@ -1726,11 +1797,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       statusHistory: [
         { status: 'order_received', timestamp: new Date().toISOString(), note: `Custom shopping list quotation ${targetQuot.quotationNumber} approved by customer` },
         { status: 'payment_confirmed', timestamp: new Date().toISOString(), note: `Paid ₦${targetQuot.totalPayable.toLocaleString()} via ${paymentMethod.toUpperCase()}` },
-        { status: 'shopping_in_progress', timestamp: new Date().toISOString(), note: 'Shopper team scheduled to purchase items at local markets' },
+        { status: 'shopping_in_progress', timestamp: new Date().toISOString(), note: 'Shopper team scheduled to purchase items' },
       ],
       sourcing: {
-        marketLocation: 'Wuse & Utako Markets',
-        shopperName: 'Sourcing Team Unit 1',
+        marketLocation: 'Abuja Operations Hub',
+        shopperName: 'Assigned Shopper Team',
         actualMarketTotalCost: Math.round(targetQuot.itemsSubtotal * 0.8),
         packagingCost: 600,
         riderDeliveryFeePaid: Math.max(1000, targetQuot.deliveryFee - 200),
@@ -1743,22 +1814,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setOrders(prev => [newOrder, ...prev]);
     rememberTrackedId('mb_tracked_order_ids', newOrder.id, newOrder.orderNumber);
-    saveOrder(newOrder).catch(() => { /* Supabase sync error handled */ });
-    recordCustomerActivityInDb({
-      name: targetQuot.customer.name,
-      phone: targetQuot.customer.phone,
-      email: targetQuot.customer.email,
-      district: targetQuot.customer.district,
-      address: targetQuot.customer.deliveryAddress,
-      orderAmount: targetQuot.totalPayable,
-      isOrder: true,
-      source: 'custom_list',
-    }).catch(() => {});
-    updateQuotationDecisionInDb(targetReq.id, quotationId, 'approved', 'approved_and_paid', newOrderNumber).catch(() => {});
     setSelectedOrderForTracking(newOrder);
     setActiveQuotationForModal(null);
-    showToast('Quotation approved! Order placed into shopping queue.', 'success');
-    return newOrder;
+    return { ok: true, order: newOrder };
   };
 
   const declineQuotation = (quotationId: string) => {

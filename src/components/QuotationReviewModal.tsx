@@ -33,29 +33,29 @@ export const QuotationReviewModal: React.FC = () => {
 
   const quotation = activeQuotationForModal;
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
     setIsProcessing(true);
 
-    setTimeout(() => {
-      try {
-        const order = approveQuotationAndPay(quotation.id, paymentMethod);
-        setIsProcessing(false);
+    const res = await approveQuotationAndPay(quotation.id, paymentMethod);
+    setIsProcessing(false);
 
-        try {
-          confetti({
-            particleCount: 90,
-            spread: 80,
-            origin: { y: 0.6 }
-          });
-        } catch (e) {}
+    if (!res.ok || !res.order) {
+      return;
+    }
 
-        showToast(`Quotation approved! Order #${order.orderNumber} placed into shopping queue.`, 'success');
-        setActiveTab('account');
-      } catch (err) {
-        setIsProcessing(false);
-        showToast('Error approving quotation', 'error');
-      }
-    }, 1200);
+    try {
+      confetti({
+        particleCount: 90,
+        spread: 80,
+        origin: { y: 0.6 },
+      });
+    } catch {}
+
+    showToast(
+      `Quotation verified & approved! Order #${res.order.orderNumber} (₦${res.order.total.toLocaleString()}) placed.`,
+      'success'
+    );
+    setActiveTab('account');
   };
 
   const handleDecline = () => {

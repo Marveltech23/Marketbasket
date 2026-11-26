@@ -1,4 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { inspectAndSanitizeImageFile, sanitizeImageUrl } from '../lib/fileSecurity';
+import { reportAndMaskError } from '../lib/errorHandler';
 import {
   Product,
   Category,
@@ -73,8 +75,8 @@ const mapDbOrderToAppOrder = (row: any): Order => {
     quotationId: row.quotation_id || undefined,
     sourcing: sourcingRow
       ? {
-          marketLocation: sourcingRow.market_location || 'Utako Market',
-          shopperName: sourcingRow.shopper_name || 'Assigned Shopper Pool',
+          marketLocation: sourcingRow.market_location || 'Abuja Operations Hub',
+          shopperName: sourcingRow.shopper_name || 'Assigned Shopper Team',
           actualMarketTotalCost: Number(sourcingRow.actual_market_total_cost || 0),
           packagingCost: Number(sourcingRow.packaging_cost || 500),
           riderDeliveryFeePaid: Number(sourcingRow.rider_delivery_fee_paid || 0),
@@ -84,8 +86,8 @@ const mapDbOrderToAppOrder = (row: any): Order => {
           internalStaffNotes: sourcingRow.internal_staff_notes || undefined,
         }
       : {
-          marketLocation: 'Utako Market & Wuse Market',
-          shopperName: 'Assigned Shopper Pool',
+          marketLocation: 'Abuja Operations Hub',
+          shopperName: 'Assigned Shopper Team',
           actualMarketTotalCost: Math.round(subtotal * 0.78),
           packagingCost: 500,
           riderDeliveryFeePaid: Math.max(1000, deliveryFee - 200),
@@ -238,6 +240,14 @@ export const supabaseService = {
         };
       }
 
+      const safeImage = sanitizeImageUrl(product.image);
+      if (!safeImage) {
+        return {
+          ok: false,
+          error: 'Invalid image URL. Only HTTPS image URLs or verified uploaded JPEG/PNG/WebP photos are allowed.',
+        };
+      }
+
       const { data: savedProd, error: prodErr } = await supabase
         .from('products')
         .upsert(
@@ -249,7 +259,7 @@ export const supabaseService = {
             description: product.description,
             storage_tips: product.storageTips || null,
             sourcing_origin: product.sourcingOrigin || null,
-            image: product.image,
+            image: safeImage,
             additional_images: product.additionalImages || [],
             is_popular: Boolean(product.isPopular),
             is_seasonal: Boolean(product.isSeasonal),
@@ -261,15 +271,21 @@ export const supabaseService = {
         .select('id');
 
       if (prodErr) {
-        console.error('Error upserting product in Supabase:', prodErr);
-        return { ok: false, error: prodErr.message };
+        const masked = reportAndMaskError(
+          'catalog.upsert_product',
+          prodErr,
+          'Unable to save foodstuff changes right now. Please try again.'
+        );
+        return { ok: false, error: masked.userMessage };
       }
 
       if (!savedProd || savedProd.length === 0) {
-        return {
-          ok: false,
-          error: 'Supabase RLS blocked saving this product (0 rows updated). Run schema.sql in Supabase SQL Editor and confirm your profile has role = admin.',
-        };
+        const masked = reportAndMaskError(
+          'catalog.upsert_product.zero_rows',
+          'RLS blocked upsertProduct (0 rows returned)',
+          'Unable to save foodstuff changes right now. Please check your permissions and try again.'
+        );
+        return { ok: false, error: masked.userMessage };
       }
 
       if (product.variants && product.variants.length > 0) {
@@ -306,21 +322,31 @@ export const supabaseService = {
           .select('id');
 
         if (varErr) {
-          console.error('Error upserting product variants in Supabase:', varErr);
-          return { ok: false, error: varErr.message };
+          const masked = reportAndMaskError(
+            'catalog.upsert_variants',
+            varErr,
+            'Unable to save product prices right now. Please try again.'
+          );
+          return { ok: false, error: masked.userMessage };
         }
         if (!savedVars || savedVars.length === 0) {
-          return {
-            ok: false,
-            error: 'Supabase RLS blocked saving product prices/variants. Please re-run schema.sql in Supabase SQL Editor.',
-          };
+          const masked = reportAndMaskError(
+            'catalog.upsert_variants.zero_rows',
+            'RLS blocked upsert product_variants (0 rows returned)',
+            'Unable to save product prices right now. Please try again.'
+          );
+          return { ok: false, error: masked.userMessage };
         }
       }
 
       return { ok: true };
     } catch (err: any) {
-      console.error('Exception in upsertProduct:', err);
-      return { ok: false, error: err?.message || 'Unknown error' };
+      const masked = reportAndMaskError(
+        'catalog.upsert_product.exception',
+        err,
+        'Unable to save foodstuff changes right now. Please try again.'
+      );
+      return { ok: false, error: masked.userMessage };
     }
   },
 
@@ -333,16 +359,18 @@ export const supabaseService = {
         .delete()
         .eq('id', productId)
         .select('id');
-      if (error) return { ok: false, error: error.message };
+      if (error) {
+        const masked = reportAndMaskError('catalog.delete_product', error, 'Unable to delete foodstuff right now.');
+        return { ok: false, error: masked.userMessage };
+      }
       if (!data || data.length === 0) {
-        return {
-          ok: false,
-          error: 'Supabase RLS blocked deleting this product. Confirm your admin role and policies in schema.sql.',
-        };
+        const masked = reportAndMaskError('catalog.delete_product.zero_rows', 'RLS blocked deleteProduct', 'Unable to delete foodstuff right now.');
+        return { ok: false, error: masked.userMessage };
       }
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message };
+      const masked = reportAndMaskError('catalog.delete_product.exception', err, 'Unable to delete foodstuff right now.');
+      return { ok: false, error: masked.userMessage };
     }
   },
 
@@ -358,6 +386,14 @@ export const supabaseService = {
         };
       }
 
+      const safeImage = sanitizeImageUrl(category.image);
+      if (!safeImage) {
+        return {
+          ok: false,
+          error: 'Invalid category image URL. Only HTTPS URLs or verified uploaded photos are allowed.',
+        };
+      }
+
       const { data, error } = await supabase
         .from('categories')
         .upsert(
@@ -366,7 +402,7 @@ export const supabaseService = {
             name: category.name,
             slug: category.slug,
             description: category.description || '',
-            image: category.image || '',
+            image: safeImage,
             item_count: category.itemCount || 0,
           },
           { onConflict: 'id' }
@@ -374,18 +410,17 @@ export const supabaseService = {
         .select('id');
 
       if (error) {
-        console.error('Error upserting category in Supabase:', error);
-        return { ok: false, error: error.message };
+        const masked = reportAndMaskError('catalog.upsert_category', error, 'Unable to save category right now.');
+        return { ok: false, error: masked.userMessage };
       }
       if (!data || data.length === 0) {
-        return {
-          ok: false,
-          error: 'Supabase RLS blocked saving this category (0 rows updated). Please run schema.sql in Supabase SQL Editor.',
-        };
+        const masked = reportAndMaskError('catalog.upsert_category.zero_rows', 'RLS blocked upsertCategory', 'Unable to save category right now.');
+        return { ok: false, error: masked.userMessage };
       }
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message };
+      const masked = reportAndMaskError('catalog.upsert_category.exception', err, 'Unable to save category right now.');
+      return { ok: false, error: masked.userMessage };
     }
   },
 
@@ -398,81 +433,52 @@ export const supabaseService = {
         .delete()
         .eq('id', categoryId)
         .select('id');
-      if (error) return { ok: false, error: error.message };
+      if (error) {
+        const masked = reportAndMaskError('catalog.delete_category', error, 'Unable to delete category right now.');
+        return { ok: false, error: masked.userMessage };
+      }
       if (!data || data.length === 0) {
-        return {
-          ok: false,
-          error: 'Supabase RLS blocked deleting this category. Confirm your admin role and policies in schema.sql.',
-        };
+        const masked = reportAndMaskError('catalog.delete_category.zero_rows', 'RLS blocked deleteCategory', 'Unable to delete category right now.');
+        return { ok: false, error: masked.userMessage };
       }
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message };
+      const masked = reportAndMaskError('catalog.delete_category.exception', err, 'Unable to delete category right now.');
+      return { ok: false, error: masked.userMessage };
     }
   },
 
-  // 3e. Compress & Upload Image (uses Supabase Storage if configured, otherwise fast 720px compressed JPEG Data URL)
+  // 3e. Deep Security Inspection + Pixel Re-Encode + Cryptographically Random Filename
   async uploadCatalogImage(
     file: File,
     folder: 'products' | 'categories' = 'products'
-  ): Promise<{ ok: boolean; url?: string; error?: string }> {
+  ): Promise<{ ok: boolean; url?: string; randomFilename?: string; error?: string }> {
     try {
-      const dataUrl: string = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Could not read selected image file.'));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('Selected file is not a valid image.'));
-          img.onload = () => {
-            const maxDim = 720;
-            let { width, height } = img;
-            if (width > maxDim || height > maxDim) {
-              if (width >= height) {
-                height = Math.round((height * maxDim) / width);
-                width = maxDim;
-              } else {
-                width = Math.round((width * maxDim) / height);
-                height = maxDim;
-              }
-            }
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              resolve(String(reader.result));
-              return;
-            }
-            ctx.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/jpeg', 0.75));
-          };
-          img.src = String(reader.result);
-        };
-        reader.readAsDataURL(file);
-      });
+      const inspected = await inspectAndSanitizeImageFile(file, 720, 0.78);
+      if (!inspected.ok || !inspected.dataUrl || !inspected.blob || !inspected.randomFilename) {
+        return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
+      }
 
-      // Optionally try Supabase Storage bucket 'catalog-images' if present
+      // Optionally upload sanitized JPEG under a cryptographically random filename to Supabase Storage
       if (this.isConnected() && supabase) {
         try {
-          const res = await fetch(dataUrl);
-          const blob = await res.blob();
-          const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+          const randomPath = `${folder}/${inspected.randomFilename}`;
           const { error: uploadErr } = await supabase.storage
             .from('catalog-images')
-            .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+            .upload(randomPath, inspected.blob, { contentType: 'image/jpeg', upsert: false });
 
           if (!uploadErr) {
-            const { data: pub } = supabase.storage.from('catalog-images').getPublicUrl(path);
+            const { data: pub } = supabase.storage.from('catalog-images').getPublicUrl(randomPath);
             if (pub?.publicUrl) {
-              return { ok: true, url: pub.publicUrl };
+              return { ok: true, url: pub.publicUrl, randomFilename: inspected.randomFilename };
             }
           }
         } catch {
-          // Storage bucket not configured — seamlessly fall back to compressed Data URL
+          // Storage bucket not configured — fall back cleanly to sanitized JPEG Data URL
         }
       }
 
-      return { ok: true, url: dataUrl };
+      return { ok: true, url: inspected.dataUrl, randomFilename: inspected.randomFilename };
     } catch (err: any) {
       return { ok: false, error: err?.message || 'Image upload failed' };
     }
@@ -500,7 +506,104 @@ export const supabaseService = {
     }
   },
 
-  // 5. Save Order + Order Items to Supabase
+  // 5. Server-Verified Order Creation (NEVER sends prices, delivery fees, or totals from frontend)
+  async createVerifiedOrder(params: {
+    customer: Order['customer'];
+    paymentMethod: Order['paymentMethod'];
+    marketingOptIn: boolean;
+    items: {
+      product_id: string;
+      variant_id: string;
+      quantity: number;
+      instructions?: string;
+    }[];
+  }): Promise<{ ok: boolean; order?: Order; error?: string }> {
+    if (!this.isConnected() || !supabase) {
+      return { ok: false, error: 'Database is not connected.' };
+    }
+
+    // Client pre-check (backend RPC enforces this authoritatively as well)
+    for (const item of params.items) {
+      if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 500) {
+        return { ok: false, error: 'Quantity must be a whole number of at least 1.' };
+      }
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('create_verified_order', {
+        p_customer_name: params.customer.name.trim(),
+        p_customer_phone: params.customer.phone.trim(),
+        p_customer_email: params.customer.email.trim().toLowerCase(),
+        p_delivery_address: params.customer.address.trim(),
+        p_district: params.customer.district,
+        p_landmark: params.customer.landmark?.trim() || null,
+        p_delivery_instructions: params.customer.deliveryInstructions?.trim() || null,
+        p_payment_method: params.paymentMethod,
+        p_marketing_opt_in: Boolean(params.marketingOptIn),
+        p_items: params.items.map((it) => ({
+          product_id: it.product_id,
+          variant_id: it.variant_id,
+          quantity: it.quantity,
+          instructions: it.instructions || null,
+        })),
+      });
+
+      if (error || !data) {
+        const masked = reportAndMaskError(
+          'checkout.create_verified_order',
+          error || 'Empty response from create_verified_order RPC',
+          'We could not complete your order right now. Please try again or contact support.'
+        );
+        return { ok: false, error: masked.userMessage };
+      }
+
+      return { ok: true, order: mapDbOrderToAppOrder(data) };
+    } catch (err: any) {
+      const masked = reportAndMaskError(
+        'checkout.create_verified_order.exception',
+        err,
+        'We could not complete your order right now. Please try again or contact support.'
+      );
+      return { ok: false, error: masked.userMessage };
+    }
+  },
+
+  // 5b. Server-Verified Quotation Approval -> Order Creation (uses ONLY DB quotation prices)
+  async approveQuotationAndCreateOrder(
+    quotationId: string,
+    paymentMethod: Order['paymentMethod']
+  ): Promise<{ ok: boolean; order?: Order; error?: string }> {
+    if (!this.isConnected() || !supabase) {
+      return { ok: false, error: 'Service is temporarily unavailable. Please try again shortly.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('approve_quotation_and_create_order', {
+        p_quotation_id: quotationId,
+        p_payment_method: paymentMethod,
+      });
+
+      if (error || !data) {
+        const masked = reportAndMaskError(
+          'quotation.approve_and_create_order',
+          error || 'Empty response from approve_quotation_and_create_order RPC',
+          'We could not process your quotation approval right now. Please try again or contact support.'
+        );
+        return { ok: false, error: masked.userMessage };
+      }
+
+      return { ok: true, order: mapDbOrderToAppOrder(data) };
+    } catch (err: any) {
+      const masked = reportAndMaskError(
+        'quotation.approve_and_create_order.exception',
+        err,
+        'We could not process your quotation approval right now. Please try again or contact support.'
+      );
+      return { ok: false, error: masked.userMessage };
+    }
+  },
+
+  // Legacy helper kept for offline/staff compatibility
   async saveOrder(order: Order): Promise<boolean> {
     if (!this.isConnected() || !supabase) {
       return false;
@@ -982,13 +1085,17 @@ export const supabaseService = {
       });
 
       if (error) {
-        console.error('Supabase restore_customer_history RPC error:', error);
+        const masked = reportAndMaskError(
+          'customer.restore_history',
+          error,
+          'We could not look up your records right now. Please try again shortly.'
+        );
         return {
           found: false,
           profile: null,
           orders: [],
           customRequests: [],
-          error: error.message,
+          error: masked.userMessage,
         };
       }
 
@@ -1006,13 +1113,17 @@ export const supabaseService = {
         customRequests: rawRequests.map(mapDbRequestToAppRequest),
       };
     } catch (err: any) {
-      console.error('Exception in restoreCustomerHistory:', err);
+      const masked = reportAndMaskError(
+        'customer.restore_history.exception',
+        err,
+        'We could not look up your records right now. Please try again shortly.'
+      );
       return {
         found: false,
         profile: null,
         orders: [],
         customRequests: [],
-        error: err?.message,
+        error: masked.userMessage,
       };
     }
   },
@@ -1141,6 +1252,13 @@ export const deleteProductInDb = (productId: string) => supabaseService.deletePr
 export const uploadCatalogImage = (file: File, folder?: 'products' | 'categories') =>
   supabaseService.uploadCatalogImage(file, folder);
 export const getOrdersFromDb = () => supabaseService.getOrders();
+export const createVerifiedOrderInDb = (
+  params: Parameters<typeof supabaseService.createVerifiedOrder>[0]
+) => supabaseService.createVerifiedOrder(params);
+export const approveQuotationAndCreateOrderInDb = (
+  quotationId: string,
+  paymentMethod: Order['paymentMethod']
+) => supabaseService.approveQuotationAndCreateOrder(quotationId, paymentMethod);
 export const saveOrder = (order: Order) => supabaseService.saveOrder(order);
 export const updateOrderStatusInDb = (
   orderId: string,
@@ -1216,7 +1334,12 @@ export const authenticateStaffWithSupabase = async (
     });
 
     if (error || !data.user) {
-      return { ok: false, error: error?.message || 'Invalid email or password.' };
+      const masked = reportAndMaskError(
+        'auth.staff_sign_in',
+        error || 'No user returned from signInWithPassword',
+        'Unable to sign in. Please verify your email and password or contact support.'
+      );
+      return { ok: false, error: masked.userMessage };
     }
 
     const { data: profile, error: profileErr } = await supabase
@@ -1227,10 +1350,12 @@ export const authenticateStaffWithSupabase = async (
 
     if (profileErr || !profile || (profile.role !== 'admin' && profile.role !== 'staff')) {
       await supabase.auth.signOut();
-      return {
-        ok: false,
-        error: 'Access denied. This portal is restricted to authorized MarketBasket staff.',
-      };
+      const masked = reportAndMaskError(
+        'auth.staff_role_check',
+        profileErr || `Unauthorized role: ${profile?.role || 'none'}`,
+        'Access denied. Please contact the administrator if you believe this is an error.'
+      );
+      return { ok: false, error: masked.userMessage };
     }
 
     return {
@@ -1243,8 +1368,12 @@ export const authenticateStaffWithSupabase = async (
       },
     };
   } catch (err) {
-    console.error('Supabase staff sign-in error:', err);
-    return { ok: false, error: 'Unable to verify credentials right now. Please try again.' };
+    const masked = reportAndMaskError(
+      'auth.staff_sign_in.exception',
+      err,
+      'Unable to verify credentials right now. Please try again.'
+    );
+    return { ok: false, error: masked.userMessage };
   }
 };
 

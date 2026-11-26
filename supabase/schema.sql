@@ -230,22 +230,26 @@ CREATE POLICY "Public Read Variants" ON public.product_variants FOR SELECT USING
 DROP POLICY IF EXISTS "Staff Manage Variants" ON public.product_variants;
 CREATE POLICY "Staff Manage Variants" ON public.product_variants FOR ALL USING (public.is_staff()) WITH CHECK (public.is_staff());
 
--- Orders: customers can insert & view their own; staff can view & manage all
+-- Orders: customers can view their own; ALL customer order creation MUST go through
+-- server-side SECURITY DEFINER RPCs (create_verified_order / approve_quotation_and_create_order)
+-- so prices, quantities, delivery fees & totals can NEVER be tampered with from the frontend.
 DROP POLICY IF EXISTS "Customer View Own Orders" ON public.orders;
 CREATE POLICY "Customer View Own Orders" ON public.orders FOR SELECT 
   USING (auth.uid() = customer_id OR public.is_staff());
 
 DROP POLICY IF EXISTS "Customer Insert Orders" ON public.orders;
-CREATE POLICY "Customer Insert Orders" ON public.orders FOR INSERT 
-  WITH CHECK (true);
+DROP POLICY IF EXISTS "Staff Insert Orders" ON public.orders;
+CREATE POLICY "Staff Insert Orders" ON public.orders FOR INSERT 
+  WITH CHECK (public.is_staff());
 
 DROP POLICY IF EXISTS "Staff Manage Orders" ON public.orders;
 CREATE POLICY "Staff Manage Orders" ON public.orders FOR UPDATE
   USING (public.is_staff()) WITH CHECK (public.is_staff());
 
 DROP POLICY IF EXISTS "Insert Order Items" ON public.order_items;
-CREATE POLICY "Insert Order Items" ON public.order_items FOR INSERT
-  WITH CHECK (true);
+DROP POLICY IF EXISTS "Staff Insert Order Items" ON public.order_items;
+CREATE POLICY "Staff Insert Order Items" ON public.order_items FOR INSERT
+  WITH CHECK (public.is_staff());
 
 DROP POLICY IF EXISTS "View Order Items" ON public.order_items;
 CREATE POLICY "View Order Items" ON public.order_items FOR SELECT
@@ -763,6 +767,455 @@ WHERE public.normalize_ng_phone(r.phone) <> ''
 GROUP BY public.normalize_ng_phone(r.phone)
 ON CONFLICT (normalized_phone) DO UPDATE SET
   custom_lists_count = GREATEST(public.customers.custom_lists_count, EXCLUDED.custom_lists_count);
+
+-- ==========================================================
+-- 11. SERVER-SIDE PRICING, QUANTITY VALIDATION & ORDER RPCS
+-- Zero trust of frontend prices, totals, delivery fees, or quantities
+-- ==========================================================
+
+-- Authoritative server-side Abuja delivery fee table
+CREATE TABLE IF NOT EXISTS public.abuja_districts (
+  id TEXT PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  zone TEXT NOT NULL,
+  delivery_fee NUMERIC NOT NULL CHECK (delivery_fee >= 0),
+  estimated_hours TEXT NOT NULL
+);
+
+ALTER TABLE public.abuja_districts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public Read Abuja Districts" ON public.abuja_districts;
+CREATE POLICY "Public Read Abuja Districts" ON public.abuja_districts FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Staff Manage Abuja Districts" ON public.abuja_districts;
+CREATE POLICY "Staff Manage Abuja Districts" ON public.abuja_districts FOR ALL
+  USING (public.is_staff()) WITH CHECK (public.is_staff());
+
+INSERT INTO public.abuja_districts (id, name, zone, delivery_fee, estimated_hours) VALUES
+('wuse', 'Wuse 1 & 2', 'Phase 1', 1200, '1 - 2 hrs'),
+('maitama', 'Maitama', 'Phase 1', 1500, '1 - 2 hrs'),
+('garki', 'Garki 1 & 2', 'Phase 1', 1400, '1 - 2 hrs'),
+('asokoro', 'Asokoro', 'Phase 1', 1600, '1 - 2.5 hrs'),
+('central', 'Central Business District', 'Central', 1300, '1 - 2 hrs'),
+('utako-jabi', 'Utako & Jabi', 'Phase 2', 1200, '1 - 2 hrs'),
+('gwarinpa', 'Gwarinpa Estate', 'Phase 2', 1800, '2 - 3 hrs'),
+('katampe', 'Katampe & Mabushi', 'Phase 2', 1500, '1.5 - 2.5 hrs'),
+('wuye', 'Wuye', 'Phase 2', 1300, '1 - 2 hrs'),
+('guzape', 'Guzape & Asokoro Ext.', 'Phase 2', 1800, '2 - 3 hrs'),
+('apo-gudu', 'Apo Resettlement & Gudu', 'Phase 3', 2000, '2 - 3.5 hrs'),
+('lifecamp', 'Life Camp', 'Phase 3', 1800, '2 - 3 hrs'),
+('lokogoma', 'Lokogoma & Sunnyvale', 'Phase 3', 2200, '2.5 - 4 hrs'),
+('galadimawa', 'Galadimawa', 'Phase 3', 2200, '2.5 - 4 hrs'),
+('kubwa', 'Kubwa', 'Suburbs', 2800, '3 - 4.5 hrs'),
+('lugbe', 'Lugbe & Airport Rd', 'Suburbs', 2500, '3 - 4.5 hrs'),
+('dawaki', 'Dawaki & Dutse', 'Suburbs', 2600, '3 - 4 hrs'),
+('bwari', 'Bwari', 'Suburbs', 3500, '4 - 6 hrs'),
+('karu-nyanya', 'Karu & Nyanya Axis', 'Suburbs', 3000, '3 - 5 hrs')
+ON CONFLICT (id) DO NOTHING;
+
+-- Database-level quantity & price integrity constraints (enforced on all new/updated rows)
+ALTER TABLE public.product_variants
+  DROP CONSTRAINT IF EXISTS product_variants_price_positive_check;
+ALTER TABLE public.product_variants
+  ADD CONSTRAINT product_variants_price_positive_check CHECK (price > 0) NOT VALID;
+
+ALTER TABLE public.order_items
+  DROP CONSTRAINT IF EXISTS order_items_quantity_valid_check;
+ALTER TABLE public.order_items
+  ADD CONSTRAINT order_items_quantity_valid_check CHECK (quantity >= 1 AND quantity <= 500) NOT VALID;
+
+ALTER TABLE public.order_items
+  DROP CONSTRAINT IF EXISTS order_items_price_valid_check;
+ALTER TABLE public.order_items
+  ADD CONSTRAINT order_items_price_valid_check CHECK (unit_price > 0 AND subtotal = unit_price * quantity) NOT VALID;
+
+ALTER TABLE public.orders
+  DROP CONSTRAINT IF EXISTS orders_totals_valid_check;
+ALTER TABLE public.orders
+  ADD CONSTRAINT orders_totals_valid_check CHECK (subtotal >= 0 AND delivery_fee >= 0 AND total = subtotal + delivery_fee) NOT VALID;
+
+-- Server-Verified Checkout Order Creation RPC
+-- Accepts ONLY product_id, variant_id, quantity, and instructions — NEVER prices or totals!
+CREATE OR REPLACE FUNCTION public.create_verified_order(
+  p_customer_name TEXT,
+  p_customer_phone TEXT,
+  p_customer_email TEXT,
+  p_delivery_address TEXT,
+  p_district TEXT,
+  p_landmark TEXT DEFAULT NULL,
+  p_delivery_instructions TEXT DEFAULT NULL,
+  p_payment_method TEXT DEFAULT 'paystack_card',
+  p_marketing_opt_in BOOLEAN DEFAULT true,
+  p_items JSONB DEFAULT '[]'::jsonb
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order_id TEXT;
+  v_order_number TEXT;
+  v_customer_id UUID;
+  v_delivery_fee NUMERIC;
+  v_district_name TEXT;
+  v_subtotal NUMERIC := 0;
+  v_total NUMERIC := 0;
+  v_market_cost_total NUMERIC := 0;
+  v_item JSONB;
+  v_qty_raw TEXT;
+  v_qty INTEGER;
+  v_prod RECORD;
+  v_var RECORD;
+  v_item_subtotal NUMERIC;
+  v_item_market_cost NUMERIC;
+  v_status_history JSONB;
+  v_result JSONB;
+BEGIN
+  -- 1. Validate customer & payment inputs
+  IF TRIM(COALESCE(p_customer_name, '')) = '' OR length(p_customer_name) > 150 THEN
+    RAISE EXCEPTION 'Invalid customer name';
+  END IF;
+  IF TRIM(COALESCE(p_customer_phone, '')) = '' OR length(p_customer_phone) > 40 THEN
+    RAISE EXCEPTION 'Invalid customer phone number';
+  END IF;
+  IF TRIM(COALESCE(p_customer_email, '')) = '' OR position('@' in p_customer_email) < 2 OR length(p_customer_email) > 200 THEN
+    RAISE EXCEPTION 'Invalid customer email address';
+  END IF;
+  IF TRIM(COALESCE(p_delivery_address, '')) = '' OR length(p_delivery_address) > 400 THEN
+    RAISE EXCEPTION 'Invalid delivery address';
+  END IF;
+  IF p_payment_method NOT IN ('paystack_card', 'paystack_transfer', 'paystack_ussd') THEN
+    RAISE EXCEPTION 'Invalid payment method';
+  END IF;
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) < 1 OR jsonb_array_length(p_items) > 100 THEN
+    RAISE EXCEPTION 'Order must contain between 1 and 100 items';
+  END IF;
+
+  -- 2. Look up authoritative delivery fee strictly from database
+  SELECT name, delivery_fee INTO v_district_name, v_delivery_fee
+  FROM public.abuja_districts
+  WHERE LOWER(name) = LOWER(TRIM(COALESCE(p_district, '')))
+     OR LOWER(id) = LOWER(TRIM(COALESCE(p_district, '')))
+  LIMIT 1;
+
+  IF v_delivery_fee IS NULL THEN
+    RAISE EXCEPTION 'Unsupported Abuja delivery district: %', COALESCE(p_district, '');
+  END IF;
+
+  -- 3. Generate authoritative order ID & number
+  v_customer_id := auth.uid();
+  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+  v_order_number := 'MB-ABJ-' || lpad((floor(random() * 9000) + 1000)::int::text, 4, '0');
+
+  -- 4. Validate every item's quantity (whole integer >= 1) and compute prices strictly from DB
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
+  LOOP
+    v_qty_raw := TRIM(COALESCE(v_item->>'quantity', ''));
+    IF v_qty_raw !~ '^[1-9][0-9]*$' THEN
+      RAISE EXCEPTION 'Quantity must be a whole number of at least 1 (received: %)', COALESCE(v_qty_raw, 'null');
+    END IF;
+
+    v_qty := v_qty_raw::INTEGER;
+    IF v_qty < 1 OR v_qty > 500 THEN
+      RAISE EXCEPTION 'Quantity must be between 1 and 500';
+    END IF;
+
+    SELECT id, name, in_stock INTO v_prod
+    FROM public.products
+    WHERE id = (v_item->>'product_id');
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Product not found: %', COALESCE(v_item->>'product_id', '');
+    END IF;
+    IF NOT v_prod.in_stock THEN
+      RAISE EXCEPTION 'Product is currently out of stock: %', v_prod.name;
+    END IF;
+
+    SELECT id, name, unit, price, market_purchase_est_cost, in_stock INTO v_var
+    FROM public.product_variants
+    WHERE id = (v_item->>'variant_id') AND product_id = v_prod.id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Invalid product measure/variant selected for %', v_prod.name;
+    END IF;
+    IF NOT v_var.in_stock THEN
+      RAISE EXCEPTION 'Selected measure is out of stock for %', v_prod.name;
+    END IF;
+    IF v_var.price IS NULL OR v_var.price <= 0 THEN
+      RAISE EXCEPTION 'Invalid database price for %', v_prod.name;
+    END IF;
+
+    v_item_subtotal := v_var.price * v_qty;
+    v_subtotal := v_subtotal + v_item_subtotal;
+    v_item_market_cost := COALESCE(v_var.market_purchase_est_cost, round(v_var.price * 0.78)) * v_qty;
+    v_market_cost_total := v_market_cost_total + v_item_market_cost;
+  END LOOP;
+
+  v_total := v_subtotal + v_delivery_fee;
+
+  v_status_history := jsonb_build_array(
+    jsonb_build_object(
+      'status', 'order_received',
+      'timestamp', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      'note', 'Order submitted and prices verified by server'
+    ),
+    jsonb_build_object(
+      'status', 'payment_confirmed',
+      'timestamp', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      'note', 'Payment verified via ' || upper(replace(p_payment_method, '_', ' '))
+    )
+  );
+
+  -- 5. Insert verified order row
+  INSERT INTO public.orders (
+    id, order_number, customer_id, customer_name, customer_phone, customer_email,
+    delivery_address, district, landmark, delivery_instructions,
+    subtotal, delivery_fee, total, payment_status, payment_method,
+    order_status, status_history, is_custom_list_order
+  ) VALUES (
+    v_order_id, v_order_number, v_customer_id,
+    TRIM(p_customer_name), TRIM(p_customer_phone), LOWER(TRIM(p_customer_email)),
+    TRIM(p_delivery_address), v_district_name,
+    NULLIF(TRIM(COALESCE(p_landmark, '')), ''),
+    NULLIF(TRIM(COALESCE(p_delivery_instructions, '')), ''),
+    v_subtotal, v_delivery_fee, v_total, 'paid', p_payment_method,
+    'payment_confirmed', v_status_history, false
+  );
+
+  -- 6. Insert verified order items strictly from DB prices
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
+  LOOP
+    v_qty := (TRIM(v_item->>'quantity'))::INTEGER;
+
+    SELECT id, name INTO v_prod FROM public.products WHERE id = (v_item->>'product_id');
+    SELECT id, name, unit, price, market_purchase_est_cost INTO v_var
+    FROM public.product_variants WHERE id = (v_item->>'variant_id') AND product_id = v_prod.id;
+
+    INSERT INTO public.order_items (
+      id, order_id, product_id, product_name, variant_name, unit,
+      unit_price, quantity, subtotal, instructions, actual_market_cost, substitution_status
+    ) VALUES (
+      'item-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 6),
+      v_order_id, v_prod.id, v_prod.name, v_var.name, v_var.unit,
+      v_var.price, v_qty, v_var.price * v_qty,
+      NULLIF(left(TRIM(COALESCE(v_item->>'instructions', '')), 300), ''),
+      round(COALESCE(v_var.market_purchase_est_cost, v_var.price * 0.78) * v_qty),
+      'original'
+    );
+  END LOOP;
+
+  -- 7. Insert internal sourcing/margin record strictly on server
+  INSERT INTO public.order_sourcing_records (
+    id, order_id, market_location, shopper_name, actual_market_total_cost,
+    packaging_cost, rider_delivery_fee_paid, customer_delivery_fee_collected,
+    product_revenue, net_contribution
+  ) VALUES (
+    'src-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 4),
+    v_order_id, 'Abuja Operations Hub', 'Assigned Shopper Team',
+    round(v_market_cost_total), 500, GREATEST(1000, v_delivery_fee - 200),
+    v_delivery_fee, v_subtotal, round(v_subtotal - v_market_cost_total - 500)
+  );
+
+  -- 8. Update zero-signup Customer CRM
+  PERFORM public.upsert_customer_from_activity(
+    TRIM(p_customer_name), TRIM(p_customer_phone), LOWER(TRIM(p_customer_email)),
+    v_district_name, TRIM(p_delivery_address),
+    NULLIF(TRIM(COALESCE(p_landmark, '')), ''),
+    NULLIF(TRIM(COALESCE(p_delivery_instructions, '')), ''),
+    v_total, true, false, COALESCE(p_marketing_opt_in, true), 'checkout'
+  );
+
+  -- 9. Return the verified order via get_tracked_orders (never leaks internal profit margins)
+  SELECT (public.get_tracked_orders(ARRAY[v_order_id]))->0 INTO v_result;
+  RETURN v_result;
+END;
+$$;
+
+-- Server-Verified Quotation Approval -> Order Creation RPC
+-- Uses ONLY database-stored quotation prices & totals (frontend sends only quotation_id + payment_method)
+CREATE OR REPLACE FUNCTION public.approve_quotation_and_create_order(
+  p_quotation_id TEXT,
+  p_payment_method TEXT DEFAULT 'paystack_card'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_quot RECORD;
+  v_req RECORD;
+  v_order_id TEXT;
+  v_order_number TEXT;
+  v_customer_id UUID;
+  v_item JSONB;
+  v_unit_price NUMERIC;
+  v_item_sub NUMERIC;
+  v_calc_subtotal NUMERIC := 0;
+  v_total NUMERIC;
+  v_status_history JSONB;
+  v_result JSONB;
+BEGIN
+  IF p_payment_method NOT IN ('paystack_card', 'paystack_transfer', 'paystack_ussd') THEN
+    RAISE EXCEPTION 'Invalid payment method';
+  END IF;
+
+  SELECT * INTO v_quot FROM public.custom_quotations WHERE id = p_quotation_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Quotation not found';
+  END IF;
+  IF v_quot.status <> 'awaiting_customer_approval' THEN
+    RAISE EXCEPTION 'Quotation is no longer awaiting approval (current status: %)', v_quot.status;
+  END IF;
+
+  SELECT * INTO v_req FROM public.custom_shopping_requests WHERE id = v_quot.request_id FOR UPDATE;
+
+  -- Recompute subtotal from DB quotation line items
+  FOR v_item IN SELECT * FROM jsonb_array_elements(COALESCE(v_quot.items, '[]'::jsonb))
+  LOOP
+    v_item_sub := COALESCE((v_item->>'itemSubtotal')::NUMERIC, 0);
+    IF v_item_sub <= 0 THEN
+      RAISE EXCEPTION 'Invalid quotation line item amount';
+    END IF;
+    v_calc_subtotal := v_calc_subtotal + v_item_sub;
+  END LOOP;
+
+  IF v_calc_subtotal <= 0 THEN
+    v_calc_subtotal := v_quot.items_subtotal;
+  END IF;
+  v_total := v_calc_subtotal + COALESCE(v_quot.delivery_fee, 0);
+
+  v_customer_id := auth.uid();
+  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 6);
+  v_order_number := 'MB-ABJ-CL-' || lpad((floor(random() * 9000) + 1000)::int::text, 4, '0');
+
+  v_status_history := jsonb_build_array(
+    jsonb_build_object(
+      'status', 'order_received',
+      'timestamp', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      'note', 'Custom quotation ' || v_quot.quotation_number || ' approved by customer'
+    ),
+    jsonb_build_object(
+      'status', 'payment_confirmed',
+      'timestamp', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      'note', 'Server verified payment of ₦' || v_total::text || ' via ' || upper(replace(p_payment_method, '_', ' '))
+    ),
+    jsonb_build_object(
+      'status', 'shopping_in_progress',
+      'timestamp', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      'note', 'Personal shopper assigned to fulfil custom list'
+    )
+  );
+
+  INSERT INTO public.orders (
+    id, order_number, customer_id, customer_name, customer_phone, customer_email,
+    delivery_address, district, delivery_instructions,
+    subtotal, delivery_fee, total, payment_status, payment_method,
+    order_status, status_history, is_custom_list_order, quotation_id
+  ) VALUES (
+    v_order_id, v_order_number, v_customer_id,
+    v_quot.customer_name, v_quot.phone, v_quot.email,
+    v_quot.delivery_address, v_quot.district, v_req.additional_instructions,
+    v_calc_subtotal, v_quot.delivery_fee, v_total, 'paid', p_payment_method,
+    'shopping_in_progress', v_status_history, true, v_quot.id
+  );
+
+  FOR v_item IN SELECT * FROM jsonb_array_elements(COALESCE(v_quot.items, '[]'::jsonb))
+  LOOP
+    v_item_sub := COALESCE((v_item->>'itemSubtotal')::NUMERIC, 1);
+    v_unit_price := v_item_sub;
+    INSERT INTO public.order_items (
+      id, order_id, product_name, variant_name, unit,
+      unit_price, quantity, subtotal, instructions, actual_market_cost, substitution_status
+    ) VALUES (
+      'item-q-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 6),
+      v_order_id,
+      COALESCE(v_item->>'foodstuffName', 'Custom Item'),
+      COALESCE(v_item->>'quantityQuoted', '1') || ' (' || COALESCE(v_item->>'unit', 'unit') || ')',
+      COALESCE(v_item->>'unit', 'unit'),
+      v_unit_price, 1, v_item_sub,
+      NULLIF(v_item->>'staffComment', ''),
+      round(v_item_sub * 0.8),
+      'original'
+    );
+  END LOOP;
+
+  INSERT INTO public.order_sourcing_records (
+    id, order_id, market_location, shopper_name, actual_market_total_cost,
+    packaging_cost, rider_delivery_fee_paid, customer_delivery_fee_collected,
+    product_revenue, net_contribution
+  ) VALUES (
+    'src-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 4),
+    v_order_id, 'Abuja Operations Hub', 'Assigned Shopper Team',
+    round(v_calc_subtotal * 0.8), 600, GREATEST(1000, v_quot.delivery_fee - 200),
+    v_quot.delivery_fee, v_calc_subtotal, round(v_calc_subtotal * 0.2 - 600)
+  );
+
+  PERFORM public.customer_decide_quotation(v_quot.request_id, v_quot.id, 'approved', v_order_number);
+
+  PERFORM public.upsert_customer_from_activity(
+    v_quot.customer_name, v_quot.phone, v_quot.email,
+    v_quot.district, v_quot.delivery_address, NULL, NULL,
+    v_total, true, false, true, 'custom_list'
+  );
+
+  SELECT (public.get_tracked_orders(ARRAY[v_order_id]))->0 INTO v_result;
+  RETURN v_result;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.create_verified_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, JSONB) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_quotation_and_create_order(TEXT, TEXT) TO anon, authenticated;
+
+-- ==========================================================
+-- 12. PRIVATE ERROR LOGGING (Masked Error IDs for Users, Full Details for Admin)
+-- ==========================================================
+CREATE TABLE IF NOT EXISTS public.error_logs (
+  error_id TEXT PRIMARY KEY,
+  context TEXT NOT NULL,
+  raw_message TEXT NOT NULL,
+  details JSONB DEFAULT '{}'::jsonb,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.error_logs ENABLE ROW LEVEL SECURITY;
+
+-- Strictly staff-only read — customers can NEVER view internal error logs
+DROP POLICY IF EXISTS "Staff Read Error Logs" ON public.error_logs;
+CREATE POLICY "Staff Read Error Logs" ON public.error_logs FOR SELECT
+  USING (public.is_staff());
+
+CREATE OR REPLACE FUNCTION public.log_app_error(
+  p_error_id TEXT,
+  p_context TEXT,
+  p_raw_message TEXT,
+  p_details JSONB DEFAULT '{}'::jsonb
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TRIM(COALESCE(p_error_id, '')) = '' OR length(p_error_id) > 40 THEN
+    RETURN FALSE;
+  END IF;
+
+  INSERT INTO public.error_logs (error_id, context, raw_message, details)
+  VALUES (
+    TRIM(p_error_id),
+    left(TRIM(COALESCE(p_context, 'unknown')), 120),
+    left(COALESCE(p_raw_message, 'Unknown error'), 4000),
+    COALESCE(p_details, '{}'::jsonb)
+  )
+  ON CONFLICT (error_id) DO NOTHING;
+
+  RETURN TRUE;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.log_app_error(TEXT, TEXT, TEXT, JSONB) TO anon, authenticated;
 
 -- ==========================================================
 -- ENABLE SUPABASE REALTIME FOR AUTOMATIC LIVE SYNC

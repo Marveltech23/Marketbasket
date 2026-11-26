@@ -98,42 +98,44 @@ export const CheckoutModal: React.FC = () => {
     setStep('paystack_simulator');
   };
 
-  const handleSimulatePaymentSuccess = () => {
+  const handleSimulatePaymentSuccess = async () => {
     setIsProcessing(true);
 
-    setTimeout(() => {
-      const order = createOrderFromCart(
-        {
-          name: customerName.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          address: address.trim(),
-          district: currentDistrictObj.name,
-          landmark: landmark.trim() || undefined,
-          deliveryInstructions: deliveryInstructions.trim() || undefined,
-        },
-        paymentMethod,
-        marketingOptIn
-      );
+    const res = await createOrderFromCart(
+      {
+        name: customerName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        address: address.trim(),
+        district: currentDistrictObj.name,
+        landmark: landmark.trim() || undefined,
+        deliveryInstructions: deliveryInstructions.trim() || undefined,
+      },
+      paymentMethod,
+      marketingOptIn
+    );
 
-      setIsProcessing(false);
-      setIsCheckoutOpen(false);
+    setIsProcessing(false);
 
-      // Trigger Confetti
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 70,
-          origin: { y: 0.6 }
-        });
-      } catch (err) {
-        // ignore
-      }
+    if (!res.ok || !res.order) {
+      return;
+    }
 
-      showToast(`Order #${order.orderNumber} placed! Our Abuja shopping team is on it.`, 'success');
-      setActiveTab('account');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, 1500);
+    setIsCheckoutOpen(false);
+
+    try {
+      confetti({
+        particleCount: 80,
+        spread: 70,
+        origin: { y: 0.6 },
+      });
+    } catch {
+      // ignore
+    }
+
+    showToast(`Order #${res.order.orderNumber} verified & placed! Total: ₦${res.order.total.toLocaleString()}`, 'success');
+    setActiveTab('account');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (

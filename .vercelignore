@@ -1,0 +1,10 @@
+# Never upload local secrets, dotfiles, or database migration scripts to Vercel
+.env
+.env.*
+.git
+.gitignore
+.DS_Store
+*.pem
+*.key
+*.crt
+supabase/

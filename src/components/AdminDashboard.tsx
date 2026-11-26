@@ -1923,7 +1923,7 @@ export const AdminDashboard: React.FC = () => {
                           <span>{isUploadingImage ? 'Processing Photo...' : 'Upload Photo from Device'}</span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/jpeg,image/png,image/webp"
                             disabled={isUploadingImage}
                             onChange={(e) => handleFoodImageUpload(e.target.files?.[0])}
                             className="hidden"

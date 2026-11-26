@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { inspectAndSanitizeImageFile } from '../lib/fileSecurity';
 import { MeasurementUnit } from '../types';
 import { 
   ClipboardList, 
@@ -120,6 +121,13 @@ export const CustomShoppingListPage: React.FC = () => {
     if (validItems.length === 0) {
       showToast('Please add at least one valid foodstuff name', 'warning');
       return;
+    }
+
+    for (const item of validItems) {
+      if (!/^[1-9][0-9]*$/.test(item.quantity.trim())) {
+        showToast(`Quantity for "${item.foodstuffName}" must be a whole number of at least 1`, 'error');
+        return;
+      }
     }
 
     const req = submitCustomRequest({
@@ -376,14 +384,19 @@ export const CustomShoppingListPage: React.FC = () => {
                 <span>{attachedPhotoName ? 'Replace Photo' : 'Upload Image (PNG, JPG)'}</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   className="hidden"
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      setAttachedPhotoName(file.name);
-                      showToast(`Attached image: ${file.name}`, 'info');
+                    e.target.value = '';
+                    if (!file) return;
+                    const checked = await inspectAndSanitizeImageFile(file, 1024, 0.8);
+                    if (!checked.ok || !checked.randomFilename) {
+                      showToast(checked.error || 'File rejected by security check', 'error');
+                      return;
                     }
+                    setAttachedPhotoName(checked.randomFilename);
+                    showToast(`Verified & sanitized image saved as ${checked.randomFilename}`, 'success');
                   }}
                 />
               </label>
