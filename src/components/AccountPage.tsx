@@ -80,10 +80,21 @@ export const AccountPage: React.FC = () => {
     }
   }, [accountInitialTab]);
 
-  // Unified Finder ("Track by Code" OR "Restore History") — collapsed by default when user already has records
+  // Unified Finder: Restore with Phone + Email ONLY shows when user is NOT yet recognized/restored
+  const isRecognizedUser = Boolean(customerProfile);
   const hasAnyRecords = orders.length > 0 || customRequests.length > 0;
-  const [isFinderOpen, setIsFinderOpen] = useState<boolean>(!hasAnyRecords);
-  const [finderMode, setFinderMode] = useState<'code' | 'restore'>(hasAnyRecords ? 'code' : 'restore');
+  const [isFinderOpen, setIsFinderOpen] = useState<boolean>(!isRecognizedUser && !hasAnyRecords);
+  const [finderMode, setFinderMode] = useState<'code' | 'restore'>(
+    isRecognizedUser ? 'code' : 'restore'
+  );
+
+  // Automatically hide Restore option once user is restored or recognized on this device
+  useEffect(() => {
+    if (customerProfile) {
+      setFinderMode('code');
+      setIsFinderOpen(false);
+    }
+  }, [customerProfile]);
 
   // Track by reference code state
   const [trackingCodeInput, setTrackingCodeInput] = useState('');
@@ -774,7 +785,7 @@ export const AccountPage: React.FC = () => {
           </button>
         </div>
 
-        {/* 4. Unified Collapsible Finder ("Track by Code" OR "Restore with Phone + Email") */}
+        {/* 4. Order Lookup Bar (Shows "Restore with Phone + Email" ONLY if user is not yet recognized/restored) */}
         <div className="bg-white rounded-xl border border-stone-200 overflow-hidden">
           <button
             type="button"
@@ -784,7 +795,11 @@ export const AccountPage: React.FC = () => {
           >
             <span className="flex items-center gap-2 font-semibold text-stone-700">
               <Search className="w-3.5 h-3.5 text-[#0f3e2e] shrink-0" />
-              <span>Find an order by code or restore past records</span>
+              <span>
+                {isRecognizedUser
+                  ? 'Track an order or list by reference code'
+                  : 'Find an order by code or restore past records'}
+              </span>
             </span>
             <ChevronDown
               className={`w-4 h-4 text-stone-400 shrink-0 transition-transform ${
@@ -795,33 +810,35 @@ export const AccountPage: React.FC = () => {
 
           {isFinderOpen && (
             <div className="border-t border-stone-200 p-4 bg-[#FAF8F4] space-y-3.5 animate-fade-in">
-              {/* 2-Option Mode Toggle */}
-              <div className="inline-flex bg-white p-0.5 rounded-lg border border-stone-200 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setFinderMode('code')}
-                  className={`px-3 py-1.5 rounded-md transition-colors ${
-                    finderMode === 'code'
-                      ? 'bg-[#0f3e2e] text-white'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
-                >
-                  Track by Reference Code
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFinderMode('restore')}
-                  className={`px-3 py-1.5 rounded-md transition-colors ${
-                    finderMode === 'restore'
-                      ? 'bg-[#0f3e2e] text-white'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
-                >
-                  Restore with Phone + Email
-                </button>
-              </div>
+              {/* Show 2-option toggle ONLY when user is NOT yet restored/recognized */}
+              {!isRecognizedUser && (
+                <div className="inline-flex bg-white p-0.5 rounded-lg border border-stone-200 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setFinderMode('restore')}
+                    className={`px-3 py-1.5 rounded-md transition-colors ${
+                      finderMode === 'restore'
+                        ? 'bg-[#0f3e2e] text-white'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    Restore with Phone + Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFinderMode('code')}
+                    className={`px-3 py-1.5 rounded-md transition-colors ${
+                      finderMode === 'code'
+                        ? 'bg-[#0f3e2e] text-white'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    Track by Reference Code
+                  </button>
+                </div>
+              )}
 
-              {finderMode === 'code' ? (
+              {isRecognizedUser || finderMode === 'code' ? (
                 <form onSubmit={handleTrackLookup} className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
@@ -867,7 +884,7 @@ export const AccountPage: React.FC = () => {
                 </form>
               )}
 
-              {finderMode === 'code' && trackingFeedback && (
+              {(isRecognizedUser || finderMode === 'code') && trackingFeedback && (
                 <p
                   className={`text-xs font-medium ${
                     trackingFeedback.ok ? 'text-emerald-800' : 'text-amber-800'
@@ -877,7 +894,7 @@ export const AccountPage: React.FC = () => {
                 </p>
               )}
 
-              {finderMode === 'restore' && restoreFeedback && (
+              {!isRecognizedUser && finderMode === 'restore' && restoreFeedback && (
                 <p
                   className={`text-xs font-medium ${
                     restoreFeedback.ok ? 'text-emerald-800' : 'text-amber-800'
