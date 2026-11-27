@@ -47,7 +47,8 @@ import {
   Upload,
   Image as ImageIcon,
   FolderPlus,
-  Star
+  Star,
+  ChevronDown
 } from 'lucide-react';
 
 const MEASUREMENT_UNITS: MeasurementUnit[] = [
@@ -281,11 +282,30 @@ export const AdminDashboard: React.FC = () => {
   // Staff Persona state
   const [staffRole, setStaffRole] = useState<'lead' | 'shopper' | 'dispatcher'>('lead');
 
-  // Admin Orders & Custom Lists search + quick filter UX
+  // Admin Orders & Custom Lists search + quick filter UX + expandable dropdown rows
   const [orderSearch, setOrderSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState<'all' | 'active' | 'delivered'>('all');
   const [listSearch, setListSearch] = useState('');
   const [listFilter, setListFilter] = useState<'all' | 'edited' | 'pending' | 'quoted' | 'approved'>('all');
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
+  const [expandedListIds, setExpandedListIds] = useState<Record<string, boolean>>({});
+  const autoExpandedFirstOrderRef = useRef(false);
+
+  const toggleOrderDropdown = (orderId: string) => {
+    setExpandedOrderIds((prev) => ({ ...prev, [orderId]: !prev[orderId] }));
+  };
+
+  const toggleCustomListDropdown = (requestId: string) => {
+    setExpandedListIds((prev) => ({ ...prev, [requestId]: !prev[requestId] }));
+  };
+
+  // Auto-open the top order dropdown first so staff immediately see full order details before taking action
+  useEffect(() => {
+    if (!autoExpandedFirstOrderRef.current && orders.length > 0) {
+      autoExpandedFirstOrderRef.current = true;
+      setExpandedOrderIds({ [orders[0].id]: true });
+    }
+  }, [orders]);
 
   const FRIENDLY_ORDER_NOTES: Record<OrderStatus, string> = {
     order_received: 'Your order has been received at our Abuja order desk.',
@@ -1155,12 +1175,24 @@ export const AdminDashboard: React.FC = () => {
                         </p>
                       </div>
 
-                      <button
-                        onClick={() => openQuotationBuilder(req)}
-                        className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shrink-0"
-                      >
-                        {req.quotation ? 'Edit Quote' : 'Quote Items'}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExpandedListIds((prev) => ({ ...prev, [req.id]: true }));
+                            setActiveSection('custom-requests');
+                          }}
+                          className="bg-stone-100 hover:bg-stone-200 text-stone-800 text-[11px] font-bold px-2.5 py-1.5 rounded-lg"
+                        >
+                          View List
+                        </button>
+                        <button
+                          onClick={() => openQuotationBuilder(req)}
+                          className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shrink-0"
+                        >
+                          {req.quotation ? 'Edit Quote' : 'Quote Items'}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1215,17 +1247,17 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
 
-              {/* Orders Table */}
+              {/* Orders Table with Full Expandable Dropdown Pattern */}
               <div className="border border-stone-200 rounded-2xl overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
-                      <th className="p-3">Order Number & Customer</th>
+                      <th className="p-3">Order Number &amp; Customer</th>
                       <th className="p-3">Abuja District</th>
                       <th className="p-3">Order Total</th>
                       <th className="p-3">Payment</th>
                       <th className="p-3">Fulfilment Stage</th>
-                      <th className="p-3 text-right">Actions</th>
+                      <th className="p-3 text-right">View / Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -1235,27 +1267,53 @@ export const AdminDashboard: React.FC = () => {
                           No orders match your current search or filter.
                         </td>
                       </tr>
-                    ) : filteredAdminOrders.map((o) => (
-                      <tr key={o.id} className="hover:bg-stone-50 transition-colors">
+                    ) : filteredAdminOrders.map((o) => {
+                      const isOrderExpanded = Boolean(expandedOrderIds[o.id]);
+                      return (
+                      <React.Fragment key={o.id}>
+                      <tr
+                        onClick={() => toggleOrderDropdown(o.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isOrderExpanded ? 'bg-[#EBF4EE]/50' : 'hover:bg-stone-50'
+                        }`}
+                      >
                         <td className="p-3">
-                          <p className="font-mono font-bold text-stone-900">{o.orderNumber}</p>
-                          <p className="text-[11px] font-semibold text-stone-700">{o.customer.name}</p>
-                          <p className="text-[10px] text-stone-400">{o.customer.phone}</p>
+                          <div className="flex items-center gap-2">
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#0f3e2e] shrink-0 transition-transform ${
+                                isOrderExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5">
+                                <p className="font-mono font-bold text-stone-900">{o.orderNumber}</p>
+                                {o.isCustomListOrder && (
+                                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200">
+                                    Custom List
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-semibold text-stone-700">{o.customer.name}</p>
+                              <p className="text-[10px] text-stone-400">
+                                {o.customer.phone} &middot; {o.items.length} {o.items.length === 1 ? 'item' : 'items'}
+                              </p>
+                            </div>
+                          </div>
                         </td>
                         <td className="p-3">
                           <span className="font-semibold text-emerald-900">📍 {o.customer.district}</span>
                           <p className="text-[10px] text-stone-500 line-clamp-1">{o.customer.address}</p>
                         </td>
                         <td className="p-3">
-                          <p className="font-bold text-[#0f3e2e]">₦{o.total.toLocaleString()}</p>
-                          <p className="text-[10px] text-stone-400">Items: ₦{o.subtotal.toLocaleString()} + Del: ₦{o.deliveryFee.toLocaleString()}</p>
+                          <p className="font-bold text-[#0f3e2e] num">₦{o.total.toLocaleString()}</p>
+                          <p className="text-[10px] text-stone-400 num">Items: ₦{o.subtotal.toLocaleString()} + Del: ₦{o.deliveryFee.toLocaleString()}</p>
                         </td>
                         <td className="p-3">
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-900">
                             {o.paymentStatus}
                           </span>
                         </td>
-                        <td className="p-3">
+                        <td className="p-3" onClick={(e) => e.stopPropagation()}>
                           {/* Order Status Selector */}
                           <select
                             value={o.orderStatus}
@@ -1275,26 +1333,212 @@ export const AdminDashboard: React.FC = () => {
                             <option value="cancelled">Cancelled</option>
                           </select>
                         </td>
-                        <td className="p-3 text-right space-x-2">
-                          <button
-                            onClick={() => {
-                              setOrderForSubstitution(o);
-                              setSubstituteItemName(o.items[0]?.productName || 'Yam tuber');
-                            }}
-                            className="bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-amber-300"
-                            title="Handle substitution or refund"
-                          >
-                            Sub / Refund
-                          </button>
-                          <button
-                            onClick={() => openRiderAndSourcingModal(o)}
-                            className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg"
-                          >
-                            {o.assignedRider ? 'Edit Rider / Cost' : 'Assign Rider & Cost'}
-                          </button>
+                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex flex-wrap justify-end items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleOrderDropdown(o.id)}
+                              className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 border transition-colors ${
+                                isOrderExpanded
+                                  ? 'bg-[#0f3e2e] text-white border-[#0f3e2e]'
+                                  : 'bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border-emerald-200'
+                              }`}
+                            >
+                              <span>{isOrderExpanded ? 'Hide Details' : 'View Order'}</span>
+                              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOrderExpanded ? 'rotate-180' : ''}`} />
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOrderForSubstitution(o);
+                                setSubstituteItemName(o.items[0]?.productName || 'Yam tuber');
+                              }}
+                              className="bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-amber-300"
+                              title="Handle substitution or refund"
+                            >
+                              Sub / Refund
+                            </button>
+                            <button
+                              onClick={() => openRiderAndSourcingModal(o)}
+                              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg"
+                            >
+                              {o.assignedRider ? 'Edit Rider / Cost' : 'Assign Rider & Cost'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                    ))}
+
+                      {/* EXPANDED ORDER DETAILS DROPDOWN — View Everything First */}
+                      {isOrderExpanded && (
+                        <tr className="bg-[#FAF8F4]">
+                          <td colSpan={6} className="p-4 sm:p-5 border-t border-emerald-200/70">
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+                              {/* 1. Complete Ordered Foodstuffs Breakdown (5 cols) */}
+                              <div className="lg:col-span-5 bg-white rounded-xl border border-stone-200 p-4 space-y-2.5">
+                                <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+                                  <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px]">
+                                    Ordered Foodstuffs ({o.items.length})
+                                  </p>
+                                  <span className="text-[10px] text-stone-400">
+                                    Placed {new Date(o.createdAt).toLocaleString()}
+                                  </span>
+                                </div>
+                                <div className="divide-y divide-stone-100">
+                                  {o.items.map((item, idx) => (
+                                    <div key={item.id} className="py-2 flex items-start justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <p className="font-bold text-stone-900">
+                                          {idx + 1}. {item.productName}
+                                        </p>
+                                        <p className="text-[11px] text-[#C85A17] font-medium">
+                                          {item.variantName} &times; {item.quantity} (₦{item.unitPrice.toLocaleString()} each)
+                                        </p>
+                                        {item.instructions && (
+                                          <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 mt-1 inline-block">
+                                            Note: {item.instructions}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <span className="font-extrabold text-[#0f3e2e] num shrink-0">
+                                        ₦{item.subtotal.toLocaleString()}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                                <div className="pt-2 border-t border-stone-200 space-y-1 text-[11px]">
+                                  <div className="flex justify-between text-stone-600">
+                                    <span>Items Subtotal</span>
+                                    <span className="font-bold num">₦{o.subtotal.toLocaleString()}</span>
+                                  </div>
+                                  <div className="flex justify-between text-stone-600">
+                                    <span>Dispatch Fee ({o.customer.district})</span>
+                                    <span className="font-bold num">₦{o.deliveryFee.toLocaleString()}</span>
+                                  </div>
+                                  <div className="flex justify-between text-sm font-extrabold text-[#0f3e2e] pt-1 border-t border-stone-100">
+                                    <span>Total Paid ({o.paymentMethod.replace(/_/g, ' ').toUpperCase()})</span>
+                                    <span className="num">₦{o.total.toLocaleString()}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* 2. Customer, Full Address & Dispatch Rider (4 cols) */}
+                              <div className="lg:col-span-4 space-y-3">
+                                <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2">
+                                  <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-2">
+                                    Customer &amp; Delivery Destination
+                                  </p>
+                                  <p className="font-bold text-stone-900 text-sm">{o.customer.name}</p>
+                                  <div className="flex flex-wrap gap-2 text-[11px]">
+                                    <a
+                                      href={`tel:${o.customer.phone}`}
+                                      className="inline-flex items-center gap-1 font-bold text-[#0f3e2e] bg-[#EBF4EE] px-2.5 py-1 rounded-lg hover:bg-[#dceee2]"
+                                    >
+                                      <Phone className="w-3 h-3" />
+                                      <span>{o.customer.phone}</span>
+                                    </a>
+                                    <span className="inline-flex items-center gap-1 text-stone-600 bg-stone-100 px-2.5 py-1 rounded-lg">
+                                      <Mail className="w-3 h-3" />
+                                      <span>{o.customer.email}</span>
+                                    </span>
+                                  </div>
+                                  <div className="pt-1 space-y-1 text-[11px] text-stone-700">
+                                    <p>
+                                      <strong className="text-stone-900">District:</strong> {o.customer.district}
+                                    </p>
+                                    <p>
+                                      <strong className="text-stone-900">Address:</strong> {o.customer.address}
+                                    </p>
+                                    {o.customer.landmark && (
+                                      <p>
+                                        <strong className="text-stone-900">Landmark:</strong> {o.customer.landmark}
+                                      </p>
+                                    )}
+                                    {o.customer.deliveryInstructions && (
+                                      <p className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 mt-1">
+                                        <strong>Delivery Instructions:</strong> {o.customer.deliveryInstructions}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px]">
+                                      Assigned Dispatch Rider
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => openRiderAndSourcingModal(o)}
+                                      className="text-[11px] font-bold text-[#C85A17] hover:underline"
+                                    >
+                                      {o.assignedRider ? 'Edit' : '+ Assign'}
+                                    </button>
+                                  </div>
+                                  {o.assignedRider ? (
+                                    <div className="text-[11px] text-stone-700 space-y-0.5">
+                                      <p className="font-bold text-stone-900">
+                                        {o.assignedRider.name} ({o.assignedRider.phone})
+                                      </p>
+                                      <p className="text-stone-500">
+                                        {[o.assignedRider.vehicleType, o.assignedRider.vehiclePlate, o.assignedRider.eta ? `ETA ${o.assignedRider.eta}` : null]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </p>
+                                      {o.assignedRider.dispatchNote && (
+                                        <p className="italic text-emerald-900">&ldquo;{o.assignedRider.dispatchNote}&rdquo;</p>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <p className="text-[11px] text-stone-400 italic">No rider assigned yet.</p>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* 3. Live Timeline & Margin Summary (3 cols) */}
+                              <div className="lg:col-span-3 space-y-3">
+                                <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2">
+                                  <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-2">
+                                    Order Timeline ({o.statusHistory?.length || 0})
+                                  </p>
+                                  <div className="max-h-40 overflow-y-auto space-y-2">
+                                    {[...(o.statusHistory || [])].reverse().map((h, idx) => (
+                                      <div key={idx} className="text-[11px] border-l-2 border-[#0f3e2e]/30 pl-2.5">
+                                        <p className="font-bold text-stone-800 uppercase text-[10px]">
+                                          {h.status.replace(/_/g, ' ')}
+                                        </p>
+                                        <p className="text-stone-600 leading-snug">{h.note}</p>
+                                        <p className="text-[9px] text-stone-400 num">
+                                          {new Date(h.timestamp).toLocaleString()}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {staffRole === 'lead' && o.sourcing && (
+                                  <div className="bg-[#EBF4EE] rounded-xl border border-emerald-200 p-3 text-[11px] space-y-1">
+                                    <p className="font-bold text-[#0f3e2e] uppercase text-[10px]">
+                                      Internal Margin Snapshot
+                                    </p>
+                                    <div className="flex justify-between text-stone-700">
+                                      <span>Market + Pack Cost:</span>
+                                      <span className="font-bold num">
+                                        ₦{(o.sourcing.actualMarketTotalCost + o.sourcing.packagingCost).toLocaleString()}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between font-extrabold text-emerald-900">
+                                      <span>Net Contribution:</span>
+                                      <span className="num">₦{o.sourcing.netContribution.toLocaleString()}</span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1507,39 +1751,52 @@ export const AdminDashboard: React.FC = () => {
                       const linkedOrder = req.linkedOrderNumber
                         ? orders.find((o) => o.orderNumber === req.linkedOrderNumber)
                         : undefined;
+                      const isListExpanded = Boolean(expandedListIds[req.id]);
 
                       return (
+                      <React.Fragment key={req.id}>
                       <tr
-                        key={req.id}
-                        className={`transition-colors ${
+                        onClick={() => toggleCustomListDropdown(req.id)}
+                        className={`cursor-pointer transition-colors ${
                           req.hasUnreadEdit
                             ? 'bg-amber-50/75 hover:bg-amber-50 border-l-4 border-l-[#E67E22]'
+                            : isListExpanded
+                            ? 'bg-[#EBF4EE]/50'
                             : 'hover:bg-stone-50'
                         }`}
                       >
                         <td className="p-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-mono font-bold text-stone-900">{req.requestNumber}</p>
-                            {req.hasUnreadEdit && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E67E22] text-white text-[9px] font-extrabold uppercase animate-pulse">
-                                <BadgeAlert className="w-3 h-3" />
-                                <span>Edited #{req.editCount || 1}</span>
-                              </span>
-                            )}
+                          <div className="flex items-start gap-2">
+                            <ChevronDown
+                              className={`w-4 h-4 text-[#0f3e2e] shrink-0 mt-0.5 transition-transform ${
+                                isListExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-mono font-bold text-stone-900">{req.requestNumber}</p>
+                                {req.hasUnreadEdit && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E67E22] text-white text-[9px] font-extrabold uppercase animate-pulse">
+                                    <BadgeAlert className="w-3 h-3" />
+                                    <span>Edited #{req.editCount || 1}</span>
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-stone-400">{new Date(req.createdAt).toLocaleString()}</p>
+                              {req.lastEditedAt && (
+                                <p className="text-[10px] font-bold text-[#C85A17] mt-0.5">
+                                  Updated {new Date(req.lastEditedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </p>
+                              )}
+                              {req.linkedOrderNumber && (
+                                <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px] font-bold">
+                                  {linkedOrder?.orderStatus === 'delivered'
+                                    ? `Delivered ✓ (${req.linkedOrderNumber})`
+                                    : `Order: ${req.linkedOrderNumber}`}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <p className="text-[10px] text-stone-400">{new Date(req.createdAt).toLocaleString()}</p>
-                          {req.lastEditedAt && (
-                            <p className="text-[10px] font-bold text-[#C85A17] mt-0.5">
-                              Updated {new Date(req.lastEditedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </p>
-                          )}
-                          {req.linkedOrderNumber && (
-                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px] font-bold">
-                              {linkedOrder?.orderStatus === 'delivered'
-                                ? `Delivered ✓ (${req.linkedOrderNumber})`
-                                : `Order: ${req.linkedOrderNumber}`}
-                            </span>
-                          )}
                         </td>
                         <td className="p-3">
                           <p className="font-bold text-stone-900">{req.customerName}</p>
@@ -1548,7 +1805,7 @@ export const AdminDashboard: React.FC = () => {
                         </td>
                         <td className="p-3 max-w-xs space-y-2">
                           <div>
-                            <p className="font-bold text-stone-800">{req.items.length} items</p>
+                            <p className="font-bold text-stone-800">{req.items.length} {req.items.length === 1 ? 'item' : 'items'}</p>
                             <p className="text-[11px] text-stone-500 line-clamp-2">
                               {req.items.map(i => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
                             </p>
@@ -1556,14 +1813,15 @@ export const AdminDashboard: React.FC = () => {
                           {req.attachedPhotoUrl && (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setPreviewPhotoModal({
                                   url: req.attachedPhotoUrl!,
                                   requestNumber: req.requestNumber,
                                   customerName: req.customerName,
                                   district: req.district,
-                                })
-                              }
+                                });
+                              }}
                               className="inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-[#EBF4EE] hover:bg-[#dceee2] border border-emerald-200 text-[#0f3e2e] transition-colors text-left"
                             >
                               <img
@@ -1598,8 +1856,20 @@ export const AdminDashboard: React.FC = () => {
                             </p>
                           )}
                         </td>
-                        <td className="p-3 text-right">
+                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleCustomListDropdown(req.id)}
+                              className={`text-[11px] font-bold px-2.5 py-2 rounded-xl inline-flex items-center gap-1 border transition-colors ${
+                                isListExpanded
+                                  ? 'bg-[#0f3e2e] text-white border-[#0f3e2e]'
+                                  : 'bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border-emerald-200'
+                              }`}
+                            >
+                              <span>{isListExpanded ? 'Hide List' : 'View List'}</span>
+                              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isListExpanded ? 'rotate-180' : ''}`} />
+                            </button>
                             {req.hasUnreadEdit && (
                               <button
                                 type="button"
@@ -1629,6 +1899,174 @@ export const AdminDashboard: React.FC = () => {
                           </div>
                         </td>
                       </tr>
+
+                      {/* EXPANDED CUSTOM LIST DROPDOWN — View Full List, Photo, Address & Quote */}
+                      {isListExpanded && (
+                        <tr className="bg-[#FAF8F4]">
+                          <td colSpan={5} className="p-4 sm:p-5 border-t border-emerald-200/70">
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+                              {/* 1. Complete Requested Foodstuffs List (6 cols) */}
+                              <div className="lg:col-span-6 bg-white rounded-xl border border-stone-200 p-4 space-y-3">
+                                <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+                                  <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px]">
+                                    Full Shopping List ({req.items.length} {req.items.length === 1 ? 'Item' : 'Items'})
+                                  </p>
+                                  {req.editCount && req.editCount > 0 ? (
+                                    <span className="text-[10px] font-bold text-[#C85A17] bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                                      Edited {req.editCount}×
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="divide-y divide-stone-100">
+                                  {req.items.map((item, idx) => (
+                                    <div key={item.id} className="py-2.5 flex items-start justify-between gap-3">
+                                      <div className="min-w-0 space-y-0.5">
+                                        <p className="font-bold text-stone-900">
+                                          {idx + 1}. {item.foodstuffName}
+                                        </p>
+                                        {item.qualityVariety && (
+                                          <p className="text-[11px] text-[#0f3e2e]">
+                                            Preference: <span className="font-medium">{item.qualityVariety}</span>
+                                          </p>
+                                        )}
+                                        {item.notes && (
+                                          <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 inline-block mt-0.5">
+                                            Note: {item.notes}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <span className="font-bold text-[#0f3e2e] bg-[#EBF4EE] px-2.5 py-1 rounded-lg text-[11px] shrink-0">
+                                        {item.quantity} {item.unit}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                {req.attachedPhotoUrl && (
+                                  <div className="pt-3 border-t border-stone-200 space-y-2">
+                                    <div className="flex items-center justify-between">
+                                      <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[10px]">
+                                        Attached Handwritten List Photo
+                                      </p>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewPhotoModal({
+                                            url: req.attachedPhotoUrl!,
+                                            requestNumber: req.requestNumber,
+                                            customerName: req.customerName,
+                                            district: req.district,
+                                          })
+                                        }
+                                        className="text-[11px] font-bold text-[#0f3e2e] hover:text-[#E67E22] inline-flex items-center gap-1"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                        <span>Zoom Full Screen</span>
+                                      </button>
+                                    </div>
+                                    <div className="bg-[#FAF8F4] rounded-xl border border-stone-200 p-2 flex justify-center">
+                                      <img
+                                        src={req.attachedPhotoUrl}
+                                        alt={`Uploaded list photo for ${req.requestNumber}`}
+                                        onClick={() =>
+                                          setPreviewPhotoModal({
+                                            url: req.attachedPhotoUrl!,
+                                            requestNumber: req.requestNumber,
+                                            customerName: req.customerName,
+                                            district: req.district,
+                                          })
+                                        }
+                                        className="max-h-60 w-auto rounded-lg object-contain cursor-zoom-in"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* 2. Customer Address, Instructions & Quotation Summary (6 cols) */}
+                              <div className="lg:col-span-6 space-y-3">
+                                <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2">
+                                  <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-2">
+                                    Customer &amp; Delivery Information
+                                  </p>
+                                  <p className="font-bold text-stone-900 text-sm">{req.customerName}</p>
+                                  <div className="flex flex-wrap gap-2 text-[11px]">
+                                    <a
+                                      href={`tel:${req.phone}`}
+                                      className="inline-flex items-center gap-1 font-bold text-[#0f3e2e] bg-[#EBF4EE] px-2.5 py-1 rounded-lg hover:bg-[#dceee2]"
+                                    >
+                                      <Phone className="w-3 h-3" />
+                                      <span>{req.phone}</span>
+                                    </a>
+                                    <span className="inline-flex items-center gap-1 text-stone-600 bg-stone-100 px-2.5 py-1 rounded-lg">
+                                      <Mail className="w-3 h-3" />
+                                      <span>{req.email}</span>
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-stone-700 pt-1">
+                                    <strong className="text-stone-900">Address:</strong> {req.deliveryAddress},{' '}
+                                    <span className="font-semibold text-[#0f3e2e]">{req.district}</span>, Abuja
+                                  </p>
+                                  {req.additionalInstructions && (
+                                    <p className="text-[11px] p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
+                                      <strong>Shopper Instructions:</strong> {req.additionalInstructions}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {req.quotation && (
+                                  <div className="bg-[#EBF4EE] rounded-xl border border-emerald-200 p-4 space-y-2 text-[11px]">
+                                    <div className="flex items-center justify-between border-b border-emerald-200 pb-1.5">
+                                      <p className="font-bold text-[#0f3e2e] uppercase text-[10px]">
+                                        Quotation {req.quotation.quotationNumber}
+                                      </p>
+                                      <span className="font-bold uppercase text-[10px] px-2 py-0.5 rounded bg-white text-[#0f3e2e]">
+                                        {req.quotation.status.replace(/_/g, ' ')}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1">
+                                      {req.quotation.items.map((qi) => (
+                                        <div key={qi.id} className="flex justify-between gap-2 text-stone-700">
+                                          <span>{qi.foodstuffName} ({qi.quantityQuoted})</span>
+                                          <span className="font-bold num">₦{qi.itemSubtotal.toLocaleString()}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div className="pt-1.5 border-t border-emerald-200 flex justify-between font-extrabold text-[#0f3e2e] text-xs">
+                                      <span>Total Quoted (incl. ₦{req.quotation.deliveryFee.toLocaleString()} dispatch)</span>
+                                      <span className="num">₦{req.quotation.totalPayable.toLocaleString()}</span>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {req.statusHistory && req.statusHistory.length > 0 && (
+                                  <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2">
+                                    <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-1.5">
+                                      Live Activity History ({req.statusHistory.length})
+                                    </p>
+                                    <div className="max-h-32 overflow-y-auto space-y-1.5">
+                                      {[...req.statusHistory].reverse().map((h, idx) => (
+                                        <div key={idx} className="text-[11px] flex items-start justify-between gap-2">
+                                          <span className="text-stone-700">
+                                            <strong className="text-[#0f3e2e] uppercase text-[10px] mr-1">
+                                              {h.status.replace(/_/g, ' ')}:
+                                            </strong>
+                                            {h.note}
+                                          </span>
+                                          <span className="text-[10px] text-stone-400 shrink-0 num">
+                                            {new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                       );
                     })}
                   </tbody>
