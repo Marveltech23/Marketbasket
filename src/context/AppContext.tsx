@@ -70,6 +70,26 @@ const checkIsAdminUrl = (): boolean => {
   return path === '/admin' || path === '/ops' || hash === '#admin' || hash === '#/admin';
 };
 
+const TAB_TO_PATH: Record<string, string> = {
+  home: '/',
+  shop: '/shop',
+  'custom-list': '/custom-list',
+  account: '/orders',
+  'how-it-works': '/how-it-works',
+  contact: '/contact',
+};
+
+const getTabFromUrl = (): string => {
+  if (typeof window === 'undefined') return 'home';
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (path === '/shop') return 'shop';
+  if (path === '/custom-list' || path === '/list') return 'custom-list';
+  if (path === '/orders' || path === '/account' || path === '/track') return 'account';
+  if (path === '/how-it-works') return 'how-it-works';
+  if (path === '/contact') return 'contact';
+  return 'home';
+};
+
 interface AppContextType {
   // Navigation & Page State
   activeTab: string;
@@ -207,7 +227,17 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTab] = useState<string>('home');
+  const [activeTab, setActiveTabState] = useState<string>(() => getTabFromUrl());
+
+  const setActiveTab = (tab: string) => {
+    setActiveTabState(tab);
+    if (typeof window !== 'undefined' && !checkIsAdminUrl()) {
+      const nextPath = TAB_TO_PATH[tab] || '/';
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState({ tab }, '', nextPath);
+      }
+    }
+  };
   const [accountInitialTab, setAccountInitialTabState] = useState<'orders' | 'quotations' | 'addresses'>(() => {
     try {
       const saved = localStorage.getItem('mb_last_activity_tab');
@@ -239,9 +269,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isAdminAuthenticated = Boolean(adminUser);
   const isAdminMode = isAdminRoute && isAdminAuthenticated;
 
-  // Keep admin route synced with browser navigation (/admin or #admin)
+  // Keep storefront URL routes & admin route synced with browser Back/Forward navigation
   useEffect(() => {
-    const syncRoute = () => setIsAdminRoute(checkIsAdminUrl());
+    const syncRoute = () => {
+      const admin = checkIsAdminUrl();
+      setIsAdminRoute(admin);
+      if (!admin) {
+        setActiveTabState(getTabFromUrl());
+      }
+    };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     return () => {

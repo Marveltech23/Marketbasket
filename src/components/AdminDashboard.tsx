@@ -65,6 +65,11 @@ const MEASUREMENT_UNITS: MeasurementUnit[] = [
   'pack',
 ];
 
+const hasAttachedPhoto = (url?: string): boolean => {
+  const clean = (url || '').trim();
+  return clean.startsWith('data:image/') || clean.startsWith('https://');
+};
+
 const CUSTOM_LIST_STAGES: { key: CustomListStatus; label: string; desc: string }[] = [
   { key: 'submitted', label: 'List Received', desc: 'Customer request logged in Abuja queue' },
   { key: 'under_review', label: 'Reviewing Items', desc: 'Staff verifying quantities & preferred varieties' },
@@ -1149,7 +1154,7 @@ export const AdminDashboard: React.FC = () => {
                               EDITED
                             </span>
                           )}
-                          {req.attachedPhotoUrl && (
+                          {hasAttachedPhoto(req.attachedPhotoUrl) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1418,6 +1423,52 @@ export const AdminDashboard: React.FC = () => {
                                     <span className="num">₦{o.total.toLocaleString()}</span>
                                   </div>
                                 </div>
+                                {(() => {
+                                  const linkedReq = o.isCustomListOrder
+                                    ? customRequests.find(
+                                        (r) =>
+                                          r.linkedOrderNumber === o.orderNumber ||
+                                          (o.quotationId && r.quotation?.id === o.quotationId)
+                                      )
+                                    : undefined;
+                                  if (!linkedReq || !hasAttachedPhoto(linkedReq.attachedPhotoUrl)) return null;
+                                  return (
+                                    <div className="pt-2.5 border-t border-stone-200 flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <img
+                                          src={linkedReq.attachedPhotoUrl}
+                                          alt={`Custom list photo for ${o.orderNumber}`}
+                                          onClick={() =>
+                                            setPreviewPhotoModal({
+                                              url: linkedReq.attachedPhotoUrl!,
+                                              requestNumber: linkedReq.requestNumber,
+                                              customerName: linkedReq.customerName,
+                                              district: linkedReq.district,
+                                            })
+                                          }
+                                          className="w-11 h-11 rounded-lg object-cover border border-stone-200 cursor-zoom-in shrink-0"
+                                        />
+                                        <span className="text-[11px] font-bold text-[#0f3e2e]">
+                                          Original List Photo ({linkedReq.requestNumber})
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewPhotoModal({
+                                            url: linkedReq.attachedPhotoUrl!,
+                                            requestNumber: linkedReq.requestNumber,
+                                            customerName: linkedReq.customerName,
+                                            district: linkedReq.district,
+                                          })
+                                        }
+                                        className="bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] font-bold px-2.5 py-1.5 rounded-lg text-[11px] shrink-0"
+                                      >
+                                        Zoom Photo
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* 2. Customer, Full Address & Dispatch Rider (4 cols) */}
@@ -1810,7 +1861,7 @@ export const AdminDashboard: React.FC = () => {
                               {req.items.map(i => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
                             </p>
                           </div>
-                          {req.attachedPhotoUrl && (
+                          {hasAttachedPhoto(req.attachedPhotoUrl) && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1942,7 +1993,7 @@ export const AdminDashboard: React.FC = () => {
                                   ))}
                                 </div>
 
-                                {req.attachedPhotoUrl && (
+                                {hasAttachedPhoto(req.attachedPhotoUrl) && (
                                   <div className="pt-3 border-t border-stone-200 space-y-2">
                                     <div className="flex items-center justify-between">
                                       <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[10px]">
@@ -2076,8 +2127,8 @@ export const AdminDashboard: React.FC = () => {
 
             {/* Quotation Preparation Modal */}
             {activeRequestForQuoting && latestQuotingReq && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl">
+              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 sm:py-8">
+                <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl my-auto">
                   
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
@@ -2128,8 +2179,50 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   )}
 
-                  {/* CUSTOMER ATTACHED HANDWRITTEN LIST PHOTO (Side-by-side reference while quoting!) */}
-                  {latestQuotingReq.attachedPhotoUrl && (
+                  {/* CUSTOMER TYPED SHOPPING LIST (Always visible while quoting, with full notes & preferences!) */}
+                  <div className="p-4 rounded-2xl bg-[#FAF8F4] border border-stone-200 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <ClipboardList className="w-4 h-4 text-[#E67E22]" />
+                        <span>Customer&apos;s Typed Shopping List ({latestQuotingReq.items.length})</span>
+                      </p>
+                      <span className="text-[10px] text-stone-500">
+                        {latestQuotingReq.phone} &middot; {latestQuotingReq.deliveryAddress}
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-xl border border-stone-200 divide-y divide-stone-100 max-h-48 overflow-y-auto">
+                      {latestQuotingReq.items.map((item, idx) => (
+                        <div key={item.id} className="px-3 py-2 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-bold text-stone-900">
+                              {idx + 1}. {item.foodstuffName}
+                            </p>
+                            {item.qualityVariety && (
+                              <p className="text-[11px] text-[#0f3e2e]">
+                                Preference: <span className="font-medium">{item.qualityVariety}</span>
+                              </p>
+                            )}
+                            {item.notes && (
+                              <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 mt-0.5 inline-block">
+                                Note: {item.notes}
+                              </p>
+                            )}
+                          </div>
+                          <span className="font-bold text-[#0f3e2e] bg-[#EBF4EE] px-2 py-0.5 rounded text-[11px] shrink-0">
+                            {item.quantity} {item.unit}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    {latestQuotingReq.additionalInstructions && (
+                      <p className="text-[11px] p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
+                        <strong>Customer Instructions:</strong> {latestQuotingReq.additionalInstructions}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* CUSTOMER ATTACHED HANDWRITTEN LIST PHOTO (Only shown if an image was actually sent!) */}
+                  {hasAttachedPhoto(latestQuotingReq.attachedPhotoUrl) && (
                     <div className="p-4 rounded-2xl bg-[#FAF8F4] border border-stone-200 space-y-2.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
@@ -3848,7 +3941,36 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
 
-              {latestStageReq.attachedPhotoUrl && (
+              {/* Always show customer's full typed shopping list inside Stage Update modal */}
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-stone-200 space-y-2">
+                <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[10px]">
+                  Typed Shopping List ({latestStageReq.items.length} {latestStageReq.items.length === 1 ? 'Item' : 'Items'})
+                </p>
+                <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100 max-h-36 overflow-y-auto">
+                  {latestStageReq.items.map((item, idx) => (
+                    <div key={item.id} className="px-3 py-1.5 flex items-start justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="font-bold text-stone-900">
+                          {idx + 1}. {item.foodstuffName}
+                        </span>
+                        {item.qualityVariety && (
+                          <span className="block text-[10px] text-[#0f3e2e]">{item.qualityVariety}</span>
+                        )}
+                      </div>
+                      <span className="font-bold text-[#0f3e2e] shrink-0">
+                        {item.quantity} {item.unit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {latestStageReq.additionalInstructions && (
+                  <p className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    <strong>Instructions:</strong> {latestStageReq.additionalInstructions}
+                  </p>
+                )}
+              </div>
+
+              {hasAttachedPhoto(latestStageReq.attachedPhotoUrl) && (
                 <div className="p-3 rounded-xl bg-[#FAF8F4] border border-stone-200 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <img

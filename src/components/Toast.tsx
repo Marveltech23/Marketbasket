@@ -27,7 +27,7 @@ export const Toast: React.FC = () => {
   }[toast.type];
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 max-w-sm animate-fade-in">
+    <div className="fixed bottom-[126px] inset-x-3 sm:inset-x-auto sm:right-5 lg:bottom-5 z-50 sm:max-w-sm animate-fade-in">
       <div
         role="status"
         className={`flex items-start gap-3 px-4 py-3.5 rounded-lg bg-white border border-stone-200 border-l-4 ${styles.bar} shadow-elevated text-stone-800`}

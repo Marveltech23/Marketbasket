@@ -18,22 +18,41 @@ export const QuotationReviewModal: React.FC = () => {
   const { 
     activeQuotationForModal, 
     setActiveQuotationForModal, 
+    customRequests,
+    editCustomRequest,
     approveQuotationAndPay, 
     declineQuotation, 
     setActiveTab,
+    setAccountInitialTab,
     showToast 
   } = useApp();
 
   const [paymentMethod, setPaymentMethod] = useState<'paystack_card' | 'paystack_transfer' | 'paystack_ussd'>('paystack_card');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isSendingAdjustment, setIsSendingAdjustment] = useState(false);
   const [showAdjustmentInput, setShowAdjustmentInput] = useState(false);
   const [adjustmentNote, setAdjustmentNote] = useState('');
 
   if (!activeQuotationForModal) return null;
 
   const quotation = activeQuotationForModal;
+  const expiresDate = new Date(quotation.expiresAt);
+  const isValidExpiry = !Number.isNaN(expiresDate.getTime());
+  const isExpired = isValidExpiry && expiresDate.getTime() < Date.now();
+  const formattedExpiry = isValidExpiry
+    ? expiresDate.toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '24 hours from issue';
 
   const handleApprove = async () => {
+    if (isExpired) {
+      showToast('This quotation has expired. Please request a refreshed quote.', 'warning');
+      return;
+    }
     setIsProcessing(true);
 
     const res = await approveQuotationAndPay(quotation.id, paymentMethod);
@@ -55,6 +74,7 @@ export const QuotationReviewModal: React.FC = () => {
       `Quotation verified & approved! Order #${res.order.orderNumber} (₦${res.order.total.toLocaleString()}) placed.`,
       'success'
     );
+    setAccountInitialTab('orders');
     setActiveTab('account');
   };
 
@@ -62,11 +82,40 @@ export const QuotationReviewModal: React.FC = () => {
     declineQuotation(quotation.id);
   };
 
-  const handleSendAdjustment = () => {
-    if (!adjustmentNote) return;
-    showToast('Your adjustment request has been sent to our Abuja market desk', 'info');
-    setShowAdjustmentInput(false);
-    setActiveQuotationForModal(null);
+  const handleSendAdjustment = async () => {
+    const cleanNote = adjustmentNote.trim();
+    if (!cleanNote) return;
+
+    const linkedReq = customRequests.find(
+      (r) => r.id === quotation.requestId || r.quotation?.id === quotation.id
+    );
+
+    if (!linkedReq) {
+      showToast('Could not locate your original list to attach this adjustment.', 'warning');
+      return;
+    }
+
+    setIsSendingAdjustment(true);
+    const mergedInstructions = linkedReq.additionalInstructions
+      ? `${linkedReq.additionalInstructions}\n[Quote Adjustment]: ${cleanNote}`
+      : `[Quote Adjustment]: ${cleanNote}`;
+
+    const res = await editCustomRequest({
+      requestId: linkedReq.id,
+      items: linkedReq.items,
+      additionalInstructions: mergedInstructions,
+      deliveryAddress: linkedReq.deliveryAddress,
+      district: linkedReq.district,
+    });
+    setIsSendingAdjustment(false);
+
+    if (res.ok) {
+      setAdjustmentNote('');
+      setShowAdjustmentInput(false);
+      setActiveQuotationForModal(null);
+      setAccountInitialTab('quotations');
+      setActiveTab('account');
+    }
   };
 
   return (
@@ -110,12 +159,22 @@ export const QuotationReviewModal: React.FC = () => {
             </div>
 
             <div className="sm:text-right space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-semibold text-[11px]">
-                <Clock className="w-3.5 h-3.5 text-[#E67E22]" />
-                <span>Quotation Valid Until: Today 6:00 PM</span>
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold text-[11px] ${
+                  isExpired
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <Clock className={`w-3.5 h-3.5 ${isExpired ? 'text-rose-600' : 'text-[#E67E22]'}`} />
+                <span>
+                  {isExpired ? `Expired (${formattedExpiry})` : `Valid Until: ${formattedExpiry}`}
+                </span>
               </div>
               <p className="text-[10px] text-stone-400">
-                Prices locked for today&apos;s Abuja delivery window
+                {isExpired
+                  ? 'Request an adjustment below to receive today’s refreshed pricing'
+                  : 'Prices locked for your Abuja delivery window'}
               </p>
             </div>
           </div>
@@ -126,8 +185,8 @@ export const QuotationReviewModal: React.FC = () => {
               Itemized Foodstuff Breakdown
             </h3>
             
-            <div className="border border-stone-200 rounded-2xl overflow-hidden shadow-xs">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="border border-stone-200 rounded-2xl overflow-x-auto shadow-xs">
+              <table className="w-full min-w-[440px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
                     <th className="p-3">Foodstuff Description</th>
@@ -184,7 +243,7 @@ export const QuotationReviewModal: React.FC = () => {
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-xs text-emerald-950 flex items-start gap-2">
               <MessageSquare className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               <div>
-                <span className="font-bold">Market Sourcing Desk Note:</span> {quotation.staffNotes}
+                <span className="font-bold">Order Desk Note:</span> {quotation.staffNotes}
               </div>
             </div>
           )}
@@ -205,10 +264,11 @@ export const QuotationReviewModal: React.FC = () => {
               <div className="flex gap-2">
                 <button
                   type="button"
+                  disabled={isSendingAdjustment || !adjustmentNote.trim()}
                   onClick={handleSendAdjustment}
-                  className="bg-[#0f3e2e] text-white px-4 py-2 rounded-lg font-bold"
+                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-4 py-2 rounded-lg font-bold disabled:opacity-50"
                 >
-                  Submit Adjustment Request
+                  {isSendingAdjustment ? 'Sending to Shopper...' : 'Submit Adjustment Request'}
                 </button>
                 <button
                   type="button"
@@ -277,7 +337,7 @@ export const QuotationReviewModal: React.FC = () => {
 
                 <button
                   type="button"
-                  disabled={isProcessing}
+                  disabled={isProcessing || isExpired}
                   onClick={handleApprove}
                   className="w-full sm:w-auto bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold text-sm px-7 py-3.5 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
                 >
@@ -286,10 +346,12 @@ export const QuotationReviewModal: React.FC = () => {
                       <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       <span>Authorizing...</span>
                     </span>
+                  ) : isExpired ? (
+                    <span>Quotation Expired</span>
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                      <span>Approve & Pay ₦{quotation.totalPayable.toLocaleString()}</span>
+                      <span>Approve &amp; Pay ₦{quotation.totalPayable.toLocaleString()}</span>
                     </>
                   )}
                 </button>

@@ -860,8 +860,12 @@ export const AccountPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Attached Handwritten List Photo (if customer uploaded one) */}
-            {req.attachedPhotoUrl && (
+            {/* Attached Handwritten List Photo (ONLY shown if a genuine image was uploaded) */}
+            {Boolean(
+              req.attachedPhotoUrl &&
+                (req.attachedPhotoUrl.trim().startsWith('data:image/') ||
+                  req.attachedPhotoUrl.trim().startsWith('https://'))
+            ) && (
               <div className="space-y-1.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
                   Attached List Photo

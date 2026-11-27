@@ -39,6 +39,7 @@ export const Header: React.FC = () => {
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
+  const [isMobileDistrictOpen, setIsMobileDistrictOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
 
   // Check if there is a pending quotation awaiting customer approval
@@ -335,6 +336,74 @@ export const Header: React.FC = () => {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Slim Mobile Abuja District Bar (Always 1 tap away on phones — no digging into hamburger menu) */}
+      <div className="lg:hidden bg-[#F6F2EA]/95 border-t border-stone-200/80 px-3 py-1.5">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setIsMobileDistrictOpen(!isMobileDistrictOpen)}
+            className="flex items-center gap-1.5 min-w-0 text-left"
+          >
+            {isDetectingLocation ? (
+              <Loader2 className="w-3.5 h-3.5 text-[#0f3e2e] animate-spin shrink-0" />
+            ) : (
+              <MapPin className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
+            )}
+            <span className="text-stone-500 shrink-0">Deliver to:</span>
+            <span className="font-bold text-[#0f3e2e] truncate">
+              {isDetectingLocation ? 'Locating...' : selectedDistrict.name}
+            </span>
+            <span className="text-stone-400 shrink-0 num">
+              &middot; ₦{selectedDistrict.deliveryFee.toLocaleString()}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-stone-400 shrink-0 transition-transform ${
+                isMobileDistrictOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          <button
+            type="button"
+            disabled={isDetectingLocation}
+            onClick={() => detectLocationDistrict(false)}
+            className="inline-flex items-center gap-1 font-bold text-[#0f3e2e] bg-white border border-stone-200 px-2 py-1 rounded-md shrink-0 disabled:opacity-60"
+            title="Auto-detect Abuja district from your GPS location"
+          >
+            <LocateFixed className="w-3 h-3 text-[#E67E22]" />
+            <span>Auto</span>
+          </button>
+        </div>
+
+        {isMobileDistrictOpen && (
+          <div className="mt-2 bg-white rounded-xl border border-stone-200 shadow-lg p-1.5 max-h-60 overflow-y-auto divide-y divide-stone-100 animate-fade-in">
+            {districts.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => {
+                  setSelectedDistrict(d, 'manual');
+                  setIsMobileDistrictOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors ${
+                  selectedDistrict.id === d.id
+                    ? 'bg-[#0f3e2e] text-white font-semibold rounded-lg'
+                    : 'text-stone-700 hover:bg-[#F7F4EC]'
+                }`}
+              >
+                <div>
+                  <p>{d.name}</p>
+                  <p className={`text-[10px] ${selectedDistrict.id === d.id ? 'text-emerald-200' : 'text-stone-400'}`}>
+                    {d.zone} &middot; {d.estimatedHours}
+                  </p>
+                </div>
+                <span className="text-xs font-bold num">₦{d.deliveryFee.toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Mobile Drawer Menu */}

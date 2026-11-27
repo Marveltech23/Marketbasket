@@ -8,7 +8,11 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
-  const { addToCart, setSelectedProductForModal } = useApp();
+  const { cart, addToCart, setSelectedProductForModal } = useApp();
+
+  const inBasketCount = cart
+    .filter((c) => c.productId === product.id)
+    .reduce((sum, c) => sum + c.quantity, 0);
 
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(
     product.variants[0] || {
@@ -56,6 +60,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         {product.localName && (
           <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded bg-white/92 backdrop-blur-xs text-[10px] font-semibold text-stone-800 border border-black/5">
             {product.localName}
+          </span>
+        )}
+
+        {inBasketCount > 0 && product.inStock && (
+          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-[#0f3e2e] text-white text-[10px] font-bold shadow-xs flex items-center gap-1 num">
+            <Check className="w-3 h-3 text-emerald-300" />
+            <span>In Basket ({inBasketCount})</span>
           </span>
         )}
 
