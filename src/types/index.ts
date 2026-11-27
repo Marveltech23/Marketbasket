@@ -279,3 +279,11 @@ export interface ContactInquiry {
   message: string;
   createdAt: string;
 }
+
+export interface SystemErrorLog {
+  errorId: string;
+  context: string;
+  rawMessage: string;
+  details?: Record<string, unknown>;
+  createdAt: string;
+}

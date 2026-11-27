@@ -14,13 +14,14 @@ import {
   CustomerRecord,
   NewsletterSubscriber,
   ContactInquiry,
+  SystemErrorLog,
 } from '../types';
 import { INITIAL_PRODUCTS, CATEGORIES } from '../data/mockData';
 
 export interface AdminSession {
   email: string;
   name: string;
-  role: 'admin' | 'staff';
+  role: 'admin' | 'staff' | 'shopper' | 'dispatcher';
   authMode: 'supabase' | 'local';
 }
 
@@ -703,6 +704,42 @@ export const supabaseService = {
     }
   },
 
+  // 6b. Process Real Refund Accounting (Updates payment_status, order_status & sourcing contribution)
+  async updateOrderRefund(
+    orderId: string,
+    paymentStatus: Order['paymentStatus'],
+    orderStatus: OrderStatus,
+    statusHistory: Order['statusHistory'],
+    updatedSourcing?: OrderSourcingRecord
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isConnected() || !supabase) return { ok: false };
+    try {
+      const { error } = await supabase
+        .from('orders')
+        .update({
+          payment_status: paymentStatus,
+          order_status: orderStatus,
+          status_history: statusHistory,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', orderId);
+
+      if (error) {
+        console.error('Error recording order refund in Supabase:', error);
+        return { ok: false, error: error.message };
+      }
+
+      if (updatedSourcing) {
+        await this.upsertOrderSourcing(orderId, updatedSourcing);
+      }
+
+      return { ok: true };
+    } catch (err: any) {
+      console.error('Exception recording order refund:', err);
+      return { ok: false, error: err?.message };
+    }
+  },
+
   // 7. Assign Dispatch Rider (Admin Staff)
   async assignRider(
     orderId: string,
@@ -1307,6 +1344,28 @@ export const supabaseService = {
       return null;
     }
   },
+
+  // 21. Fetch Private System Error Logs (Lead Admin Only via RLS)
+  async getErrorLogs(): Promise<SystemErrorLog[] | null> {
+    if (!this.isConnected() || !supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('error_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) return null;
+      return (data || []).map((row: any) => ({
+        errorId: row.error_id,
+        context: row.context || 'unknown',
+        rawMessage: row.raw_message || '',
+        details: row.details || {},
+        createdAt: row.created_at,
+      }));
+    } catch {
+      return null;
+    }
+  },
 };
 
 // Convenience named exports
@@ -1332,6 +1391,13 @@ export const updateOrderStatusInDb = (
   status: OrderStatus,
   statusHistory: Order['statusHistory']
 ) => supabaseService.updateOrderStatus(orderId, status, statusHistory);
+export const updateOrderRefundInDb = (
+  orderId: string,
+  paymentStatus: Order['paymentStatus'],
+  orderStatus: OrderStatus,
+  statusHistory: Order['statusHistory'],
+  updatedSourcing?: OrderSourcingRecord
+) => supabaseService.updateOrderRefund(orderId, paymentStatus, orderStatus, statusHistory, updatedSourcing);
 export const assignRiderInDb = (
   orderId: string,
   rider: NonNullable<Order['assignedRider']>,
@@ -1389,6 +1455,9 @@ export const getNewsletterSubscribersFromDb = () => supabaseService.getNewslette
 export const saveContactMessageInDb = (msg: Parameters<typeof supabaseService.saveContactMessage>[0]) =>
   supabaseService.saveContactMessage(msg);
 export const getContactMessagesFromDb = () => supabaseService.getContactMessages();
+export const getErrorLogsFromDb = () => supabaseService.getErrorLogs();
+
+const ALLOWED_STAFF_ROLES = ['admin', 'staff', 'shopper', 'dispatcher'] as const;
 
 // Staff Authentication via Supabase Auth + public.profiles.role
 export const authenticateStaffWithSupabase = async (
@@ -1420,7 +1489,11 @@ export const authenticateStaffWithSupabase = async (
       .eq('id', data.user.id)
       .single();
 
-    if (profileErr || !profile || (profile.role !== 'admin' && profile.role !== 'staff')) {
+    if (
+      profileErr ||
+      !profile ||
+      !ALLOWED_STAFF_ROLES.includes(profile.role as (typeof ALLOWED_STAFF_ROLES)[number])
+    ) {
       await supabase.auth.signOut();
       const masked = reportAndMaskError(
         'auth.staff_role_check',
@@ -1435,7 +1508,7 @@ export const authenticateStaffWithSupabase = async (
       session: {
         email: data.user.email || email,
         name: profile.name || 'MarketBasket Staff',
-        role: profile.role as 'admin' | 'staff',
+        role: profile.role as AdminSession['role'],
         authMode: 'supabase',
       },
     };
@@ -1462,14 +1535,17 @@ export const getActiveSupabaseStaffSession = async (): Promise<AdminSession | nu
       .eq('id', user.id)
       .single();
 
-    if (!profile || (profile.role !== 'admin' && profile.role !== 'staff')) {
+    if (
+      !profile ||
+      !ALLOWED_STAFF_ROLES.includes(profile.role as (typeof ALLOWED_STAFF_ROLES)[number])
+    ) {
       return null;
     }
 
     return {
       email: user.email || '',
       name: profile.name || 'MarketBasket Staff',
-      role: profile.role as 'admin' | 'staff',
+      role: profile.role as AdminSession['role'],
       authMode: 'supabase',
     };
   } catch {

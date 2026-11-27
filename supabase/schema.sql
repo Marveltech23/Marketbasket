@@ -11,11 +11,17 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID REFERENCES auth.users ON DELETE CASCADE PRIMARY KEY,
   name TEXT,
   phone TEXT,
-  role TEXT DEFAULT 'customer' CHECK (role IN ('customer', 'staff', 'admin')),
+  role TEXT DEFAULT 'customer' CHECK (role IN ('customer', 'staff', 'shopper', 'dispatcher', 'admin')),
   delivery_address TEXT,
   district TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.profiles
+  DROP CONSTRAINT IF EXISTS profiles_role_check;
+ALTER TABLE public.profiles
+  ADD CONSTRAINT profiles_role_check
+  CHECK (role IN ('customer', 'staff', 'shopper', 'dispatcher', 'admin'));
 
 -- 2. CATEGORIES
 CREATE TABLE IF NOT EXISTS public.categories (
@@ -220,7 +226,22 @@ AS $$
     SELECT 1
     FROM public.profiles
     WHERE id = auth.uid()
-      AND role IN ('admin', 'staff')
+      AND role IN ('admin', 'staff', 'shopper', 'dispatcher')
+  );
+$$;
+
+-- Helper function: true strictly for Lead / Owner admin role (margins, CRM export, error logs)
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND role = 'admin'
   );
 $$;
 
@@ -1397,10 +1418,10 @@ CREATE TABLE IF NOT EXISTS public.error_logs (
 
 ALTER TABLE public.error_logs ENABLE ROW LEVEL SECURITY;
 
--- Strictly staff-only read — customers can NEVER view internal error logs
+-- Strictly Lead-admin read — customers and non-admin staff can NEVER view internal error logs
 DROP POLICY IF EXISTS "Staff Read Error Logs" ON public.error_logs;
 CREATE POLICY "Staff Read Error Logs" ON public.error_logs FOR SELECT
-  USING (public.is_staff());
+  USING (public.is_admin());
 
 CREATE OR REPLACE FUNCTION public.log_app_error(
   p_error_id TEXT,

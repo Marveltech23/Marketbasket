@@ -15,7 +15,8 @@ import {
   CustomerProfile,
   CustomerRecord,
   NewsletterSubscriber,
-  ContactInquiry
+  ContactInquiry,
+  SystemErrorLog
 } from '../types';
 import { 
   ABUJA_DISTRICTS, 
@@ -36,6 +37,7 @@ import {
   approveQuotationAndCreateOrderInDb,
   saveOrder, 
   updateOrderStatusInDb,
+  updateOrderRefundInDb,
   assignRiderInDb,
   upsertOrderSourcingInDb,
   getCustomRequestsFromDb,
@@ -55,6 +57,7 @@ import {
   getNewsletterSubscribersFromDb,
   saveContactMessageInDb,
   getContactMessagesFromDb,
+  getErrorLogsFromDb,
   isSupabaseLive,
   authenticateStaffWithSupabase,
   getActiveSupabaseStaffSession,
@@ -157,6 +160,12 @@ interface AppContextType {
     marketingOptIn?: boolean
   ) => Promise<{ ok: boolean; order?: Order; error?: string }>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note: string) => void;
+  processOrderRefund: (
+    orderId: string,
+    refundAmount: number,
+    reason: string,
+    isFullRefund?: boolean
+  ) => void;
   updateOrderSourcing: (orderId: string, sourcing: Partial<OrderSourcingRecord>) => void;
   assignRider: (
     orderId: string,
@@ -176,10 +185,12 @@ interface AppContextType {
     email: string
   ) => Promise<{ ok: boolean; ordersCount: number; requestsCount: number; message: string }>;
 
-  // Admin CRM & Marketing Leads
+  // Admin CRM, Marketing Leads & Private System Error Logs
   customers: CustomerRecord[];
   newsletterSubscribers: NewsletterSubscriber[];
   contactInquiries: ContactInquiry[];
+  errorLogs: SystemErrorLog[];
+  refreshErrorLogs: () => Promise<void>;
   subscribeNewsletter: (email: string, phone?: string) => Promise<void>;
   submitContactInquiry: (inquiry: { name: string; email: string; phone?: string; subject: string; message: string }) => Promise<void>;
 
@@ -520,6 +531,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [contactInquiries, setContactInquiries] = useState<ContactInquiry[]>([]);
+  const [errorLogs, setErrorLogs] = useState<SystemErrorLog[]>([]);
+
+  const refreshErrorLogs = async () => {
+    if (!isSupabaseLive()) return;
+    const logs = await getErrorLogsFromDb();
+    if (logs !== null) setErrorLogs(logs);
+  };
 
   const normalizePhoneClient = (phone: string): string => {
     const digits = (phone || '').replace(/\D/g, '');
@@ -716,6 +734,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         if (liveInquiries !== null) {
           setContactInquiries(liveInquiries);
+        }
+        if (activeAdmin.role === 'admin') {
+          getErrorLogsFromDb().then((logs) => {
+            if (logs !== null) setErrorLogs(logs);
+          });
         }
       } else {
         // Customer Storefront: automatically sync live status, rider assignment & quotations for tracked orders/lists
@@ -1567,6 +1590,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Order status updated to "${status.replace(/_/g, ' ').toUpperCase()}"`, 'info');
   };
 
+  const processOrderRefund = (
+    orderId: string,
+    refundAmount: number,
+    reason: string,
+    isFullRefund: boolean = false
+  ) => {
+    const existing = orders.find((o) => o.id === orderId);
+    if (!existing) return;
+
+    const cleanAmount = Math.max(0, Math.min(existing.total, Math.round(Number(refundAmount) || 0)));
+    const fullRefund = isFullRefund || cleanAmount >= existing.subtotal;
+    const nextPaymentStatus: Order['paymentStatus'] = fullRefund ? 'refunded' : existing.paymentStatus;
+    const nextOrderStatus: OrderStatus = fullRefund ? 'refunded' : existing.orderStatus;
+
+    const nextHistory = [
+      ...(existing.statusHistory || []),
+      {
+        status: nextOrderStatus,
+        timestamp: new Date().toISOString(),
+        note: fullRefund
+          ? `Full refund of ₦${cleanAmount.toLocaleString()} issued: ${reason}`
+          : `Partial refund credit of ₦${cleanAmount.toLocaleString()} issued: ${reason}`,
+      },
+    ];
+
+    const updatedSourcing: OrderSourcingRecord | undefined = existing.sourcing
+      ? (() => {
+          const adjustedRevenue = fullRefund
+            ? 0
+            : Math.max(0, existing.sourcing.productRevenue - cleanAmount);
+          const adjustedContribution = fullRefund
+            ? -(existing.sourcing.packagingCost || 0)
+            : adjustedRevenue -
+              existing.sourcing.actualMarketTotalCost -
+              existing.sourcing.packagingCost;
+          return {
+            ...existing.sourcing,
+            productRevenue: adjustedRevenue,
+            netContribution: adjustedContribution,
+            internalStaffNotes: existing.sourcing.internalStaffNotes
+              ? `${existing.sourcing.internalStaffNotes} | Refunded ₦${cleanAmount.toLocaleString()}: ${reason}`
+              : `Refunded ₦${cleanAmount.toLocaleString()}: ${reason}`,
+          };
+        })()
+      : undefined;
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              paymentStatus: nextPaymentStatus,
+              orderStatus: nextOrderStatus,
+              statusHistory: nextHistory,
+              sourcing: updatedSourcing || o.sourcing,
+            }
+          : o
+      )
+    );
+
+    updateOrderRefundInDb(
+      orderId,
+      nextPaymentStatus,
+      nextOrderStatus,
+      nextHistory,
+      updatedSourcing
+    ).then((res) => {
+      if (isSupabaseLive() && !res.ok && res.error) {
+        showToast(`Refund recorded locally, sync warning: ${res.error}`, 'warning');
+      }
+    });
+
+    showToast(
+      fullRefund
+        ? `Full refund (₦${cleanAmount.toLocaleString()}) recorded & KPIs updated for ${existing.orderNumber}`
+        : `Partial refund (₦${cleanAmount.toLocaleString()}) deducted from revenue & margins for ${existing.orderNumber}`,
+      'success'
+    );
+  };
+
   const updateOrderSourcing = (orderId: string, sourcingUpdates: Partial<OrderSourcingRecord>) => {
     const existing = orders.find(o => o.id === orderId);
     let mergedRecord: OrderSourcingRecord | null = null;
@@ -2182,6 +2285,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         orders,
         createOrderFromCart,
         updateOrderStatus,
+        processOrderRefund,
         updateOrderSourcing,
         assignRider,
         selectedOrderForTracking,
@@ -2196,6 +2300,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         customers,
         newsletterSubscribers,
         contactInquiries,
+        errorLogs,
+        refreshErrorLogs,
         subscribeNewsletter,
         submitContactInquiry,
 

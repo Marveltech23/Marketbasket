@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { getAbujaOperatingStatus } from '../lib/abujaHours';
 import { 
   ShoppingBag, 
   MapPin, 
@@ -36,6 +37,7 @@ export const Header: React.FC = () => {
   } = useApp();
 
   const firstName = customerProfile?.name?.trim().split(/\s+/)[0] || '';
+  const abujaHours = getAbujaOperatingStatus();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
@@ -66,10 +68,12 @@ export const Header: React.FC = () => {
       <div className="bg-[#0f3e2e] text-emerald-50/90 text-[11px] py-1.5 px-4 border-b border-emerald-950/60">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#E67E22] shrink-0" />
-            <span className="tracking-wide">
-              Same-day foodstuff delivery across Abuja &middot; Hand-picked fresh daily
-            </span>
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                abujaHours.isSameDayAvailable ? 'bg-emerald-400 animate-pulse' : 'bg-[#E67E22]'
+              }`}
+            />
+            <span className="tracking-wide">{abujaHours.shortBanner}</span>
           </div>
 
           <div className="hidden sm:flex items-center gap-4 text-emerald-100/90">

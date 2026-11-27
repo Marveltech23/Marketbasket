@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { uploadCatalogImage } from '../services/supabaseService';
+import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import {
   Product,
   ProductVariant,
@@ -91,6 +92,7 @@ export const AdminDashboard: React.FC = () => {
     deleteCategory,
     orders, 
     updateOrderStatus, 
+    processOrderRefund,
     updateOrderSourcing, 
     assignRider, 
     customRequests, 
@@ -101,6 +103,8 @@ export const AdminDashboard: React.FC = () => {
     customers,
     newsletterSubscribers,
     contactInquiries,
+    errorLogs,
+    refreshErrorLogs,
     adminUser,
     exitAdminToStorefront,
     logoutAdmin,
@@ -109,7 +113,7 @@ export const AdminDashboard: React.FC = () => {
     showToast 
   } = useApp();
 
-  const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery' | 'customers'>('overview');
+  const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
 
   // Catalogue & Categories Manager state
   const [catalogueSubTab, setCatalogueSubTab] = useState<'products' | 'categories'>('products');
@@ -284,8 +288,72 @@ export const AdminDashboard: React.FC = () => {
     showToast(`Exported ${filteredCustomers.length} customer records to CSV`, 'success');
   };
 
-  // Staff Persona state
-  const [staffRole, setStaffRole] = useState<'lead' | 'shopper' | 'dispatcher'>('lead');
+  // Staff Persona state (enforces per-user Supabase role lock for shopper/dispatcher accounts)
+  const isOwnerAdmin = !adminUser || adminUser.role === 'admin';
+  const defaultPersona: 'lead' | 'shopper' | 'dispatcher' =
+    adminUser?.role === 'shopper'
+      ? 'shopper'
+      : adminUser?.role === 'dispatcher'
+      ? 'dispatcher'
+      : 'lead';
+  const [staffRole, setStaffRole] = useState<'lead' | 'shopper' | 'dispatcher'>(defaultPersona);
+
+  useEffect(() => {
+    if (adminUser?.role === 'shopper') setStaffRole('shopper');
+    else if (adminUser?.role === 'dispatcher') setStaffRole('dispatcher');
+  }, [adminUser?.role]);
+
+  // 4-Digit Proof-of-Delivery PIN Confirmation Modal state
+  const [orderForPinDelivery, setOrderForPinDelivery] = useState<Order | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinOverrideMode, setPinOverrideMode] = useState(false);
+  const [pinOverrideReason, setPinOverrideReason] = useState('');
+
+  // Lead-Only System Error Logs Search state
+  const [errorLogSearch, setErrorLogSearch] = useState('');
+  const [isRefreshingLogs, setIsRefreshingLogs] = useState(false);
+
+  const openDeliveryPinModal = (o: Order) => {
+    setOrderForPinDelivery(o);
+    setPinInput('');
+    setPinError(null);
+    setPinOverrideMode(false);
+    setPinOverrideReason('');
+  };
+
+  const handleConfirmPinDelivery = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orderForPinDelivery) return;
+    const expectedPin = getOrderDeliveryPin(orderForPinDelivery);
+    const entered = pinInput.trim();
+
+    if (pinOverrideMode && isOwnerAdmin) {
+      if (!pinOverrideReason.trim()) {
+        setPinError('Please enter a brief confirmation note for manual override.');
+        return;
+      }
+      updateOrderStatus(
+        orderForPinDelivery.id,
+        'delivered',
+        `Order delivered safely to ${orderForPinDelivery.customer.name} in ${orderForPinDelivery.customer.district} (Confirmed by Lead Manager: ${pinOverrideReason.trim()}).`
+      );
+      setOrderForPinDelivery(null);
+      return;
+    }
+
+    if (entered !== expectedPin) {
+      setPinError('Incorrect 4-digit PIN. Ask the customer for the Delivery Confirmation PIN shown on their order tracker.');
+      return;
+    }
+
+    updateOrderStatus(
+      orderForPinDelivery.id,
+      'delivered',
+      `Delivery PIN verified & handed over safely to ${orderForPinDelivery.customer.name} in ${orderForPinDelivery.customer.district} by ${orderForPinDelivery.assignedRider?.name || 'Dispatch Rider'}.`
+    );
+    setOrderForPinDelivery(null);
+  };
 
   // Admin Orders & Custom Lists search + quick filter UX + expandable dropdown rows
   const [orderSearch, setOrderSearch] = useState('');
@@ -428,8 +496,17 @@ export const AdminDashboard: React.FC = () => {
   const [refundAmount, setRefundAmount] = useState<number>(3500);
   const [substitutionNote, setSubstitutionNote] = useState('Customer contacted and approved change via phone.');
 
-  // Calculations for Overview & Role Queues
-  const totalRevenue = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.subtotal : 0), 0);
+  // Calculations for Overview & Role Queues (uses real refund-adjusted revenue & contribution)
+  const totalRevenue = orders.reduce(
+    (sum, o) =>
+      sum +
+      (o.paymentStatus === 'paid'
+        ? o.sourcing?.productRevenue !== undefined
+          ? o.sourcing.productRevenue
+          : o.subtotal
+        : 0),
+    0
+  );
   const totalDeliveryCollected = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.deliveryFee : 0), 0);
   const totalMarketCost = orders.reduce((sum, o) => sum + (o.sourcing?.actualMarketTotalCost || 0), 0);
   const totalPackaging = orders.reduce((sum, o) => sum + (o.sourcing?.packagingCost || 0), 0);
@@ -569,12 +646,12 @@ export const AdminDashboard: React.FC = () => {
     if (!orderForSubstitution) return;
 
     if (substitutionAction === 'refund') {
-      updateOrderStatus(
+      processOrderRefund(
         orderForSubstitution.id,
-        orderForSubstitution.orderStatus,
-        `Customer refund issued for ₦${refundAmount.toLocaleString()}: ${substitutionNote}`
+        refundAmount,
+        substitutionNote || 'Item unavailable / quality adjustment refund',
+        refundAmount >= orderForSubstitution.subtotal
       );
-      showToast(`Processed ₦${refundAmount.toLocaleString()} refund credit for ${orderForSubstitution.orderNumber}`, 'success');
     } else {
       updateOrderStatus(
         orderForSubstitution.id,
@@ -588,7 +665,7 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const allNavItems: {
-    id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'sourcing-margins';
+    id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'sourcing-margins' | 'error-logs';
     label: string;
     count?: number;
     roles: ('lead' | 'shopper' | 'dispatcher')[];
@@ -601,6 +678,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'customers', label: 'Customers CRM', count: customers.length, roles: ['lead'], icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: 'Catalogue & Categories', count: products.length, roles: ['lead', 'shopper'], icon: <ShoppingBag className="w-4 h-4" /> },
     { id: 'sourcing-margins', label: 'Margins & Costs', roles: ['lead'], icon: <DollarSign className="w-4 h-4" /> },
+    { id: 'error-logs', label: 'System Logs', count: errorLogs.length, roles: ['lead'], icon: <Database className="w-4 h-4" /> },
   ];
 
   const navItems = allNavItems.filter((item) => item.roles.includes(staffRole));
@@ -795,31 +873,37 @@ export const AdminDashboard: React.FC = () => {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[11px] font-medium text-stone-400 hidden sm:inline">Workspace view:</span>
-            <div className="flex items-center bg-[#F6F3EC] p-0.5 rounded-lg border border-stone-200">
-              {(
-                [
-                  { id: 'lead', label: 'Lead' },
-                  { id: 'shopper', label: 'Shopper' },
-                  { id: 'dispatcher', label: 'Dispatch' },
-                ] as const
-              ).map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => handleSwitchRole(r.id)}
-                  className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    staffRole === r.id
-                      ? 'bg-[#0f3e2e] text-white'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
+          {isOwnerAdmin ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[11px] font-medium text-stone-400 hidden sm:inline">Workspace view:</span>
+              <div className="flex items-center bg-[#F6F3EC] p-0.5 rounded-lg border border-stone-200">
+                {(
+                  [
+                    { id: 'lead', label: 'Lead' },
+                    { id: 'shopper', label: 'Shopper' },
+                    { id: 'dispatcher', label: 'Dispatch' },
+                  ] as const
+                ).map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => handleSwitchRole(r.id)}
+                    className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      staffRole === r.id
+                        ? 'bg-[#0f3e2e] text-white'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-[#EBF4EE] text-[#0f3e2e] border border-emerald-200">
+              Assigned Role: {roleMeta.title}
+            </span>
+          )}
         </header>
 
         {/* Main Workspace Canvas */}
@@ -1074,16 +1158,10 @@ export const AdminDashboard: React.FC = () => {
                           )}
                           {o.orderStatus === 'out_for_delivery' && (
                             <button
-                              onClick={() =>
-                                updateOrderStatus(
-                                  o.id,
-                                  'delivered',
-                                  `Order delivered safely to ${o.customer.name} in ${o.customer.district}`
-                                )
-                              }
+                              onClick={() => openDeliveryPinModal(o)}
                               className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3 py-1.5 rounded-lg font-bold"
                             >
-                              Mark Delivered
+                              Verify PIN &amp; Deliver
                             </button>
                           )}
                         </div>
@@ -1252,8 +1330,101 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
 
-              {/* Orders Table with Full Expandable Dropdown Pattern */}
-              <div className="border border-stone-200 rounded-2xl overflow-x-auto">
+              {/* Mobile Field Cards for Shoppers & Riders on Phones (Zero Horizontal Scroll!) */}
+              <div className="md:hidden space-y-3 text-xs">
+                {filteredAdminOrders.length === 0 ? (
+                  <p className="text-center text-stone-400 py-6">No orders match your current search or filter.</p>
+                ) : (
+                  filteredAdminOrders.map((o) => {
+                    const isOrderExpanded = Boolean(expandedOrderIds[o.id]);
+                    return (
+                      <div key={o.id} className="rounded-xl border border-stone-200 bg-white overflow-hidden">
+                        <div className="p-3.5 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="font-mono font-bold text-stone-900">{o.orderNumber}</p>
+                              <p className="font-semibold text-stone-700">{o.customer.name} &middot; {o.customer.district}</p>
+                              <p className="text-[11px] text-stone-500">{o.items.length} items &middot; ₦{o.total.toLocaleString()}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleOrderDropdown(o.id)}
+                              className="bg-[#EBF4EE] text-[#0f3e2e] font-bold px-2.5 py-1.5 rounded-lg text-[11px] inline-flex items-center gap-1 shrink-0"
+                            >
+                              <span>{isOrderExpanded ? 'Hide' : 'Details'}</span>
+                              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOrderExpanded ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+
+                          <select
+                            value={o.orderStatus}
+                            onChange={(e) => {
+                              const next = e.target.value as OrderStatus;
+                              if (next === 'delivered') {
+                                openDeliveryPinModal(o);
+                                return;
+                              }
+                              updateOrderStatus(o.id, next, FRIENDLY_ORDER_NOTES[next] || 'Order status updated.');
+                            }}
+                            className="w-full text-xs p-2 rounded-lg border border-stone-300 font-bold text-stone-800 bg-[#FAF8F4]"
+                          >
+                            <option value="order_received">Order Received</option>
+                            <option value="payment_confirmed">Payment Confirmed</option>
+                            <option value="shopping_in_progress">Shopping in Progress</option>
+                            <option value="checked_and_packed">Checked &amp; Packed</option>
+                            <option value="awaiting_dispatch">Awaiting Dispatch</option>
+                            <option value="out_for_delivery">Out for Delivery</option>
+                            <option value="delivered">Delivered (Verify PIN)</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openRiderAndSourcingModal(o)}
+                              className="bg-[#0f3e2e] text-white font-bold py-2 rounded-lg text-[11px]"
+                            >
+                              {o.assignedRider ? 'Edit Rider' : 'Assign Rider'}
+                            </button>
+                            <a
+                              href={`tel:${o.customer.phone}`}
+                              className="bg-stone-100 text-stone-800 font-bold py-2 rounded-lg text-[11px] text-center inline-flex items-center justify-center gap-1"
+                            >
+                              <Phone className="w-3 h-3 text-[#0f3e2e]" />
+                              <span>Call Customer</span>
+                            </a>
+                          </div>
+                        </div>
+
+                        {isOrderExpanded && (
+                          <div className="border-t border-stone-200 bg-[#FAF8F4] p-3.5 space-y-2.5 text-[11px]">
+                            <p className="font-bold text-[#0f3e2e] uppercase text-[10px]">Items ({o.items.length})</p>
+                            <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100">
+                              {o.items.map((it) => (
+                                <div key={it.id} className="px-2.5 py-2 flex justify-between gap-2">
+                                  <span><strong>{it.productName}</strong> ({it.variantName} × {it.quantity})</span>
+                                  <span className="font-bold text-[#0f3e2e] shrink-0 num">₦{it.subtotal.toLocaleString()}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <p className="text-stone-700">
+                              <strong>Address:</strong> {o.customer.address}, {o.customer.district}
+                            </p>
+                            {o.customer.deliveryInstructions && (
+                              <p className="p-2 rounded bg-amber-50 border border-amber-200 text-amber-950">
+                                <strong>Instructions:</strong> {o.customer.deliveryInstructions}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop Orders Table with Full Expandable Dropdown Pattern */}
+              <div className="hidden md:block border border-stone-200 rounded-2xl overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
@@ -1776,7 +1947,105 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div className="border border-stone-200 rounded-2xl overflow-x-auto">
+              {/* Mobile Field Cards for Shoppers Pricing Custom Lists on Phones */}
+              <div className="md:hidden space-y-3 text-xs">
+                {filteredCustomRequests.length === 0 ? (
+                  <p className="text-center text-stone-400 py-6">No custom shopping lists match your filter.</p>
+                ) : (
+                  filteredCustomRequests.map((req) => {
+                    const isListExpanded = Boolean(expandedListIds[req.id]);
+                    return (
+                      <div
+                        key={req.id}
+                        className={`rounded-xl border overflow-hidden ${
+                          req.hasUnreadEdit
+                            ? 'border-[#E67E22] bg-amber-50/40'
+                            : 'border-stone-200 bg-white'
+                        }`}
+                      >
+                        <div className="p-3.5 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-bold text-stone-900">{req.requestNumber}</span>
+                                {req.hasUnreadEdit && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#E67E22] text-white text-[9px] font-extrabold uppercase animate-pulse">
+                                    Edited #{req.editCount || 1}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-semibold text-stone-700 mt-0.5">{req.customerName} &middot; {req.district}</p>
+                              <p className="text-[11px] text-stone-500">{req.items.length} items &middot; {req.status.replace(/_/g, ' ')}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleCustomListDropdown(req.id)}
+                              className="bg-[#EBF4EE] text-[#0f3e2e] font-bold px-2.5 py-1.5 rounded-lg text-[11px] inline-flex items-center gap-1 shrink-0"
+                            >
+                              <span>{isListExpanded ? 'Hide' : 'View List'}</span>
+                              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isListExpanded ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openCustomStageModal(req)}
+                              className="bg-amber-100 text-amber-950 border border-amber-300 font-bold py-2 rounded-lg text-[11px]"
+                            >
+                              Update Stage
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openQuotationBuilder(req)}
+                              className="bg-[#0f3e2e] text-white font-bold py-2 rounded-lg text-[11px]"
+                            >
+                              {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isListExpanded && (
+                          <div className="border-t border-stone-200 bg-[#FAF8F4] p-3.5 space-y-2.5 text-[11px]">
+                            <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100">
+                              {req.items.map((it, idx) => (
+                                <div key={it.id} className="px-2.5 py-2 flex justify-between gap-2">
+                                  <span>
+                                    <strong>{idx + 1}. {it.foodstuffName}</strong>
+                                    {it.qualityVariety ? ` (${it.qualityVariety})` : ''}
+                                  </span>
+                                  <span className="font-bold text-[#0f3e2e] shrink-0">{it.quantity} {it.unit}</span>
+                                </div>
+                              ))}
+                            </div>
+                            {hasAttachedPhoto(req.attachedPhotoUrl) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewPhotoModal({
+                                    url: req.attachedPhotoUrl!,
+                                    requestNumber: req.requestNumber,
+                                    customerName: req.customerName,
+                                    district: req.district,
+                                  })
+                                }
+                                className="w-full py-2 rounded-lg bg-[#EBF4EE] text-[#0f3e2e] font-bold border border-emerald-200"
+                              >
+                                View Attached Handwritten Photo
+                              </button>
+                            )}
+                            <p className="text-stone-700">
+                              <strong>Deliver to:</strong> {req.deliveryAddress}, {req.district} ({req.phone})
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="hidden md:block border border-stone-200 rounded-2xl overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
@@ -2433,8 +2702,66 @@ export const AdminDashboard: React.FC = () => {
                 </p>
               </div>
 
-              {/* Delivery Table */}
-              <div className="border border-stone-200 rounded-2xl overflow-x-auto text-xs">
+              {/* Mobile Field Rider Cards (1-Tap Call, Dispatch & PIN Delivery Verification) */}
+              <div className="md:hidden space-y-3 text-xs">
+                {orders.map((o) => {
+                  const isDelivered = o.orderStatus === 'delivered';
+                  const rider = o.assignedRider;
+                  return (
+                    <div key={o.id} className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-mono font-bold text-stone-900">{o.orderNumber}</p>
+                          <p className="font-semibold text-[#0f3e2e]">📍 {o.customer.district}</p>
+                          <p className="text-[11px] text-stone-600">{o.customer.name} &middot; {o.customer.address}</p>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                          isDelivered
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : o.orderStatus === 'out_for_delivery'
+                            ? 'bg-blue-100 text-blue-900'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}>
+                          {o.orderStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] text-stone-500">
+                        {rider ? `Rider: ${rider.name} (${rider.phone})` : 'No rider assigned yet'}
+                      </p>
+
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={`tel:${o.customer.phone}`}
+                          className="flex-1 bg-stone-100 text-stone-800 font-bold py-2 px-3 rounded-lg text-[11px] text-center inline-flex items-center justify-center gap-1"
+                        >
+                          <Phone className="w-3 h-3 text-[#0f3e2e]" />
+                          <span>Call Buyer</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => openRiderAndSourcingModal(o)}
+                          className="flex-1 bg-[#0f3e2e] text-white font-bold py-2 px-3 rounded-lg text-[11px]"
+                        >
+                          {rider ? 'Edit Rider' : 'Assign Rider'}
+                        </button>
+                        {o.orderStatus === 'out_for_delivery' && (
+                          <button
+                            type="button"
+                            onClick={() => openDeliveryPinModal(o)}
+                            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-xs"
+                          >
+                            Verify 4-Digit PIN &amp; Mark Delivered
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Delivery Table */}
+              <div className="hidden md:block border border-stone-200 rounded-2xl overflow-x-auto text-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
@@ -2538,16 +2865,10 @@ export const AdminDashboard: React.FC = () => {
                               )}
                               {o.orderStatus === 'out_for_delivery' && (
                                 <button
-                                  onClick={() =>
-                                    updateOrderStatus(
-                                      o.id,
-                                      'delivered',
-                                      `Order delivered safely to ${o.customer.name} in ${o.customer.district} by ${rider?.name || 'Dispatch Rider'}.`
-                                    )
-                                  }
+                                  onClick={() => openDeliveryPinModal(o)}
                                   className="bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold hover:bg-emerald-700"
                                 >
-                                  Mark Delivered
+                                  Verify PIN &amp; Deliver
                                 </button>
                               )}
                             </div>
@@ -4150,6 +4471,210 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
             </div>
+          </div>
+        )}
+
+        {/* SECTION 8: LEAD-ONLY SYSTEM ERROR LOGS LOOKUP (Paste any ERR-XXXXXXXX ID!) */}
+        {activeSection === 'error-logs' && staffRole === 'lead' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold text-stone-900">System Error Logs (Owner Only)</h2>
+                  <p className="text-xs text-stone-500">
+                    Paste any masked customer Error ID (e.g. <span className="font-mono font-bold">ERR-80351BD7</span>) to inspect the exact backend error privately.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={errorLogSearch}
+                      onChange={(e) => setErrorLogSearch(e.target.value)}
+                      placeholder="Search ERR-ID or context..."
+                      className="pl-8 pr-3 py-2 rounded-lg border border-stone-300 text-xs w-56 focus:outline-none focus:border-[#0f3e2e]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isRefreshingLogs}
+                    onClick={async () => {
+                      setIsRefreshingLogs(true);
+                      await refreshErrorLogs();
+                      setIsRefreshingLogs(false);
+                      showToast('System error logs refreshed', 'info');
+                    }}
+                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${isRefreshingLogs ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {(() => {
+                const q = errorLogSearch.trim().toLowerCase();
+                const filteredLogs = errorLogs.filter(
+                  (l) =>
+                    !q ||
+                    l.errorId.toLowerCase().includes(q) ||
+                    l.context.toLowerCase().includes(q) ||
+                    l.rawMessage.toLowerCase().includes(q)
+                );
+
+                if (filteredLogs.length === 0) {
+                  return (
+                    <div className="p-8 rounded-xl bg-[#FAF8F4] border border-stone-200 text-center text-xs text-stone-500">
+                      {errorLogs.length === 0
+                        ? 'No system errors logged — all operations running cleanly.'
+                        : `No error logs matching "${errorLogSearch}".`}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {filteredLogs.map((log) => (
+                      <div
+                        key={log.errorId}
+                        className="p-4 rounded-xl border border-stone-200 bg-[#FAF8F4] space-y-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-extrabold text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded">
+                              {log.errorId}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-[#0f3e2e] bg-[#EBF4EE] px-2 py-0.5 rounded">
+                              {log.context}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-stone-400 num">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="font-semibold text-stone-900 break-words">{log.rawMessage}</p>
+                        {log.details && Object.keys(log.details).length > 0 && (
+                          <pre className="p-2.5 rounded-lg bg-white border border-stone-200 text-[10px] text-stone-600 overflow-x-auto font-mono">
+                            {JSON.stringify(log.details, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+
+        {/* GLOBAL MODAL 4: 4-DIGIT DELIVERY CONFIRMATION PIN VERIFICATION */}
+        {orderForPinDelivery && (
+          <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <form
+              onSubmit={handleConfirmPinDelivery}
+              className="bg-white rounded-2xl w-full max-w-md p-6 space-y-4 border border-stone-200 shadow-2xl text-xs"
+            >
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-200">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#C85A17]">
+                    Proof of Delivery Verification
+                  </p>
+                  <h3 className="text-base font-extrabold text-[#0f3e2e] mt-0.5">
+                    Confirm Handover: {orderForPinDelivery.orderNumber}
+                  </h3>
+                  <p className="text-stone-500 mt-0.5">
+                    {orderForPinDelivery.customer.name} &middot; {orderForPinDelivery.customer.district}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOrderForPinDelivery(null)}
+                  className="p-1.5 rounded-full hover:bg-stone-100 text-stone-500"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {!pinOverrideMode ? (
+                <div className="space-y-2">
+                  <label className="block font-bold text-stone-800">
+                    Enter Customer&apos;s 4-Digit Delivery PIN:
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    autoFocus
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      setPinError(null);
+                    }}
+                    placeholder="e.g. 4829"
+                    className="w-full text-center font-mono text-2xl font-extrabold tracking-[0.4em] p-3 rounded-xl border-2 border-stone-300 focus:border-[#0f3e2e] focus:outline-none"
+                  />
+                  <p className="text-[11px] text-stone-500">
+                    The customer sees this 4-digit PIN on their live order tracker and shares it at doorstep delivery.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <label className="block font-bold text-amber-900">
+                    Lead Manager Override Note (Required):
+                  </label>
+                  <input
+                    type="text"
+                    value={pinOverrideReason}
+                    onChange={(e) => {
+                      setPinOverrideReason(e.target.value);
+                      setPinError(null);
+                    }}
+                    placeholder="e.g. Confirmed delivery directly with customer by phone"
+                    className="w-full p-2.5 rounded-xl border border-amber-300 focus:border-[#0f3e2e] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {pinError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                  {pinError}
+                </div>
+              )}
+
+              {isOwnerAdmin && (
+                <label className="flex items-center gap-2 text-[11px] text-stone-600 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={pinOverrideMode}
+                    onChange={(e) => {
+                      setPinOverrideMode(e.target.checked);
+                      setPinError(null);
+                    }}
+                    className="rounded accent-[#0f3e2e]"
+                  />
+                  <span>Lead Manager phone-verified override (if customer cannot access PIN)</span>
+                </label>
+              )}
+
+              <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOrderForPinDelivery(null)}
+                  className="px-4 py-2 rounded-lg text-stone-600 hover:bg-stone-100 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-5 py-2.5 rounded-lg inline-flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                  <span>{pinOverrideMode ? 'Confirm Override Delivery' : 'Verify PIN & Mark Delivered'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         )}
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
 import {
   Package,
@@ -478,6 +479,23 @@ export const AccountPage: React.FC = () => {
                 </a>
               )}
             </div>
+
+            {/* 4-Digit Proof-of-Delivery Confirmation PIN (Customer shares ONLY at physical handover) */}
+            {!['cancelled', 'refunded'].includes(order.orderStatus) && (
+              <div className="mt-3 pt-3 border-t border-stone-200/80 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#C85A17]">
+                    Delivery Confirmation PIN
+                  </p>
+                  <p className="text-[11px] text-stone-600 leading-snug mt-0.5">
+                    Share this 4-digit code with the rider <strong>only when your basket arrives</strong>.
+                  </p>
+                </div>
+                <span className="font-mono text-base font-extrabold tracking-[0.22em] bg-[#0f3e2e] text-white px-3.5 py-1.5 rounded-lg shrink-0 select-all">
+                  {getOrderDeliveryPin(order)}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
