@@ -172,6 +172,7 @@ interface AppContextType {
     deliveryAddress: string;
     district: string;
     additionalInstructions?: string;
+    attachedPhotoUrl?: string;
     marketingOptIn?: boolean;
     items: { foodstuffName: string; quantity: string; unit: string; qualityVariety?: string; notes?: string }[];
   }) => CustomShoppingRequest;
@@ -1626,6 +1627,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deliveryAddress: string;
     district: string;
     additionalInstructions?: string;
+    attachedPhotoUrl?: string;
     marketingOptIn?: boolean;
     items: { foodstuffName: string; quantity: string; unit: string; qualityVariety?: string; notes?: string }[];
   }) => {
@@ -1649,12 +1651,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deliveryAddress: data.deliveryAddress,
       district: data.district,
       additionalInstructions: data.additionalInstructions,
+      attachedPhotoUrl: data.attachedPhotoUrl || undefined,
       status: 'submitted',
       statusHistory: [
         {
           status: 'submitted',
           timestamp: nowIso,
-          note: `Custom shopping list submitted (${data.items.length} item${data.items.length === 1 ? '' : 's'}) for ${data.district}.`,
+          note: `Custom shopping list submitted (${data.items.length} item${data.items.length === 1 ? '' : 's'}${data.attachedPhotoUrl ? ' + list photo attached' : ''}) for ${data.district}.`,
         },
       ],
       items: data.items.map((it, idx) => ({
@@ -1676,7 +1679,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deliveryInstructions: data.additionalInstructions || prev?.deliveryInstructions,
       marketingOptIn: data.marketingOptIn ?? prev?.marketingOptIn ?? true,
     }));
-    saveCustomRequest(newReq).catch(() => { /* Supabase sync error handled */ });
+    saveCustomRequest(newReq)
+      .then((savedOk) => {
+        if (savedOk) {
+          try {
+            broadcastRef.current?.postMessage({ type: 'SYNC_REQUEST' });
+          } catch { /* ignore */ }
+        }
+      })
+      .catch(() => { /* Supabase sync error handled */ });
     recordCustomerActivityInDb({
       name: data.customerName,
       phone: data.phone,

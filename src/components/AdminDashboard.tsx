@@ -310,6 +310,14 @@ export const AdminDashboard: React.FC = () => {
   const [stageUpdateStatus, setStageUpdateStatus] = useState<CustomListStatus>('under_review');
   const [stageUpdateNote, setStageUpdateNote] = useState<string>('');
 
+  // Full-screen lightbox for viewing customer-uploaded handwritten custom list photos
+  const [previewPhotoModal, setPreviewPhotoModal] = useState<{
+    url: string;
+    requestNumber: string;
+    customerName: string;
+    district: string;
+  } | null>(null);
+
   // Live watcher: instantly alert shopper even while viewing/quoting if customer edits a list!
   const prevListEditSignatureRef = useRef<Record<string, string>>({});
   const [liveEditedModalNotice, setLiveEditedModalNotice] = useState<string | null>(null);
@@ -1111,7 +1119,7 @@ export const AdminDashboard: React.FC = () => {
                   {customRequests.slice(0, 3).map(req => (
                     <div key={req.id} className="py-3 flex items-center justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-stone-900">{req.requestNumber}</span>
                           <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded">
                             {req.status}
@@ -1120,6 +1128,23 @@ export const AdminDashboard: React.FC = () => {
                             <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E67E22] text-white animate-pulse">
                               EDITED
                             </span>
+                          )}
+                          {req.attachedPhotoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewPhotoModal({
+                                  url: req.attachedPhotoUrl!,
+                                  requestNumber: req.requestNumber,
+                                  customerName: req.customerName,
+                                  district: req.district,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0f3e2e] bg-[#EBF4EE] hover:bg-[#dceee2] px-2 py-0.5 rounded border border-emerald-200"
+                            >
+                              <ImageIcon className="w-3 h-3 text-[#E67E22]" />
+                              <span>Photo</span>
+                            </button>
                           )}
                         </div>
                         <p className="text-stone-500 text-[11px] mt-0.5">
@@ -1521,11 +1546,37 @@ export const AdminDashboard: React.FC = () => {
                           <p className="text-stone-500">{req.phone}</p>
                           <p className="text-[#0f3e2e] font-semibold">📍 {req.district}</p>
                         </td>
-                        <td className="p-3 max-w-xs">
-                          <p className="font-bold text-stone-800">{req.items.length} items</p>
-                          <p className="text-[11px] text-stone-500 line-clamp-2">
-                            {req.items.map(i => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
-                          </p>
+                        <td className="p-3 max-w-xs space-y-2">
+                          <div>
+                            <p className="font-bold text-stone-800">{req.items.length} items</p>
+                            <p className="text-[11px] text-stone-500 line-clamp-2">
+                              {req.items.map(i => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
+                            </p>
+                          </div>
+                          {req.attachedPhotoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewPhotoModal({
+                                  url: req.attachedPhotoUrl!,
+                                  requestNumber: req.requestNumber,
+                                  customerName: req.customerName,
+                                  district: req.district,
+                                })
+                              }
+                              className="inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-[#EBF4EE] hover:bg-[#dceee2] border border-emerald-200 text-[#0f3e2e] transition-colors text-left"
+                            >
+                              <img
+                                src={req.attachedPhotoUrl}
+                                alt={`List photo for ${req.requestNumber}`}
+                                className="w-9 h-9 rounded-lg object-cover border border-emerald-300 shrink-0 bg-white"
+                              />
+                              <span className="text-[11px] font-bold leading-tight">
+                                View List Photo
+                                <span className="block text-[9px] font-medium text-emerald-800">Click to zoom</span>
+                              </span>
+                            </button>
+                          )}
                         </td>
                         <td className="p-3 max-w-xs">
                           <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -1639,18 +1690,119 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   )}
 
+                  {/* CUSTOMER ATTACHED HANDWRITTEN LIST PHOTO (Side-by-side reference while quoting!) */}
+                  {latestQuotingReq.attachedPhotoUrl && (
+                    <div className="p-4 rounded-2xl bg-[#FAF8F4] border border-stone-200 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                          <ImageIcon className="w-4 h-4 text-[#E67E22]" />
+                          <span>Customer Attached List Photo</span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewPhotoModal({
+                              url: latestQuotingReq.attachedPhotoUrl!,
+                              requestNumber: latestQuotingReq.requestNumber,
+                              customerName: latestQuotingReq.customerName,
+                              district: latestQuotingReq.district,
+                            })
+                          }
+                          className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-emerald-200" />
+                          <span>Zoom Full Screen</span>
+                        </button>
+                      </div>
+                      <div className="bg-white rounded-xl border border-stone-200 p-2 flex justify-center">
+                        <img
+                          src={latestQuotingReq.attachedPhotoUrl}
+                          alt={`Handwritten list photo for ${latestQuotingReq.requestNumber}`}
+                          onClick={() =>
+                            setPreviewPhotoModal({
+                              url: latestQuotingReq.attachedPhotoUrl!,
+                              requestNumber: latestQuotingReq.requestNumber,
+                              customerName: latestQuotingReq.customerName,
+                              district: latestQuotingReq.district,
+                            })
+                          }
+                          className="max-h-72 w-auto rounded-lg object-contain cursor-zoom-in"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {/* Pricing Items Table */}
                   <div className="space-y-2 text-xs">
-                    <p className="font-bold text-stone-800 uppercase tracking-wider">Itemize Foodstuff Prices (₦):</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-stone-800 uppercase tracking-wider">Itemize Foodstuff Prices (₦):</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQuoteItems((prev) => [
+                            ...prev,
+                            {
+                              id: `qi-new-${Date.now()}`,
+                              originalRequestItemId: `manual-${Date.now()}`,
+                              foodstuffName: '',
+                              quantityRequested: '1 unit',
+                              quantityQuoted: '1 unit',
+                              unit: 'unit',
+                              unitPrice: 0,
+                              itemSubtotal: 0,
+                              availability: 'available',
+                              sourcingMarket: 'MarketBasket Abuja Network',
+                              staffComment: 'Transcribed from customer list',
+                            },
+                          ])
+                        }
+                        className="text-[#0f3e2e] hover:text-[#E67E22] font-bold inline-flex items-center gap-1 text-[11px]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Item from Photo / List</span>
+                      </button>
+                    </div>
                     
                     <div className="border border-stone-200 rounded-2xl overflow-hidden divide-y divide-stone-100">
                       {quoteItems.map((item) => (
                         <div key={item.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="flex-1">
-                            <p className="font-bold text-stone-900">{item.foodstuffName}</p>
-                            <p className="text-[11px] text-stone-500">
-                              Requested: <strong>{item.quantityRequested}</strong>
-                            </p>
+                          <div className="flex-1 space-y-1.5">
+                            <input
+                              type="text"
+                              value={item.foodstuffName}
+                              onChange={(e) =>
+                                setQuoteItems((prev) =>
+                                  prev.map((q) =>
+                                    q.id === item.id ? { ...q, foodstuffName: e.target.value } : q
+                                  )
+                                )
+                              }
+                              placeholder="Foodstuff item name..."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 focus:border-[#0f3e2e] focus:outline-none font-bold text-stone-900"
+                            />
+                            <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                              <span>Qty / Measure:</span>
+                              <input
+                                type="text"
+                                value={item.quantityQuoted}
+                                onChange={(e) => {
+                                  const nextQtyText = e.target.value;
+                                  const qtyNum = parseFloat(nextQtyText) || 1;
+                                  setQuoteItems((prev) =>
+                                    prev.map((q) =>
+                                      q.id === item.id
+                                        ? {
+                                            ...q,
+                                            quantityQuoted: nextQtyText,
+                                            itemSubtotal: q.unitPrice * qtyNum,
+                                          }
+                                        : q
+                                    )
+                                  );
+                                }}
+                                className="w-32 px-2 py-1 rounded border border-stone-200 text-stone-800 font-semibold"
+                              />
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-2">
@@ -1661,9 +1813,19 @@ export const AdminDashboard: React.FC = () => {
                               onChange={(e) => handleUpdateQuoteItemPrice(item.id, Number(e.target.value))}
                               className="w-24 p-1.5 border border-stone-300 rounded-lg text-right font-bold text-stone-900"
                             />
-                            <span className="font-black text-sm text-[#0f3e2e] min-w-[70px] text-right">
+                            <span className="font-black text-sm text-[#0f3e2e] min-w-[70px] text-right num">
                               ₦{item.itemSubtotal.toLocaleString()}
                             </span>
+                            {quoteItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setQuoteItems((prev) => prev.filter((q) => q.id !== item.id))}
+                                className="p-1 text-stone-400 hover:text-rose-600"
+                                title="Remove line item"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -3248,6 +3410,44 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
 
+              {latestStageReq.attachedPhotoUrl && (
+                <div className="p-3 rounded-xl bg-[#FAF8F4] border border-stone-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={latestStageReq.attachedPhotoUrl}
+                      alt={`Attached list for ${latestStageReq.requestNumber}`}
+                      onClick={() =>
+                        setPreviewPhotoModal({
+                          url: latestStageReq.attachedPhotoUrl!,
+                          requestNumber: latestStageReq.requestNumber,
+                          customerName: latestStageReq.customerName,
+                          district: latestStageReq.district,
+                        })
+                      }
+                      className="w-14 h-14 rounded-lg object-cover border border-stone-200 cursor-zoom-in shrink-0 bg-white"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#0f3e2e]">Handwritten List Photo Attached</p>
+                      <p className="text-[11px] text-stone-500">Tap to open full-screen view</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewPhotoModal({
+                        url: latestStageReq.attachedPhotoUrl!,
+                        requestNumber: latestStageReq.requestNumber,
+                        customerName: latestStageReq.customerName,
+                        district: latestStageReq.district,
+                      })
+                    }
+                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shrink-0"
+                  >
+                    View Photo
+                  </button>
+                </div>
+              )}
+
               {/* Stage Selector Pills */}
               <div className="space-y-2">
                 <label className="block font-bold text-stone-800 uppercase tracking-wider">
@@ -3349,6 +3549,45 @@ export const AdminDashboard: React.FC = () => {
                   <Send className="w-4 h-4 text-emerald-300" />
                   <span>Send Live Stage Update</span>
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* GLOBAL MODAL 3: FULL-SCREEN CUSTOM LIST PHOTO VIEWER */}
+        {previewPhotoModal && (
+          <div
+            className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPreviewPhotoModal(null)}
+          >
+            <div
+              className="bg-white rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-stone-700"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 bg-[#0f3e2e] text-white flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300">
+                    Customer Handwritten List Photo
+                  </p>
+                  <p className="text-sm font-extrabold truncate">
+                    {previewPhotoModal.requestNumber} &middot; {previewPhotoModal.customerName} ({previewPhotoModal.district})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPhotoModal(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
+                  aria-label="Close photo preview"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-auto bg-stone-950 p-4 flex items-center justify-center">
+                <img
+                  src={previewPhotoModal.url}
+                  alt={`Shopping list photo for ${previewPhotoModal.requestNumber}`}
+                  className="max-w-full max-h-[75vh] object-contain rounded-lg shadow-lg"
+                />
               </div>
             </div>
           </div>

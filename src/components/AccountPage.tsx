@@ -860,6 +860,28 @@ export const AccountPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Attached Handwritten List Photo (if customer uploaded one) */}
+            {req.attachedPhotoUrl && (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  Attached List Photo
+                </p>
+                <div className="bg-white rounded-lg border border-stone-200 p-2.5 flex items-center gap-3">
+                  <img
+                    src={req.attachedPhotoUrl}
+                    alt={`Uploaded shopping list for ${req.requestNumber}`}
+                    className="w-20 h-20 rounded-lg object-cover border border-stone-200 shrink-0 bg-stone-100"
+                  />
+                  <div className="text-xs space-y-0.5 min-w-0">
+                    <p className="font-bold text-[#0f3e2e]">Photo shared with shopper</p>
+                    <p className="text-[11px] text-stone-500">
+                      Our Abuja personal shopper can view this image directly while preparing your quote.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Live Order Desk Updates */}
             {req.statusHistory && req.statusHistory.length > 0 && (
               <div className="space-y-1.5">

@@ -974,10 +974,10 @@ BEGIN
     RAISE EXCEPTION 'Unsupported Abuja delivery district: %', COALESCE(p_district, '');
   END IF;
 
-  -- 3. Generate authoritative high-entropy order ID & number (prevents enumeration)
+  -- 3. Generate authoritative high-entropy order ID & number (uses built-in pg_catalog gen_random_uuid)
   v_customer_id := auth.uid();
-  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || encode(gen_random_bytes(4), 'hex');
-  v_order_number := 'MB-ABJ-' || upper(encode(gen_random_bytes(3), 'hex'));
+  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  v_order_number := 'MB-ABJ-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   -- 4. Validate every item's quantity (whole integer >= 1) and compute prices strictly from DB
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
@@ -1166,8 +1166,8 @@ BEGIN
   v_total := v_calc_subtotal + COALESCE(v_quot.delivery_fee, 0);
 
   v_customer_id := auth.uid();
-  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || encode(gen_random_bytes(4), 'hex');
-  v_order_number := 'MB-ABJ-CL-' || upper(encode(gen_random_bytes(3), 'hex'));
+  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  v_order_number := 'MB-ABJ-CL-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   v_status_history := jsonb_build_array(
     jsonb_build_object(
@@ -1314,7 +1314,7 @@ BEGIN
     END IF;
     v_clean_items := v_clean_items || jsonb_build_array(
       jsonb_build_object(
-        'id', COALESCE(NULLIF(left(TRIM(v_item->>'id'), 64), ''), 'ri-' || encode(gen_random_bytes(4), 'hex')),
+        'id', COALESCE(NULLIF(left(TRIM(v_item->>'id'), 64), ''), 'ri-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)),
         'foodstuffName', left(TRIM(v_item->>'foodstuffName'), 120),
         'quantity', left(COALESCE(NULLIF(TRIM(v_item->>'quantity'), ''), '1'), 40),
         'unit', left(COALESCE(NULLIF(TRIM(v_item->>'unit'), ''), 'pieces'), 40),
