@@ -119,6 +119,9 @@ const mapDbRequestToAppRequest = (row: any): CustomShoppingRequest => {
     status: row.status as CustomListStatus,
     statusHistory: Array.isArray(row.status_history) ? row.status_history : [],
     linkedOrderNumber: row.linked_order_number || undefined,
+    lastEditedAt: row.last_edited_at || undefined,
+    editCount: Number(row.edit_count || 0),
+    hasUnreadEdit: Boolean(row.has_unread_edit),
     items: Array.isArray(row.items) ? row.items : [],
     quotation: latestQuote
       ? {
@@ -798,21 +801,25 @@ export const supabaseService = {
       const { data: sessionData } = await supabase.auth.getSession();
       const customerId = sessionData.session?.user?.id || null;
 
+      const safeAttachedPhoto = request.attachedPhotoUrl
+        ? sanitizeImageUrl(request.attachedPhotoUrl) || null
+        : null;
+
       const { error } = await supabase.from('custom_shopping_requests').insert({
         id: request.id,
         request_number: request.requestNumber,
         customer_id: customerId,
-        customer_name: request.customerName,
-        phone: request.phone,
-        email: request.email,
-        delivery_address: request.deliveryAddress,
+        customer_name: request.customerName.trim().slice(0, 150),
+        phone: request.phone.trim().slice(0, 40),
+        email: request.email.trim().toLowerCase().slice(0, 200),
+        delivery_address: request.deliveryAddress.trim().slice(0, 400),
         district: request.district,
-        additional_instructions: request.additionalInstructions || null,
-        attached_photo_url: request.attachedPhotoUrl || null,
-        status: request.status,
+        additional_instructions: request.additionalInstructions?.trim().slice(0, 1000) || null,
+        attached_photo_url: safeAttachedPhoto,
+        status: 'submitted',
         status_history: request.statusHistory || [],
-        linked_order_number: request.linkedOrderNumber || null,
-        items: request.items,
+        linked_order_number: null,
+        items: request.items.slice(0, 50),
       });
 
       if (error) {
@@ -840,6 +847,7 @@ export const supabaseService = {
         .update({
           status,
           status_history: statusHistory,
+          has_unread_edit: false,
         })
         .eq('id', requestId);
 
@@ -851,6 +859,65 @@ export const supabaseService = {
     } catch (err: any) {
       console.error('Exception updating custom request stage:', err);
       return { ok: false, error: err?.message };
+    }
+  },
+
+  // 10c. Customer Live Edit of Custom Shopping List (Owner-verified RPC, alerts shopper live)
+  async editCustomRequest(params: {
+    requestId: string;
+    phone: string;
+    email: string;
+    items: CustomShoppingRequest['items'];
+    additionalInstructions?: string;
+    deliveryAddress?: string;
+    district?: string;
+  }): Promise<{ ok: boolean; request?: CustomShoppingRequest; error?: string }> {
+    if (!this.isConnected() || !supabase) {
+      return { ok: false, error: 'Database is not connected.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('customer_edit_custom_request', {
+        p_request_id: params.requestId,
+        p_phone: params.phone.trim(),
+        p_email: params.email.trim().toLowerCase(),
+        p_items: params.items,
+        p_additional_instructions: params.additionalInstructions ?? null,
+        p_delivery_address: params.deliveryAddress?.trim() || null,
+        p_district: params.district || null,
+      });
+
+      if (error || !data) {
+        const masked = reportAndMaskError(
+          'custom_list.customer_edit',
+          error || 'Empty response from customer_edit_custom_request RPC',
+          'We could not save your list changes right now. Please try again shortly.'
+        );
+        return { ok: false, error: masked.userMessage };
+      }
+
+      return { ok: true, request: mapDbRequestToAppRequest(data) };
+    } catch (err: any) {
+      const masked = reportAndMaskError(
+        'custom_list.customer_edit.exception',
+        err,
+        'We could not save your list changes right now. Please try again shortly.'
+      );
+      return { ok: false, error: masked.userMessage };
+    }
+  },
+
+  // 10d. Staff Acknowledge Customer Edit Alert (clears has_unread_edit badge)
+  async acknowledgeCustomRequestEdit(requestId: string): Promise<{ ok: boolean }> {
+    if (!this.isConnected() || !supabase) return { ok: false };
+    try {
+      const { error } = await supabase
+        .from('custom_shopping_requests')
+        .update({ has_unread_edit: false })
+        .eq('id', requestId);
+      return { ok: !error };
+    } catch {
+      return { ok: false };
     }
   },
 
@@ -889,7 +956,7 @@ export const supabaseService = {
         return { ok: false, error: quotErr.message };
       }
 
-      const updatePayload: Record<string, any> = { status: 'quotation_ready' };
+      const updatePayload: Record<string, any> = { status: 'quotation_ready', has_unread_edit: false };
       if (statusHistory) {
         updatePayload.status_history = statusHistory;
       }
@@ -951,13 +1018,13 @@ export const supabaseService = {
     }
   },
 
-  // 13. Secure Customer Storefront Live Tracking (Orders by exact ID or Order Number)
+  // 13. Secure Customer Storefront Live Tracking (Orders by exact ID or Order Number, capped at 25)
   async getTrackedOrders(identifiers: string[]): Promise<Order[] | null> {
     if (!this.isConnected() || !supabase || identifiers.length === 0) return null;
 
     try {
       const { data, error } = await supabase.rpc('get_tracked_orders', {
-        p_identifiers: identifiers,
+        p_identifiers: identifiers.slice(0, 25),
       });
 
       if (error || !Array.isArray(data)) {
@@ -969,13 +1036,13 @@ export const supabaseService = {
     }
   },
 
-  // 14. Secure Customer Storefront Live Tracking (Custom Lists & Quotations)
+  // 14. Secure Customer Storefront Live Tracking (Custom Lists & Quotations, capped at 25)
   async getTrackedCustomRequests(identifiers: string[]): Promise<CustomShoppingRequest[] | null> {
     if (!this.isConnected() || !supabase || identifiers.length === 0) return null;
 
     try {
       const { data, error } = await supabase.rpc('get_tracked_custom_requests', {
-        p_identifiers: identifiers,
+        p_identifiers: identifiers.slice(0, 25),
       });
 
       if (error || !Array.isArray(data)) {
@@ -1281,6 +1348,11 @@ export const updateCustomRequestStageInDb = (
   status: CustomListStatus,
   statusHistory: NonNullable<CustomShoppingRequest['statusHistory']>
 ) => supabaseService.updateCustomRequestStage(requestId, status, statusHistory);
+export const editCustomRequestInDb = (
+  params: Parameters<typeof supabaseService.editCustomRequest>[0]
+) => supabaseService.editCustomRequest(params);
+export const acknowledgeCustomRequestEditInDb = (requestId: string) =>
+  supabaseService.acknowledgeCustomRequestEdit(requestId);
 export const saveQuotationInDb = (
   requestId: string,
   quotation: CustomQuotation,

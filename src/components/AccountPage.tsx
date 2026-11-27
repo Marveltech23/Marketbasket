@@ -17,6 +17,12 @@ import {
   ChevronUp,
   ArrowRight,
   Clock,
+  Edit3,
+  Plus,
+  Trash2,
+  X,
+  RefreshCw,
+  HelpCircle,
 } from 'lucide-react';
 
 const ORDER_STEPS: { key: OrderStatus; label: string; shortLabel: string; desc: string }[] = [
@@ -53,6 +59,10 @@ export const AccountPage: React.FC = () => {
   const {
     orders,
     customRequests,
+    products,
+    addToCart,
+    setIsCartOpen,
+    editCustomRequest,
     setActiveQuotationForModal,
     selectedOrderForTracking,
     setSelectedOrderForTracking,
@@ -67,10 +77,28 @@ export const AccountPage: React.FC = () => {
     showToast,
     setActiveTab,
     accountInitialTab,
+    setAccountInitialTab,
   } = useApp();
 
+  // Decide which tab is primary (appears FIRST on the switch & opens first) based on user's latest activity:
+  // If user used Custom Lists most recently (or only has Lists / has a Quote Ready), Lists goes FIRST!
+  const latestOrderTime = orders[0] ? new Date(orders[0].createdAt).getTime() : 0;
+  const latestListTime = customRequests[0] ? new Date(customRequests[0].createdAt).getTime() : 0;
+  const hasReadyQuote = customRequests.some(
+    (r) => r.quotation && r.quotation.status === 'awaiting_customer_approval'
+  );
+  const listsFirst =
+    (customRequests.length > 0 && orders.length === 0) ||
+    (accountInitialTab === 'quotations' && customRequests.length > 0) ||
+    (hasReadyQuote && latestListTime >= latestOrderTime) ||
+    (latestListTime > latestOrderTime && customRequests.length > 0);
+
   const [activeAccountTab, setActiveAccountTab] = useState<'orders' | 'quotations' | 'addresses'>(
-    accountInitialTab || 'orders'
+    accountInitialTab === 'addresses'
+      ? 'addresses'
+      : listsFirst
+      ? 'quotations'
+      : 'orders'
   );
 
   // Sync tab whenever another flow navigates directly to Orders or Lists
@@ -80,26 +108,98 @@ export const AccountPage: React.FC = () => {
     }
   }, [accountInitialTab]);
 
-  // Unified Finder: Restore with Phone + Email ONLY shows when user is NOT yet recognized/restored
-  const isRecognizedUser = Boolean(customerProfile);
+  // Unified Finder: Restore with Phone + Email ONLY shows when user is NOT yet on this device (no profile & no records)
   const hasAnyRecords = orders.length > 0 || customRequests.length > 0;
-  const [isFinderOpen, setIsFinderOpen] = useState<boolean>(!isRecognizedUser && !hasAnyRecords);
+  const isRecognizedUser = Boolean(customerProfile || hasAnyRecords);
+  const [isFinderOpen, setIsFinderOpen] = useState<boolean>(!isRecognizedUser);
   const [finderMode, setFinderMode] = useState<'code' | 'restore'>(
     isRecognizedUser ? 'code' : 'restore'
   );
 
-  // Automatically hide Restore option once user is restored or recognized on this device
+  // Automatically hide Restore option once user is restored or has records on this device
   useEffect(() => {
-    if (customerProfile) {
+    if (isRecognizedUser) {
       setFinderMode('code');
       setIsFinderOpen(false);
     }
-  }, [customerProfile]);
+  }, [isRecognizedUser]);
 
   // Track by reference code state
   const [trackingCodeInput, setTrackingCodeInput] = useState('');
   const [trackingFeedback, setTrackingFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
+
+  // Live Custom List Edit Modal state (customers can edit even while shopper is viewing)
+  const [editingRequest, setEditingRequest] = useState<CustomShoppingRequest | null>(null);
+  const [editListItems, setEditListItems] = useState<CustomShoppingRequest['items']>([]);
+  const [editListInstructions, setEditListInstructions] = useState('');
+  const [editListAddress, setEditListAddress] = useState('');
+  const [editListDistrict, setEditListDistrict] = useState('');
+  const [isSavingListEdit, setIsSavingListEdit] = useState(false);
+
+  const openEditListModal = (req: CustomShoppingRequest) => {
+    setEditingRequest(req);
+    setEditListItems(req.items.map((it) => ({ ...it })));
+    setEditListInstructions(req.additionalInstructions || '');
+    setEditListAddress(req.deliveryAddress || '');
+    setEditListDistrict(req.district || selectedDistrict.name);
+  };
+
+  const handleSaveListEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRequest) return;
+    const validItems = editListItems.filter((it) => it.foodstuffName.trim().length > 0);
+    if (validItems.length === 0) {
+      showToast('Please include at least one foodstuff item.', 'warning');
+      return;
+    }
+    setIsSavingListEdit(true);
+    const res = await editCustomRequest({
+      requestId: editingRequest.id,
+      items: validItems,
+      additionalInstructions: editListInstructions,
+      deliveryAddress: editListAddress,
+      district: editListDistrict,
+    });
+    setIsSavingListEdit(false);
+    if (res.ok) {
+      setEditingRequest(null);
+    }
+  };
+
+  // One-tap Reorder after successful delivery
+  const handleReorderDeliveredOrder = (order: Order) => {
+    if (order.isCustomListOrder) {
+      setActiveTab('custom-list');
+      showToast('Start a fresh custom list or edit your previous items.', 'info');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    let addedCount = 0;
+    for (const item of order.items) {
+      const matchedProduct =
+        (item.productId && products.find((p) => p.id === item.productId)) ||
+        products.find((p) => p.name.toLowerCase() === item.productName.toLowerCase());
+      if (!matchedProduct || !matchedProduct.inStock) continue;
+      const matchedVariant =
+        matchedProduct.variants.find(
+          (v) => v.name.toLowerCase() === item.variantName.toLowerCase() && v.inStock
+        ) || matchedProduct.variants.find((v) => v.inStock);
+      if (matchedVariant) {
+        addToCart(matchedProduct, matchedVariant, item.quantity, item.instructions);
+        addedCount += 1;
+      }
+    }
+
+    if (addedCount > 0) {
+      showToast(`Added ${addedCount} ${addedCount === 1 ? 'item' : 'items'} from ${order.orderNumber} back to your basket!`, 'success');
+      setIsCartOpen(true);
+    } else {
+      showToast('Items from this past order are out of stock today — browse fresh alternatives in Shop.', 'info');
+      setActiveTab('shop');
+    }
+  };
 
   // Restore history (Phone + Email) state
   const [restorePhone, setRestorePhone] = useState('');
@@ -211,6 +311,18 @@ export const AccountPage: React.FC = () => {
     setExpandedMobileOrderId((prev) => (prev === o.id ? null : o.id));
   };
 
+  // One-tap jump from a Custom List directly to its expanded live Order Tracker (zero second click!)
+  const jumpDirectlyToOrderTracker = (order: Order) => {
+    setSelectedOrderForTracking(order);
+    setExpandedMobileOrderId(order.id);
+    setActiveAccountTab('orders');
+    setAccountInitialTab('orders');
+    setTimeout(() => {
+      const el = document.getElementById(`order-card-${order.id}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
   const toggleTimeline = (orderId: string) => {
     setExpandedTimelineIds((prev) => ({ ...prev, [orderId]: !prev[orderId] }));
   };
@@ -253,11 +365,15 @@ export const AccountPage: React.FC = () => {
             </span>
           </div>
 
-          {/* Slim Visual Progress Bar */}
+          {/* Slim Visual Progress Bar with Live Glowing Tip */}
           <div className="space-y-1.5">
-            <div className="h-2 w-full bg-stone-200 rounded-full overflow-hidden">
+            <div className="h-2.5 w-full bg-stone-200 rounded-full overflow-hidden p-0.5">
               <div
-                className="h-full bg-[#0f3e2e] rounded-full transition-all duration-500"
+                className={`h-full rounded-full transition-all duration-500 ${
+                  order.orderStatus === 'delivered'
+                    ? 'bg-[#0f3e2e]'
+                    : 'bg-gradient-to-r from-[#0f3e2e] via-emerald-600 to-[#E67E22]'
+                }`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -270,53 +386,100 @@ export const AccountPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 2. Dispatch Rider Card (Elevated right under status for instant 1-tap Call!) */}
-        <div
-          className={`p-3.5 rounded-xl border text-xs ${
-            order.assignedRider
-              ? 'bg-[#EBF4EE] border-emerald-200'
-              : 'bg-white border-stone-200'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                <Truck className="w-3.5 h-3.5 text-[#E67E22]" />
-                <span>Dispatch Rider</span>
-              </p>
-              {order.assignedRider ? (
-                <div className="mt-1 space-y-0.5">
-                  <p className="font-bold text-stone-900 text-sm">{order.assignedRider.name}</p>
-                  <p className="text-[11px] text-stone-600">
-                    {[order.assignedRider.vehicleType, order.assignedRider.vehiclePlate, order.assignedRider.eta ? `ETA ${order.assignedRider.eta}` : null]
-                      .filter(Boolean)
-                      .join(' · ')}
+        {/* 2. Delivered Confirmation Card OR Active Dispatch Rider Card */}
+        {order.orderStatus === 'delivered' ? (
+          <div className="p-4 rounded-xl border border-emerald-200 bg-[#EBF4EE] space-y-3 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-[#0f3e2e] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#0f3e2e]">
+                    Delivery Completed
                   </p>
-                  {order.assignedRider.dispatchNote && (
-                    <p className="text-[11px] text-emerald-900 pt-0.5">
-                      {order.assignedRider.dispatchNote}
-                    </p>
-                  )}
+                  <p className="font-bold text-stone-900 text-sm mt-0.5">
+                    Safely delivered to {order.customer.district}
+                  </p>
+                  <p className="text-[11px] text-stone-600 mt-0.5">
+                    {latestUpdate
+                      ? `${new Date(latestUpdate.timestamp).toLocaleDateString()} at ${new Date(
+                          latestUpdate.timestamp
+                        ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : 'Thank you for shopping fresh with MarketBasket Abuja.'}
+                    {order.assignedRider?.name ? ` · Rider: ${order.assignedRider.name}` : ''}
+                  </p>
                 </div>
-              ) : (
-                <p className="text-stone-500 mt-1">
-                  Rider will be assigned as soon as your basket is packed.
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleReorderDeliveredOrder(order)}
+                className="flex-1 sm:flex-none bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-emerald-200" />
+                <span>{order.isCustomListOrder ? 'New Custom List' : 'Order Again'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('contact');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="flex-1 sm:flex-none bg-white hover:bg-stone-50 text-stone-700 border border-stone-300 font-semibold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-stone-500" />
+                <span>Need Help?</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={`p-3.5 rounded-xl border text-xs ${
+              order.assignedRider
+                ? 'bg-[#EBF4EE] border-emerald-200'
+                : 'bg-white border-stone-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-[#E67E22]" />
+                  <span>Dispatch Rider</span>
                 </p>
+                {order.assignedRider ? (
+                  <div className="mt-1 space-y-0.5">
+                    <p className="font-bold text-stone-900 text-sm">{order.assignedRider.name}</p>
+                    <p className="text-[11px] text-stone-600">
+                      {[order.assignedRider.vehicleType, order.assignedRider.vehiclePlate, order.assignedRider.eta ? `ETA ${order.assignedRider.eta}` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    {order.assignedRider.dispatchNote && (
+                      <p className="text-[11px] text-emerald-900 pt-0.5">
+                        {order.assignedRider.dispatchNote}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-stone-500 mt-1">
+                    Rider will be assigned as soon as your basket is packed.
+                  </p>
+                )}
+              </div>
+
+              {order.assignedRider?.phone && (
+                <a
+                  href={`tel:${order.assignedRider.phone}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-3.5 py-2.5 rounded-lg inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-200" />
+                  <span>Call Rider</span>
+                </a>
               )}
             </div>
-
-            {order.assignedRider?.phone && (
-              <a
-                href={`tel:${order.assignedRider.phone}`}
-                onClick={(e) => e.stopPropagation()}
-                className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-3.5 py-2.5 rounded-lg inline-flex items-center gap-1.5 shrink-0 transition-colors"
-              >
-                <Phone className="w-3.5 h-3.5 text-emerald-200" />
-                <span>Call Rider</span>
-              </a>
-            )}
           </div>
-        </div>
+        )}
 
         {/* 3. Full 7-Step Timeline (Collapsible on Mobile to avoid vertical clutter) */}
         <div className="border-t border-stone-200/80 pt-3">
@@ -435,13 +598,17 @@ export const AccountPage: React.FC = () => {
     const isSelected = selectedOrder?.id === o.id;
     const isMobileExpanded = expandedMobileOrderId === o.id;
     const isDelivered = o.orderStatus === 'delivered';
+    const isActiveOrder = !['delivered', 'cancelled', 'refunded'].includes(o.orderStatus);
     const currentStep = ORDER_STEPS[Math.max(0, getStepIndex(o.orderStatus))] || ORDER_STEPS[0];
 
     return (
       <div
+        id={`order-card-${o.id}`}
         key={o.id}
-        className={`rounded-xl border overflow-hidden transition-colors bg-white ${
-          isSelected || isMobileExpanded
+        className={`rounded-xl border overflow-hidden transition-all bg-white scroll-mt-24 ${
+          isActiveOrder
+            ? 'border-[#0f3e2e] active-activity-glow'
+            : isSelected || isMobileExpanded
             ? 'border-[#0f3e2e] ring-1 ring-[#0f3e2e]/20'
             : 'border-stone-200 hover:border-stone-300'
         }`}
@@ -453,7 +620,15 @@ export const AccountPage: React.FC = () => {
           className="w-full text-left p-4 hover:bg-[#FAF8F4]/70 focus:outline-none transition-colors"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs font-bold text-stone-900">{o.orderNumber}</span>
+            <span className="font-mono text-xs font-bold text-stone-900 flex items-center gap-2">
+              {isActiveOrder && (
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600" />
+                </span>
+              )}
+              <span>{o.orderNumber}</span>
+            </span>
             <span
               className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded shrink-0 ${
                 isDelivered
@@ -513,28 +688,53 @@ export const AccountPage: React.FC = () => {
       ? orders.find((o) => o.orderNumber === req.linkedOrderNumber)
       : orders.find((o) => o.quotationId && o.quotationId === req.quotation?.id);
 
+    const isActiveList = req.status !== 'declined' && (!isApproved || Boolean(linkedOrder && linkedOrder.orderStatus !== 'delivered'));
+
     return (
       <div
         key={req.id}
-        className={`rounded-xl border overflow-hidden bg-white transition-colors ${
+        className={`rounded-xl border overflow-hidden bg-white transition-all ${
           isAwaitingApproval
-            ? 'border-[#E67E22] ring-1 ring-[#E67E22]/25'
+            ? 'border-[#E67E22] active-action-glow'
+            : isActiveList
+            ? 'border-[#0f3e2e] active-activity-glow'
             : isExpanded
             ? 'border-[#0f3e2e]'
             : 'border-stone-200'
         }`}
       >
-        {/* Summary Card Header */}
+        {/* Summary Card Header — Tapping anywhere opens the Live List Tracker directly! */}
         <div className="p-4 sm:p-5 space-y-3">
-          <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setExpandedListId(isExpanded ? null : req.id)}
+            aria-expanded={isExpanded}
+            className="w-full text-left flex items-start justify-between gap-3 focus:outline-none"
+          >
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-bold text-stone-900">
-                  {req.requestNumber}
+                <span className="font-mono text-xs font-bold text-stone-900 flex items-center gap-2">
+                  {(isAwaitingApproval || isActiveList) && (
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                          isAwaitingApproval ? 'bg-[#E67E22]' : 'bg-emerald-400'
+                        }`}
+                      />
+                      <span
+                        className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                          isAwaitingApproval ? 'bg-[#E67E22]' : 'bg-emerald-600'
+                        }`}
+                      />
+                    </span>
+                  )}
+                  <span>{req.requestNumber}</span>
                 </span>
                 <span
                   className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                    isApproved
+                    isApproved && linkedOrder?.orderStatus === 'delivered'
+                      ? 'bg-emerald-100 text-emerald-900'
+                      : isApproved
                       ? 'bg-[#EBF4EE] text-[#0f3e2e]'
                       : isAwaitingApproval
                       ? 'bg-amber-100 text-[#C85A17]'
@@ -543,8 +743,15 @@ export const AccountPage: React.FC = () => {
                       : 'bg-stone-100 text-stone-700'
                   }`}
                 >
-                  {formatCustomStatus(req.status)}
+                  {isApproved && linkedOrder?.orderStatus === 'delivered'
+                    ? 'Delivered'
+                    : formatCustomStatus(req.status)}
                 </span>
+                {Boolean(req.editCount && req.editCount > 0) && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-[#C85A17] border border-amber-200">
+                    Edited{req.hasUnreadEdit ? ' · Shopper Notified' : ''}
+                  </span>
+                )}
               </div>
 
               <p className="text-xs text-stone-800 font-medium line-clamp-1">
@@ -558,24 +765,24 @@ export const AccountPage: React.FC = () => {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setExpandedListId(isExpanded ? null : req.id)}
+            <span
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold shrink-0 transition-colors ${
                 isExpanded
                   ? 'bg-[#0f3e2e] text-white'
-                  : 'bg-[#F4EFE6] text-stone-800 hover:bg-stone-200'
+                  : 'bg-[#EBF4EE] text-[#0f3e2e]'
               }`}
             >
-              <span>{isExpanded ? 'Hide' : 'Details'}</span>
+              <span>{isExpanded ? 'Hide' : 'Track Live'}</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
               />
-            </button>
-          </div>
+            </span>
+          </button>
 
-          {/* One Clear Action Button Directly Visible */}
-          {(isAwaitingApproval || (isApproved && linkedOrder)) && (
+          {/* Clear Action Buttons Directly Visible (Edit List even while being viewed by shopper, Review Quote, or Jump to Live Order Tracker!) */}
+          {(isAwaitingApproval ||
+            (isApproved && linkedOrder) ||
+            ['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status)) && (
             <div className="pt-1 flex flex-wrap gap-2">
               {hasQuotation && isAwaitingApproval && (
                 <button
@@ -587,17 +794,28 @@ export const AccountPage: React.FC = () => {
                 </button>
               )}
 
+              {['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status) && (
+                <button
+                  type="button"
+                  onClick={() => openEditListModal(req)}
+                  className="w-full sm:w-auto bg-white hover:bg-[#FAF8F4] text-[#0f3e2e] border border-[#0f3e2e]/30 text-xs font-bold px-3.5 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#E67E22]" />
+                  <span>Edit List</span>
+                </button>
+              )}
+
               {isApproved && linkedOrder && (
                 <button
-                  onClick={() => {
-                    setSelectedOrderForTracking(linkedOrder);
-                    setExpandedMobileOrderId(linkedOrder.id);
-                    setActiveAccountTab('orders');
-                  }}
+                  onClick={() => jumpDirectlyToOrderTracker(linkedOrder)}
                   className="w-full sm:w-auto bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-4 py-2.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <Truck className="w-3.5 h-3.5 text-emerald-200" />
-                  <span>Track Live Order ({linkedOrder.orderNumber})</span>
+                  <span>
+                    {linkedOrder.orderStatus === 'delivered'
+                      ? `View Delivered Receipt (${linkedOrder.orderNumber})`
+                      : `Open Live Order Tracker (${linkedOrder.orderNumber})`}
+                  </span>
                 </button>
               )}
             </div>
@@ -734,55 +952,101 @@ export const AccountPage: React.FC = () => {
           </div>
         )}
 
-        {/* 3. Full-Width 3-Tab Segmented Switcher (Fits 100% on Every Phone Screen — Zero Horizontal Scrolling) */}
+        {/* 3. Smart-Ordered 3-Tab Segmented Switcher (Lists goes FIRST if user used Lists; Orders goes FIRST if user used Orders!) */}
         <div
           role="tablist"
-          className="grid grid-cols-3 bg-[#EFECE4] p-1 rounded-xl border border-stone-200/90 text-xs font-bold"
+          className="grid grid-cols-3 bg-[#EFECE4] p-1 rounded-xl border border-stone-200/90 text-[11px] sm:text-xs font-bold"
         >
-          <button
-            role="tab"
-            aria-selected={activeAccountTab === 'orders'}
-            onClick={() => setActiveAccountTab('orders')}
-            className={`py-2.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
-              activeAccountTab === 'orders'
-                ? 'bg-white text-[#0f3e2e] shadow-xs'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate num">Orders ({orders.length})</span>
-          </button>
+          {(listsFirst
+            ? (['quotations', 'orders', 'addresses'] as const)
+            : (['orders', 'quotations', 'addresses'] as const)
+          ).map((tabKey) => {
+            if (tabKey === 'orders') {
+              return (
+                <button
+                  key="orders"
+                  role="tab"
+                  aria-selected={activeAccountTab === 'orders'}
+                  onClick={() => {
+                    setActiveAccountTab('orders');
+                    setAccountInitialTab('orders');
+                  }}
+                  className={`relative py-2.5 px-1.5 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                    activeAccountTab === 'orders'
+                      ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <Package className="w-3.5 h-3.5 shrink-0" />
+                  <span className="whitespace-nowrap num">Orders ({orders.length})</span>
+                  {activeOrders.length > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    />
+                  )}
+                </button>
+              );
+            }
 
-          <button
-            role="tab"
-            aria-selected={activeAccountTab === 'quotations'}
-            onClick={() => setActiveAccountTab('quotations')}
-            className={`relative py-2.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
-              activeAccountTab === 'quotations'
-                ? 'bg-white text-[#0f3e2e] shadow-xs'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-          >
-            <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate num">Lists ({customRequests.length})</span>
-            {readyQuoteRequests.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-[#E67E22] shrink-0" />
-            )}
-          </button>
+            if (tabKey === 'quotations') {
+              const hasActiveLists = customRequests.some((r) => {
+                if (r.status === 'declined') return false;
+                if (r.status !== 'approved' && r.quotation?.status !== 'approved_and_paid') return true;
+                const linked = r.linkedOrderNumber
+                  ? orders.find((o) => o.orderNumber === r.linkedOrderNumber)
+                  : orders.find((o) => o.quotationId && o.quotationId === r.quotation?.id);
+                return Boolean(linked && linked.orderStatus !== 'delivered');
+              });
+              return (
+                <button
+                  key="quotations"
+                  role="tab"
+                  aria-selected={activeAccountTab === 'quotations'}
+                  onClick={() => {
+                    setActiveAccountTab('quotations');
+                    setAccountInitialTab('quotations');
+                  }}
+                  className={`relative py-2.5 px-1.5 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                    activeAccountTab === 'quotations'
+                      ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                  <span className="whitespace-nowrap num">Lists ({customRequests.length})</span>
+                  {readyQuoteRequests.length > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E67E22] animate-ping"
+                    />
+                  ) : hasActiveLists ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    />
+                  ) : null}
+                </button>
+              );
+            }
 
-          <button
-            role="tab"
-            aria-selected={activeAccountTab === 'addresses'}
-            onClick={() => setActiveAccountTab('addresses')}
-            className={`py-2.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
-              activeAccountTab === 'addresses'
-                ? 'bg-white text-[#0f3e2e] shadow-xs'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-          >
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">My Details</span>
-          </button>
+            return (
+              <button
+                key="addresses"
+                role="tab"
+                aria-selected={activeAccountTab === 'addresses'}
+                onClick={() => setActiveAccountTab('addresses')}
+                className={`py-2.5 px-1.5 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                  activeAccountTab === 'addresses'
+                    ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span className="whitespace-nowrap">My Details</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* 4. Order Lookup Bar (Shows "Restore with Phone + Email" ONLY if user is not yet recognized/restored) */}
@@ -1085,6 +1349,215 @@ export const AccountPage: React.FC = () => {
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-200" />
                   <span>Save Delivery Details</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* LIVE EDIT CUSTOM LIST MODAL (Customers can edit even while shopper is viewing) */}
+        {editingRequest && (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5">
+            <form
+              onSubmit={handleSaveListEdit}
+              className="bg-white rounded-2xl w-full max-w-2xl border border-stone-200 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-stone-200 bg-[#FCFAF6] flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
+                    Live Edit · Shopper Notified Instantly
+                  </p>
+                  <h3 className="text-base font-extrabold text-[#0f3e2e] font-display">
+                    Edit Shopping List {editingRequest.requestNumber}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingRequest(null)}
+                  className="p-1.5 rounded-full hover:bg-stone-200/70 text-stone-500"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 leading-relaxed">
+                  {editingRequest.status === 'quotation_ready'
+                    ? 'A quotation was already sent for this list. Saving edits will immediately alert our shopper to send you a refreshed quote.'
+                    : 'You can add, remove, or change items even while our shopper is viewing your list. They will get an instant "Edited" alert.'}
+                </div>
+
+                {/* Editable Items */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold uppercase tracking-wider text-stone-600 text-[11px]">
+                      Foodstuff Items ({editListItems.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditListItems((prev) => [
+                          ...prev,
+                          {
+                            id: `ri-${Date.now()}-${prev.length}`,
+                            foodstuffName: '',
+                            quantity: '1',
+                            unit: 'paint bucket',
+                            qualityVariety: '',
+                            notes: '',
+                          },
+                        ])
+                      }
+                      className="text-[#0f3e2e] hover:text-[#E67E22] font-bold inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Item</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {editListItems.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl border border-stone-200 bg-[#FAF8F4] space-y-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            required
+                            maxLength={120}
+                            value={item.foodstuffName}
+                            onChange={(e) =>
+                              setEditListItems((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx ? { ...it, foodstuffName: e.target.value } : it
+                                )
+                              )
+                            }
+                            placeholder="Foodstuff name (e.g. Benue Yam, Fresh Tomatoes)"
+                            className="flex-1 px-3 py-2 rounded-lg border border-stone-300 bg-white font-semibold focus:outline-none focus:border-[#0f3e2e]"
+                          />
+                          {editListItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditListItems((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="p-2 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Remove item"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            required
+                            maxLength={40}
+                            value={item.quantity}
+                            onChange={(e) =>
+                              setEditListItems((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx ? { ...it, quantity: e.target.value } : it
+                                )
+                              )
+                            }
+                            placeholder="Qty (e.g. 2)"
+                            className="px-2.5 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                          />
+                          <input
+                            type="text"
+                            required
+                            maxLength={40}
+                            value={item.unit}
+                            onChange={(e) =>
+                              setEditListItems((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx ? { ...it, unit: e.target.value } : it
+                                )
+                              )
+                            }
+                            placeholder="Unit (e.g. tubers, derica)"
+                            className="px-2.5 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                          />
+                          <input
+                            type="text"
+                            maxLength={150}
+                            value={item.qualityVariety || ''}
+                            onChange={(e) =>
+                              setEditListItems((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx ? { ...it, qualityVariety: e.target.value } : it
+                                )
+                              )
+                            }
+                            placeholder="Preference (optional)"
+                            className="col-span-2 sm:col-span-1 px-2.5 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Delivery District, Address & Notes */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-200">
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">Abuja District</label>
+                    <select
+                      value={editListDistrict}
+                      onChange={(e) => setEditListDistrict(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                    >
+                      {districts.map((d) => (
+                        <option key={d.id} value={d.name}>
+                          {d.name} (₦{d.deliveryFee.toLocaleString()})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">Delivery Address</label>
+                    <input
+                      type="text"
+                      maxLength={400}
+                      value={editListAddress}
+                      onChange={(e) => setEditListAddress(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-stone-700 mb-1">
+                      Additional Shopper Instructions
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={1000}
+                      value={editListInstructions}
+                      onChange={(e) => setEditListInstructions(e.target.value)}
+                      placeholder="Any special fresh-picking or packing notes..."
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-stone-200 bg-[#FCFAF6] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingRequest(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-stone-600 hover:bg-stone-200/70"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingListEdit}
+                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                  <span>{isSavingListEdit ? 'Updating Shopper...' : 'Save Changes & Notify Shopper'}</span>
                 </button>
               </div>
             </form>

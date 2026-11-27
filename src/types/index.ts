@@ -225,6 +225,9 @@ export interface CustomShoppingRequest {
     note: string;
   }[];
   linkedOrderNumber?: string;
+  lastEditedAt?: string;
+  editCount?: number;
+  hasUnreadEdit?: boolean;
   quotation?: CustomQuotation;
 }
 

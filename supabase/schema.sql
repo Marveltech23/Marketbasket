@@ -2,8 +2,9 @@
 -- MarketBasket Abuja — Supabase PostgreSQL Database Schema
 -- ==========================================================
 
--- Enable UUID extension
+-- Enable UUID & cryptographic randomness extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- 1. PROFILES (Extends Supabase Auth users)
 CREATE TABLE IF NOT EXISTS public.profiles (
@@ -145,7 +146,26 @@ CREATE TABLE IF NOT EXISTS public.custom_shopping_requests (
 
 ALTER TABLE public.custom_shopping_requests
   ADD COLUMN IF NOT EXISTS status_history JSONB NOT NULL DEFAULT '[]'::jsonb,
-  ADD COLUMN IF NOT EXISTS linked_order_number TEXT;
+  ADD COLUMN IF NOT EXISTS linked_order_number TEXT,
+  ADD COLUMN IF NOT EXISTS last_edited_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS edit_count INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS has_unread_edit BOOLEAN NOT NULL DEFAULT false;
+
+-- Anti-DoS payload & length guards on public-insert tables (NOT VALID preserves legacy rows)
+ALTER TABLE public.custom_shopping_requests
+  DROP CONSTRAINT IF EXISTS custom_requests_payload_size_check;
+ALTER TABLE public.custom_shopping_requests
+  ADD CONSTRAINT custom_requests_payload_size_check
+  CHECK (
+    jsonb_typeof(items) = 'array'
+    AND jsonb_array_length(items) BETWEEN 1 AND 50
+    AND pg_column_size(items) <= 32768
+    AND length(customer_name) <= 150
+    AND length(phone) <= 40
+    AND length(email) <= 200
+    AND length(delivery_address) <= 400
+    AND COALESCE(length(additional_instructions), 0) <= 1000
+  ) NOT VALID;
 
 ALTER TABLE public.custom_shopping_requests
   DROP CONSTRAINT IF EXISTS custom_shopping_requests_status_check;
@@ -269,7 +289,7 @@ CREATE POLICY "Customer View Own Requests" ON public.custom_shopping_requests FO
 
 DROP POLICY IF EXISTS "Customer Insert Requests" ON public.custom_shopping_requests;
 CREATE POLICY "Customer Insert Requests" ON public.custom_shopping_requests FOR INSERT 
-  WITH CHECK (true);
+  WITH CHECK (status = 'submitted' AND linked_order_number IS NULL);
 
 DROP POLICY IF EXISTS "Staff Manage Requests" ON public.custom_shopping_requests;
 CREATE POLICY "Staff Manage Requests" ON public.custom_shopping_requests FOR UPDATE
@@ -342,7 +362,8 @@ AS $$
     '[]'::jsonb
   )
   FROM public.orders o
-  WHERE o.id = ANY(p_identifiers) OR UPPER(o.order_number) = ANY(SELECT UPPER(x) FROM unnest(p_identifiers) x);
+  WHERE COALESCE(array_length(p_identifiers, 1), 0) BETWEEN 1 AND 30
+    AND (o.id = ANY(p_identifiers) OR UPPER(o.order_number) = ANY(SELECT UPPER(x) FROM unnest(p_identifiers) x));
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_tracked_custom_requests(p_identifiers TEXT[])
@@ -367,6 +388,9 @@ AS $$
         'status', r.status,
         'status_history', r.status_history,
         'linked_order_number', r.linked_order_number,
+        'last_edited_at', r.last_edited_at,
+        'edit_count', r.edit_count,
+        'has_unread_edit', r.has_unread_edit,
         'items', r.items,
         'custom_quotations', COALESCE(
           (SELECT jsonb_agg(
@@ -397,7 +421,8 @@ AS $$
     '[]'::jsonb
   )
   FROM public.custom_shopping_requests r
-  WHERE r.id = ANY(p_identifiers) OR UPPER(r.request_number) = ANY(SELECT UPPER(x) FROM unnest(p_identifiers) x);
+  WHERE COALESCE(array_length(p_identifiers, 1), 0) BETWEEN 1 AND 30
+    AND (r.id = ANY(p_identifiers) OR UPPER(r.request_number) = ANY(SELECT UPPER(x) FROM unnest(p_identifiers) x));
 $$;
 
 CREATE OR REPLACE FUNCTION public.customer_decide_quotation(
@@ -411,15 +436,26 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+  v_updated INTEGER := 0;
 BEGIN
   IF p_decision = 'approved' THEN
     UPDATE public.custom_quotations
     SET status = 'approved_and_paid'
-    WHERE id = p_quotation_id AND request_id = p_request_id;
+    WHERE id = p_quotation_id
+      AND request_id = p_request_id
+      AND status = 'awaiting_customer_approval'
+      AND expires_at >= now();
+
+    GET DIAGNOSTICS v_updated = ROW_COUNT;
+    IF v_updated = 0 THEN
+      RETURN FALSE;
+    END IF;
 
     UPDATE public.custom_shopping_requests
     SET
       status = 'approved',
+      has_unread_edit = false,
       linked_order_number = COALESCE(p_linked_order_number, linked_order_number),
       status_history = COALESCE(status_history, '[]'::jsonb) || jsonb_build_array(
         jsonb_build_object(
@@ -433,7 +469,14 @@ BEGIN
   ELSIF p_decision = 'declined' THEN
     UPDATE public.custom_quotations
     SET status = 'declined'
-    WHERE id = p_quotation_id AND request_id = p_request_id;
+    WHERE id = p_quotation_id
+      AND request_id = p_request_id
+      AND status = 'awaiting_customer_approval';
+
+    GET DIAGNOSTICS v_updated = ROW_COUNT;
+    IF v_updated = 0 THEN
+      RETURN FALSE;
+    END IF;
 
     UPDATE public.custom_shopping_requests
     SET
@@ -537,6 +580,24 @@ DROP POLICY IF EXISTS "Staff Manage Contact" ON public.contact_messages;
 CREATE POLICY "Staff Manage Contact" ON public.contact_messages FOR ALL
   USING (public.is_staff()) WITH CHECK (public.is_staff());
 
+-- Anti-DoS length constraints on public newsletter & contact forms
+ALTER TABLE public.newsletter_subscribers
+  DROP CONSTRAINT IF EXISTS newsletter_email_valid_check;
+ALTER TABLE public.newsletter_subscribers
+  ADD CONSTRAINT newsletter_email_valid_check
+  CHECK (length(email) BETWEEN 5 AND 200 AND position('@' in email) > 1) NOT VALID;
+
+ALTER TABLE public.contact_messages
+  DROP CONSTRAINT IF EXISTS contact_messages_length_check;
+ALTER TABLE public.contact_messages
+  ADD CONSTRAINT contact_messages_length_check
+  CHECK (
+    length(name) BETWEEN 1 AND 150
+    AND length(email) BETWEEN 5 AND 200
+    AND length(subject) BETWEEN 1 AND 200
+    AND length(message) BETWEEN 1 AND 2500
+  ) NOT VALID;
+
 -- Automatically create or update a guest customer's CRM record on checkout or custom list submission
 CREATE OR REPLACE FUNCTION public.upsert_customer_from_activity(
   p_name TEXT,
@@ -560,12 +621,20 @@ AS $$
 DECLARE
   v_norm_phone TEXT;
   v_clean_email TEXT;
+  v_trusted_caller BOOLEAN;
+  v_safe_is_order BOOLEAN;
+  v_safe_order_amount NUMERIC;
 BEGIN
   v_norm_phone := public.normalize_ng_phone(p_phone);
-  v_clean_email := LOWER(TRIM(COALESCE(p_email, '')));
-  IF v_norm_phone = '' THEN
+  v_clean_email := left(LOWER(TRIM(COALESCE(p_email, ''))), 200);
+  IF length(v_norm_phone) < 7 OR length(v_norm_phone) > 15 THEN
     RETURN FALSE;
   END IF;
+
+  -- Prevent anonymous callers from poisoning CRM revenue / order counts directly
+  v_trusted_caller := (current_setting('app.internal_rpc', true) = 'true') OR public.is_staff();
+  v_safe_is_order := CASE WHEN v_trusted_caller THEN COALESCE(p_is_order, false) ELSE false END;
+  v_safe_order_amount := CASE WHEN v_trusted_caller AND COALESCE(p_order_amount, 0) > 0 THEN p_order_amount ELSE 0 END;
 
   INSERT INTO public.customers (
     normalized_phone, name, phone, email, district, address, landmark, delivery_instructions,
@@ -574,18 +643,18 @@ BEGIN
   )
   VALUES (
     v_norm_phone,
-    TRIM(COALESCE(p_name, 'Customer')),
-    TRIM(p_phone),
+    left(TRIM(COALESCE(p_name, 'Customer')), 150),
+    left(TRIM(p_phone), 40),
     v_clean_email,
-    COALESCE(p_district, ''),
-    COALESCE(p_address, ''),
-    p_landmark,
-    p_delivery_instructions,
-    CASE WHEN p_is_order THEN 1 ELSE 0 END,
-    CASE WHEN p_is_order THEN COALESCE(p_order_amount, 0) ELSE 0 END,
+    left(COALESCE(p_district, ''), 120),
+    left(COALESCE(p_address, ''), 400),
+    left(p_landmark, 200),
+    left(p_delivery_instructions, 600),
+    CASE WHEN v_safe_is_order THEN 1 ELSE 0 END,
+    CASE WHEN v_safe_is_order THEN v_safe_order_amount ELSE 0 END,
     CASE WHEN p_is_custom_list THEN 1 ELSE 0 END,
     COALESCE(p_marketing_opt_in, true),
-    COALESCE(p_source, 'checkout'),
+    left(COALESCE(p_source, 'checkout'), 40),
     now(),
     now()
   )
@@ -597,8 +666,8 @@ BEGIN
     address = CASE WHEN EXCLUDED.address <> '' THEN EXCLUDED.address ELSE public.customers.address END,
     landmark = COALESCE(NULLIF(EXCLUDED.landmark, ''), public.customers.landmark),
     delivery_instructions = COALESCE(NULLIF(EXCLUDED.delivery_instructions, ''), public.customers.delivery_instructions),
-    total_orders = public.customers.total_orders + CASE WHEN p_is_order THEN 1 ELSE 0 END,
-    total_spent = public.customers.total_spent + CASE WHEN p_is_order THEN COALESCE(p_order_amount, 0) ELSE 0 END,
+    total_orders = public.customers.total_orders + CASE WHEN v_safe_is_order THEN 1 ELSE 0 END,
+    total_spent = public.customers.total_spent + CASE WHEN v_safe_is_order THEN v_safe_order_amount ELSE 0 END,
     custom_lists_count = public.customers.custom_lists_count + CASE WHEN p_is_custom_list THEN 1 ELSE 0 END,
     marketing_opt_in = COALESCE(p_marketing_opt_in, public.customers.marketing_opt_in),
     last_activity_at = now();
@@ -680,7 +749,9 @@ BEGIN
       'delivery_address', r.delivery_address, 'district', r.district,
       'additional_instructions', r.additional_instructions, 'attached_photo_url', r.attached_photo_url,
       'status', r.status, 'status_history', r.status_history,
-      'linked_order_number', r.linked_order_number, 'items', r.items,
+      'linked_order_number', r.linked_order_number,
+      'last_edited_at', r.last_edited_at, 'edit_count', r.edit_count, 'has_unread_edit', r.has_unread_edit,
+      'items', r.items,
       'custom_quotations', COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id', q.id, 'quotation_number', q.quotation_number, 'request_id', q.request_id,
         'created_at', q.created_at, 'expires_at', q.expires_at,
@@ -903,10 +974,10 @@ BEGIN
     RAISE EXCEPTION 'Unsupported Abuja delivery district: %', COALESCE(p_district, '');
   END IF;
 
-  -- 3. Generate authoritative order ID & number
+  -- 3. Generate authoritative high-entropy order ID & number (prevents enumeration)
   v_customer_id := auth.uid();
-  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 6);
-  v_order_number := 'MB-ABJ-' || lpad((floor(random() * 9000) + 1000)::int::text, 4, '0');
+  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || encode(gen_random_bytes(4), 'hex');
+  v_order_number := 'MB-ABJ-' || upper(encode(gen_random_bytes(3), 'hex'));
 
   -- 4. Validate every item's quantity (whole integer >= 1) and compute prices strictly from DB
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
@@ -1017,7 +1088,8 @@ BEGIN
     v_delivery_fee, v_subtotal, round(v_subtotal - v_market_cost_total - 500)
   );
 
-  -- 8. Update zero-signup Customer CRM
+  -- 8. Update zero-signup Customer CRM (marked as trusted internal RPC)
+  PERFORM set_config('app.internal_rpc', 'true', true);
   PERFORM public.upsert_customer_from_activity(
     TRIM(p_customer_name), TRIM(p_customer_phone), LOWER(TRIM(p_customer_email)),
     v_district_name, TRIM(p_delivery_address),
@@ -1068,8 +1140,15 @@ BEGIN
   IF v_quot.status <> 'awaiting_customer_approval' THEN
     RAISE EXCEPTION 'Quotation is no longer awaiting approval (current status: %)', v_quot.status;
   END IF;
+  IF v_quot.expires_at < now() THEN
+    UPDATE public.custom_quotations SET status = 'expired' WHERE id = v_quot.id;
+    RAISE EXCEPTION 'This quotation has expired. Please request a refreshed quote.';
+  END IF;
 
   SELECT * INTO v_req FROM public.custom_shopping_requests WHERE id = v_quot.request_id FOR UPDATE;
+  IF COALESCE(v_req.has_unread_edit, false) THEN
+    RAISE EXCEPTION 'This shopping list was recently edited and is awaiting an updated quote from our shopper.';
+  END IF;
 
   -- Recompute subtotal from DB quotation line items
   FOR v_item IN SELECT * FROM jsonb_array_elements(COALESCE(v_quot.items, '[]'::jsonb))
@@ -1087,8 +1166,8 @@ BEGIN
   v_total := v_calc_subtotal + COALESCE(v_quot.delivery_fee, 0);
 
   v_customer_id := auth.uid();
-  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || substr(md5(random()::text), 1, 6);
-  v_order_number := 'MB-ABJ-CL-' || lpad((floor(random() * 9000) + 1000)::int::text, 4, '0');
+  v_order_id := 'ord-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text || '-' || encode(gen_random_bytes(4), 'hex');
+  v_order_number := 'MB-ABJ-CL-' || upper(encode(gen_random_bytes(3), 'hex'));
 
   v_status_history := jsonb_build_array(
     jsonb_build_object(
@@ -1154,6 +1233,7 @@ BEGIN
 
   PERFORM public.customer_decide_quotation(v_quot.request_id, v_quot.id, 'approved', v_order_number);
 
+  PERFORM set_config('app.internal_rpc', 'true', true);
   PERFORM public.upsert_customer_from_activity(
     v_quot.customer_name, v_quot.phone, v_quot.email,
     v_quot.district, v_quot.delivery_address, NULL, NULL,
@@ -1165,8 +1245,144 @@ BEGIN
 END;
 $$;
 
+-- Secure Customer Custom-List Live Edit RPC (Owner-verified, works even while shopper is viewing)
+-- Flags has_unread_edit = true and invalidates any stale awaiting quote so shopper sees live alert!
+CREATE OR REPLACE FUNCTION public.customer_edit_custom_request(
+  p_request_id TEXT,
+  p_phone TEXT,
+  p_email TEXT,
+  p_items JSONB,
+  p_additional_instructions TEXT DEFAULT NULL,
+  p_delivery_address TEXT DEFAULT NULL,
+  p_district TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_req RECORD;
+  v_norm_phone TEXT;
+  v_clean_email TEXT;
+  v_district_name TEXT;
+  v_item JSONB;
+  v_clean_items JSONB := '[]'::jsonb;
+  v_next_status TEXT;
+  v_next_edit_count INTEGER;
+  v_edit_note TEXT;
+  v_result JSONB;
+BEGIN
+  v_norm_phone := public.normalize_ng_phone(p_phone);
+  v_clean_email := LOWER(TRIM(COALESCE(p_email, '')));
+
+  SELECT * INTO v_req
+  FROM public.custom_shopping_requests
+  WHERE id = p_request_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Custom shopping list not found';
+  END IF;
+
+  -- Ownership verification (blocks IDOR edits by strangers)
+  IF NOT public.is_staff() THEN
+    IF public.normalize_ng_phone(v_req.phone) <> v_norm_phone
+       OR LOWER(TRIM(v_req.email)) <> v_clean_email THEN
+      RAISE EXCEPTION 'Unauthorized: phone and email must match the list owner';
+    END IF;
+  END IF;
+
+  -- Can edit anytime before payment/approval or decline
+  IF v_req.status NOT IN ('submitted', 'under_review', 'market_survey', 'quotation_ready') THEN
+    RAISE EXCEPTION 'This list can no longer be edited because it is already %', v_req.status;
+  END IF;
+
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) < 1 OR jsonb_array_length(p_items) > 50 THEN
+    RAISE EXCEPTION 'List must contain between 1 and 50 items';
+  END IF;
+
+  IF pg_column_size(p_items) > 32768 THEN
+    RAISE EXCEPTION 'List payload exceeds allowed size';
+  END IF;
+
+  -- Sanitize & bound every item field
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
+  LOOP
+    IF TRIM(COALESCE(v_item->>'foodstuffName', '')) = '' THEN
+      RAISE EXCEPTION 'Each foodstuff item must have a name';
+    END IF;
+    v_clean_items := v_clean_items || jsonb_build_array(
+      jsonb_build_object(
+        'id', COALESCE(NULLIF(left(TRIM(v_item->>'id'), 64), ''), 'ri-' || encode(gen_random_bytes(4), 'hex')),
+        'foodstuffName', left(TRIM(v_item->>'foodstuffName'), 120),
+        'quantity', left(COALESCE(NULLIF(TRIM(v_item->>'quantity'), ''), '1'), 40),
+        'unit', left(COALESCE(NULLIF(TRIM(v_item->>'unit'), ''), 'pieces'), 40),
+        'qualityVariety', NULLIF(left(TRIM(COALESCE(v_item->>'qualityVariety', '')), 150), ''),
+        'notes', NULLIF(left(TRIM(COALESCE(v_item->>'notes', '')), 300), '')
+      )
+    );
+  END LOOP;
+
+  -- Validate district if updated
+  v_district_name := v_req.district;
+  IF TRIM(COALESCE(p_district, '')) <> '' THEN
+    SELECT name INTO v_district_name
+    FROM public.abuja_districts
+    WHERE LOWER(name) = LOWER(TRIM(p_district)) OR LOWER(id) = LOWER(TRIM(p_district))
+    LIMIT 1;
+    IF v_district_name IS NULL THEN
+      RAISE EXCEPTION 'Unsupported Abuja delivery district';
+    END IF;
+  END IF;
+
+  v_next_edit_count := COALESCE(v_req.edit_count, 0) + 1;
+  v_next_status := v_req.status;
+
+  -- If a quote was already sent, expire stale quote and alert shopper to re-price!
+  IF v_req.status = 'quotation_ready' THEN
+    UPDATE public.custom_quotations
+    SET status = 'expired'
+    WHERE request_id = v_req.id AND status = 'awaiting_customer_approval';
+    v_next_status := 'under_review';
+    v_edit_note := 'Customer edited list (Edit #' || v_next_edit_count || ' · ' || jsonb_array_length(v_clean_items) || ' items) — shopper notified to refresh quotation.';
+  ELSE
+    v_edit_note := 'Customer edited list (Edit #' || v_next_edit_count || ' · ' || jsonb_array_length(v_clean_items) || ' items) — shopper notified of live changes.';
+  END IF;
+
+  UPDATE public.custom_shopping_requests
+  SET
+    items = v_clean_items,
+    additional_instructions = CASE
+      WHEN p_additional_instructions IS NOT NULL THEN NULLIF(left(TRIM(p_additional_instructions), 1000), '')
+      ELSE additional_instructions
+    END,
+    delivery_address = CASE
+      WHEN TRIM(COALESCE(p_delivery_address, '')) <> '' THEN left(TRIM(p_delivery_address), 400)
+      ELSE delivery_address
+    END,
+    district = v_district_name,
+    status = v_next_status,
+    last_edited_at = now(),
+    edit_count = v_next_edit_count,
+    has_unread_edit = true,
+    status_history = COALESCE(status_history, '[]'::jsonb) || jsonb_build_array(
+      jsonb_build_object(
+        'status', v_next_status,
+        'timestamp', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'note', v_edit_note
+      )
+    )
+  WHERE id = v_req.id;
+
+  SELECT (public.get_tracked_custom_requests(ARRAY[v_req.id]))->0 INTO v_result;
+  RETURN v_result;
+END;
+$$;
+
 GRANT EXECUTE ON FUNCTION public.create_verified_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, JSONB) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.approve_quotation_and_create_order(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.customer_edit_custom_request(TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT) TO anon, authenticated;
 
 -- ==========================================================
 -- 12. PRIVATE ERROR LOGGING (Masked Error IDs for Users, Full Details for Admin)
@@ -1207,7 +1423,10 @@ BEGIN
     TRIM(p_error_id),
     left(TRIM(COALESCE(p_context, 'unknown')), 120),
     left(COALESCE(p_raw_message, 'Unknown error'), 4000),
-    COALESCE(p_details, '{}'::jsonb)
+    CASE
+      WHEN p_details IS NOT NULL AND pg_column_size(p_details) <= 8192 THEN p_details
+      ELSE jsonb_build_object('truncated', true)
+    END
   )
   ON CONFLICT (error_id) DO NOTHING;
 

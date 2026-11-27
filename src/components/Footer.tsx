@@ -174,10 +174,12 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Bottom Copyright Bar */}
+        {/* Bottom Copyright & Brand Attribution Bar */}
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-stone-400">
           <p>&copy; {new Date().getFullYear()} MarketBasket Abuja. All rights reserved.</p>
-          <p>Fresh raw foodstuffs delivered across the Federal Capital Territory.</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-200/90">
+            POWERED BY <span className="text-[#F39C4F]">MARVAB TECHNOLOGY</span>
+          </p>
         </div>
       </div>
     </footer>

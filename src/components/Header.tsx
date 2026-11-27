@@ -10,7 +10,9 @@ import {
   ClipboardList, 
   ArrowRight,
   ChevronDown,
-  Phone
+  Phone,
+  LocateFixed,
+  Loader2
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -23,6 +25,9 @@ export const Header: React.FC = () => {
     districts,
     selectedDistrict,
     setSelectedDistrict,
+    districtSource,
+    isDetectingLocation,
+    detectLocationDistrict,
     searchQuery,
     setSearchQuery,
     customRequests,
@@ -109,18 +114,52 @@ export const Header: React.FC = () => {
               <button
                 onClick={() => setIsDistrictPickerOpen(!isDistrictPickerOpen)}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-stone-700 hover:bg-stone-100/90 border border-stone-200/90 bg-white transition-colors whitespace-nowrap"
-                title={`Delivering to ${selectedDistrict.name} — Click to change district`}
+                title={`Delivering to ${selectedDistrict.name} (₦${selectedDistrict.deliveryFee.toLocaleString()}) — Click to change or auto-detect district`}
               >
-                <MapPin className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
-                <span className="font-semibold text-stone-900 max-w-[115px] truncate">{selectedDistrict.name}</span>
+                {isDetectingLocation ? (
+                  <Loader2 className="w-3.5 h-3.5 text-[#0f3e2e] animate-spin shrink-0" />
+                ) : (
+                  <MapPin className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
+                )}
+                <span className="font-semibold text-stone-900 max-w-[115px] truncate">
+                  {isDetectingLocation ? 'Locating...' : selectedDistrict.name}
+                </span>
+                {districtSource === 'gps' && !isDetectingLocation && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Auto-detected from your location" />
+                )}
                 <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
               </button>
 
               {isDistrictPickerOpen && (
                 <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-elevated border border-stone-200 p-1.5 z-50 animate-fade-in">
-                  <div className="px-3 py-2 border-b border-stone-100 mb-1">
-                    <p className="text-xs font-bold text-stone-900">Abuja Delivery District</p>
-                    <p className="text-[11px] text-stone-500">Transparent zone-based dispatch rates</p>
+                  <div className="px-3 py-2 border-b border-stone-100 mb-1 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-stone-900">Abuja Delivery District</p>
+                        <p className="text-[11px] text-stone-500">Transparent zone-based dispatch rates</p>
+                      </div>
+                      {districtSource === 'gps' && (
+                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+                          Auto
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isDetectingLocation}
+                      onClick={async () => {
+                        const detected = await detectLocationDistrict(false);
+                        if (detected) setIsDistrictPickerOpen(false);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] text-[11px] font-bold transition-colors disabled:opacity-60"
+                    >
+                      {isDetectingLocation ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LocateFixed className="w-3.5 h-3.5 text-[#E67E22]" />
+                      )}
+                      <span>{isDetectingLocation ? 'Detecting your Abuja zone...' : 'Use my current location'}</span>
+                    </button>
                   </div>
                   <div className="max-h-60 overflow-y-auto divide-y divide-stone-100">
                     {districts.map(d => (
@@ -301,10 +340,27 @@ export const Header: React.FC = () => {
       {/* Mobile Drawer Menu */}
       {isMobileMenuOpen && (
         <div className="lg:hidden border-t border-stone-200 bg-white shadow-elevated animate-fade-in">
-          <div className="px-4 py-3 bg-[#F6F2EA] border-b border-stone-200">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-stone-500 block mb-1.5">
-              Abuja Delivery District
-            </label>
+          <div className="px-4 py-3 bg-[#F6F2EA] border-b border-stone-200 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                Abuja Delivery District
+              </label>
+              <button
+                type="button"
+                disabled={isDetectingLocation}
+                onClick={() => {
+                  detectLocationDistrict(false);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0f3e2e] hover:text-[#E67E22] transition-colors disabled:opacity-60"
+              >
+                {isDetectingLocation ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <LocateFixed className="w-3 h-3 text-[#E67E22]" />
+                )}
+                <span>{isDetectingLocation ? 'Locating...' : 'Auto-detect'}</span>
+              </button>
+            </div>
             <select
               value={selectedDistrict.id}
               onChange={(e) => {

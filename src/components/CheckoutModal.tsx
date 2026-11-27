@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { inferAbujaDistrictFromText } from '../lib/abujaLocation';
 import confetti from 'canvas-confetti';
 import { 
   X, 
@@ -12,7 +13,9 @@ import {
   ArrowRight,
   AlertCircle,
   Lock,
-  Sparkles
+  Sparkles,
+  LocateFixed,
+  Loader2
 } from 'lucide-react';
 
 export const CheckoutModal: React.FC = () => {
@@ -24,6 +27,8 @@ export const CheckoutModal: React.FC = () => {
     districts, 
     selectedDistrict, 
     setSelectedDistrict,
+    isDetectingLocation,
+    detectLocationDistrict,
     createOrderFromCart,
     customerProfile,
     restoreCustomerSession,
@@ -278,13 +283,39 @@ export const CheckoutModal: React.FC = () => {
                     type="text"
                     required
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAddress(val);
+                      const matched = inferAbujaDistrictFromText(val, districts);
+                      if (matched && matched.name !== district) {
+                        setDistrict(matched.name);
+                        setSelectedDistrict(matched, 'address');
+                      }
+                    }}
                     placeholder="e.g. Flat 3, 4th Avenue, Gwarinpa"
                     className="w-full text-xs p-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#0f3e2e] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">District / Area in Abuja *</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-stone-700">District / Area in Abuja *</label>
+                    <button
+                      type="button"
+                      disabled={isDetectingLocation}
+                      onClick={async () => {
+                        const detected = await detectLocationDistrict(false);
+                        if (detected) setDistrict(detected.name);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0f3e2e] hover:text-[#E67E22] disabled:opacity-60"
+                    >
+                      {isDetectingLocation ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <LocateFixed className="w-3 h-3 text-[#E67E22]" />
+                      )}
+                      <span>{isDetectingLocation ? 'Locating...' : 'Detect'}</span>
+                    </button>
+                  </div>
                   <select
                     value={district}
                     onChange={(e) => handleDistrictChange(e.target.value)}

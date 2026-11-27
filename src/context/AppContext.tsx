@@ -41,6 +41,8 @@ import {
   getCustomRequestsFromDb,
   saveCustomRequest, 
   updateCustomRequestStageInDb,
+  editCustomRequestInDb,
+  acknowledgeCustomRequestEditInDb,
   saveQuotationInDb,
   updateQuotationDecisionInDb,
   getTrackedOrdersFromDb,
@@ -59,6 +61,7 @@ import {
   signOutSupabaseStaff,
   AdminSession
 } from '../services/supabaseService';
+import { detectUserAbujaDistrict } from '../lib/abujaLocation';
 
 const checkIsAdminUrl = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -121,7 +124,10 @@ interface AppContextType {
   // Abuja Location & Delivery
   districts: AbujaDistrict[];
   selectedDistrict: AbujaDistrict;
-  setSelectedDistrict: (district: AbujaDistrict) => void;
+  setSelectedDistrict: (district: AbujaDistrict, source?: 'manual' | 'gps' | 'address' | 'profile') => void;
+  districtSource: 'default' | 'gps' | 'address' | 'profile' | 'manual';
+  isDetectingLocation: boolean;
+  detectLocationDistrict: (silent?: boolean) => Promise<AbujaDistrict | null>;
 
   // Orders
   orders: Order[];
@@ -170,6 +176,14 @@ interface AppContextType {
     items: { foodstuffName: string; quantity: string; unit: string; qualityVariety?: string; notes?: string }[];
   }) => CustomShoppingRequest;
   updateCustomRequestStage: (requestId: string, status: CustomListStatus, note: string) => void;
+  editCustomRequest: (params: {
+    requestId: string;
+    items: CustomShoppingRequest['items'];
+    additionalInstructions?: string;
+    deliveryAddress?: string;
+    district?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  acknowledgeCustomRequestEdit: (requestId: string) => void;
   createQuotation: (
     requestId: string, 
     items: QuotationLineItem[], 
@@ -193,7 +207,22 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<string>('home');
-  const [accountInitialTab, setAccountInitialTab] = useState<'orders' | 'quotations' | 'addresses'>('orders');
+  const [accountInitialTab, setAccountInitialTabState] = useState<'orders' | 'quotations' | 'addresses'>(() => {
+    try {
+      const saved = localStorage.getItem('mb_last_activity_tab');
+      if (saved === 'quotations' || saved === 'orders') return saved;
+    } catch { /* ignore */ }
+    return 'orders';
+  });
+
+  const setAccountInitialTab = (tab: 'orders' | 'quotations' | 'addresses') => {
+    setAccountInitialTabState(tab);
+    if (tab === 'orders' || tab === 'quotations') {
+      try {
+        localStorage.setItem('mb_last_activity_tab', tab);
+      } catch { /* ignore */ }
+    }
+  };
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminUrl());
@@ -271,7 +300,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Please enter both your staff email and password.' };
     }
 
-    // 1. If Supabase is connected, authenticate strictly via Supabase Auth + profiles.role
+    // 1. Authenticate strictly via Supabase Auth + profiles.role (never embed passwords in client bundles)
     if (isSupabaseLive()) {
       const result = await authenticateStaffWithSupabase(trimmedEmail, password);
       if (result.ok && result.session) {
@@ -283,24 +312,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: result.error || 'Authentication failed.' };
     }
 
-    // 2. Local Owner Authentication (only when Supabase is NOT configured and env credentials exist)
-    const configuredEmail = (import.meta.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase();
-    const configuredPassword = import.meta.env.VITE_ADMIN_PASSWORD || '';
-
-    if (configuredEmail && configuredPassword && trimmedEmail === configuredEmail && password === configuredPassword) {
-      const session: AdminSession = {
-        email: configuredEmail,
-        name: 'Operations Owner',
-        role: 'admin',
-        authMode: 'local',
-      };
-      setAdminUser(session);
-      sessionStorage.setItem('mb_admin_session', JSON.stringify(session));
-      showToast('Signed in to MarketBasket Operations Desk', 'success');
-      return { ok: true };
-    }
-
-    return { ok: false, error: 'Invalid staff email or password.' };
+    return { ok: false, error: 'Database authentication is not configured. Please connect Supabase Auth.' };
   };
 
   const logoutAdmin = async () => {
@@ -327,9 +339,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [selectedProductForModal, setSelectedProductForModal] = useState<Product | null>(null);
 
-  // Districts
+  // Districts & Automatic Location Detection
   const districts = ABUJA_DISTRICTS;
-  const [selectedDistrict, setSelectedDistrict] = useState<AbujaDistrict>(ABUJA_DISTRICTS[0]);
+  const [districtSource, setDistrictSource] = useState<'default' | 'gps' | 'address' | 'profile' | 'manual'>(() => {
+    try {
+      const savedSource = localStorage.getItem('mb_district_source');
+      if (savedSource === 'gps' || savedSource === 'address' || savedSource === 'profile' || savedSource === 'manual') {
+        return savedSource;
+      }
+    } catch { /* ignore */ }
+    return 'default';
+  });
+  const [selectedDistrict, setSelectedDistrictState] = useState<AbujaDistrict>(() => {
+    try {
+      const savedId = localStorage.getItem('mb_selected_district_id');
+      if (savedId) {
+        const match = ABUJA_DISTRICTS.find((d) => d.id === savedId);
+        if (match) return match;
+      }
+      const savedProfile = localStorage.getItem('mb_customer_profile');
+      if (savedProfile) {
+        const parsed = JSON.parse(savedProfile);
+        const match = ABUJA_DISTRICTS.find((d) => d.name === parsed?.district);
+        if (match) return match;
+      }
+    } catch { /* ignore */ }
+    return ABUJA_DISTRICTS[0];
+  });
+  const [isDetectingLocation, setIsDetectingLocation] = useState<boolean>(false);
+
+  const setSelectedDistrict = (
+    district: AbujaDistrict,
+    source: 'manual' | 'gps' | 'address' | 'profile' = 'manual'
+  ) => {
+    setSelectedDistrictState(district);
+    setDistrictSource(source);
+    try {
+      localStorage.setItem('mb_selected_district_id', district.id);
+      localStorage.setItem('mb_district_source', source);
+    } catch { /* ignore */ }
+  };
+
+  const detectLocationDistrict = async (silent: boolean = false): Promise<AbujaDistrict | null> => {
+    setIsDetectingLocation(true);
+    const result = await detectUserAbujaDistrict(districts);
+    setIsDetectingLocation(false);
+
+    if (result.status === 'detected' && result.district) {
+      setSelectedDistrict(result.district, 'gps');
+      if (!silent) {
+        showToast(result.message, 'success');
+      } else {
+        showToast(
+          `Auto-selected ${result.district.name} (₦${result.district.deliveryFee.toLocaleString()} dispatch) from your location`,
+          'info'
+        );
+      }
+      return result.district;
+    }
+
+    if (!silent) {
+      showToast(result.message, result.status === 'outside_abuja' ? 'info' : 'warning');
+    }
+    return null;
+  };
+
+  // Automatically pick Abuja district from user location on first visit (when not manually overridden)
+  useEffect(() => {
+    if (isAdminRoute) return;
+    try {
+      const savedSource = localStorage.getItem('mb_district_source');
+      const alreadyAttempted = sessionStorage.getItem('mb_auto_geo_attempted');
+      if (savedSource === 'manual' || alreadyAttempted) return;
+      sessionStorage.setItem('mb_auto_geo_attempted', '1');
+    } catch { /* ignore */ }
+
+    detectLocationDistrict(true).catch(() => {});
+  }, [isAdminRoute]);
 
   // Cart
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -787,6 +873,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearCustomerProfile = () => {
     setCustomerProfile(null);
+    setOrders([]);
+    setCustomRequests([]);
+    setSelectedOrderForTracking(null);
+    try {
+      localStorage.removeItem('mb_tracked_order_ids');
+      localStorage.removeItem('mb_tracked_request_ids');
+      localStorage.removeItem('mb_orders');
+      localStorage.removeItem('mb_custom_requests');
+    } catch { /* ignore */ }
     showToast('Cleared saved browser profile on this device', 'info');
   };
 
@@ -975,6 +1070,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setProducts(msg.payload);
         } else if (msg.type === 'CATEGORIES_UPDATED' && Array.isArray(msg.payload)) {
           setCategories(msg.payload);
+        } else if (msg.type === 'CUSTOM_REQUEST_EDITED' && msg.payload) {
+          const editedReq = msg.payload as CustomShoppingRequest;
+          setCustomRequests((prev) =>
+            prev.some((r) => r.id === editedReq.id)
+              ? prev.map((r) => (r.id === editedReq.id ? editedReq : r))
+              : [editedReq, ...prev]
+          );
+          syncFromSupabase(true);
         } else if (msg.type === 'SYNC_REQUEST') {
           syncFromSupabase(true);
         }
@@ -1316,6 +1419,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const verifiedOrder = serverRes.order;
       setOrders((prev) => [verifiedOrder, ...prev.filter((o) => o.id !== verifiedOrder.id)]);
       rememberTrackedId('mb_tracked_order_ids', verifiedOrder.id, verifiedOrder.orderNumber);
+      setAccountInitialTab('orders');
       setCustomerProfile({
         name: verifiedOrder.customer.name,
         phone: verifiedOrder.customer.phone,
@@ -1526,9 +1630,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     items: { foodstuffName: string; quantity: string; unit: string; qualityVariety?: string; notes?: string }[];
   }) => {
     const nowIso = new Date().toISOString();
+    const randHex = (() => {
+      try {
+        const bytes = new Uint8Array(3);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      } catch {
+        return Math.floor(100000 + Math.random() * 900000).toString();
+      }
+    })();
     const newReq: CustomShoppingRequest = {
-      id: `req-${Date.now()}`,
-      requestNumber: `REQ-ABJ-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: `req-${Date.now()}-${randHex.slice(0, 4).toLowerCase()}`,
+      requestNumber: `REQ-ABJ-${randHex}`,
       createdAt: nowIso,
       customerName: data.customerName,
       phone: data.phone,
@@ -1552,6 +1665,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setCustomRequests(prev => [newReq, ...prev]);
     rememberTrackedId('mb_tracked_request_ids', newReq.id, newReq.requestNumber);
+    setAccountInitialTab('quotations');
     setCustomerProfile((prev) => ({
       name: data.customerName,
       phone: data.phone,
@@ -1608,6 +1722,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? {
               ...req,
               status,
+              hasUnreadEdit: false,
               statusHistory: nextHistory,
             }
           : req
@@ -1620,6 +1735,113 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
     showToast(`Customer notified: ${status.replace(/_/g, ' ').toUpperCase()}`, 'success');
+  };
+
+  // Customer Live Edit of Custom Shopping List (works even while shopper is viewing it!)
+  const editCustomRequest = async (params: {
+    requestId: string;
+    items: CustomShoppingRequest['items'];
+    additionalInstructions?: string;
+    deliveryAddress?: string;
+    district?: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const existing = customRequests.find((r) => r.id === params.requestId);
+    if (!existing) {
+      return { ok: false, error: 'Custom list not found.' };
+    }
+    if (existing.status === 'approved' || existing.status === 'declined') {
+      return { ok: false, error: 'This list can no longer be edited.' };
+    }
+    const cleanItems = params.items
+      .map((it, idx) => ({
+        ...it,
+        id: it.id || `ri-${Date.now()}-${idx}`,
+        foodstuffName: it.foodstuffName.trim(),
+        quantity: (it.quantity || '1').trim(),
+        unit: (it.unit || 'pieces').trim(),
+        qualityVariety: it.qualityVariety?.trim() || undefined,
+        notes: it.notes?.trim() || undefined,
+      }))
+      .filter((it) => it.foodstuffName.length > 0);
+
+    if (cleanItems.length === 0) {
+      return { ok: false, error: 'Please keep at least one foodstuff item on your list.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextEditCount = (existing.editCount || 0) + 1;
+    const wasQuoted = existing.status === 'quotation_ready';
+    const nextStatus: CustomListStatus = wasQuoted ? 'under_review' : existing.status;
+    const editNote = wasQuoted
+      ? `Customer edited list (Edit #${nextEditCount} · ${cleanItems.length} items) — shopper notified to refresh quotation.`
+      : `Customer edited list (Edit #${nextEditCount} · ${cleanItems.length} items) — shopper notified of live changes.`;
+
+    if (isSupabaseLive()) {
+      const res = await editCustomRequestInDb({
+        requestId: existing.id,
+        phone: existing.phone,
+        email: existing.email,
+        items: cleanItems,
+        additionalInstructions: params.additionalInstructions,
+        deliveryAddress: params.deliveryAddress,
+        district: params.district,
+      });
+
+      if (res.ok && res.request) {
+        const updatedReq = res.request;
+        setCustomRequests((prev) => prev.map((r) => (r.id === updatedReq.id ? updatedReq : r)));
+        try {
+          broadcastRef.current?.postMessage({ type: 'CUSTOM_REQUEST_EDITED', payload: updatedReq });
+        } catch { /* ignore */ }
+        showToast(
+          wasQuoted
+            ? 'List updated! Our shopper has been alerted to refresh your quote.'
+            : 'List updated live! Our shopper has been alerted of your changes.',
+          'success'
+        );
+        return { ok: true };
+      }
+
+      if (res.error) {
+        showToast(res.error, 'error');
+        return { ok: false, error: res.error };
+      }
+    }
+
+    // Local / offline fallback
+    const localUpdated: CustomShoppingRequest = {
+      ...existing,
+      items: cleanItems,
+      additionalInstructions: params.additionalInstructions ?? existing.additionalInstructions,
+      deliveryAddress: params.deliveryAddress?.trim() || existing.deliveryAddress,
+      district: params.district || existing.district,
+      status: nextStatus,
+      lastEditedAt: nowIso,
+      editCount: nextEditCount,
+      hasUnreadEdit: true,
+      quotation:
+        wasQuoted && existing.quotation
+          ? { ...existing.quotation, status: 'expired' }
+          : existing.quotation,
+      statusHistory: [
+        ...(existing.statusHistory || []),
+        { status: nextStatus, timestamp: nowIso, note: editNote },
+      ],
+    };
+
+    setCustomRequests((prev) => prev.map((r) => (r.id === localUpdated.id ? localUpdated : r)));
+    try {
+      broadcastRef.current?.postMessage({ type: 'CUSTOM_REQUEST_EDITED', payload: localUpdated });
+    } catch { /* ignore */ }
+    showToast('List updated live! Our shopper has been alerted of your changes.', 'success');
+    return { ok: true };
+  };
+
+  const acknowledgeCustomRequestEdit = (requestId: string) => {
+    setCustomRequests((prev) =>
+      prev.map((req) => (req.id === requestId ? { ...req, hasUnreadEdit: false } : req))
+    );
+    acknowledgeCustomRequestEditInDb(requestId).catch(() => {});
   };
 
   const createQuotation = (
@@ -1672,6 +1894,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...req,
           status: 'quotation_ready',
+          hasUnreadEdit: false,
           statusHistory: nextHistory,
           quotation,
         };
@@ -1731,6 +1954,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       setOrders((prev) => [verifiedOrder, ...prev.filter((o) => o.id !== verifiedOrder.id)]);
       rememberTrackedId('mb_tracked_order_ids', verifiedOrder.id, verifiedOrder.orderNumber);
+      setAccountInitialTab('orders');
       setSelectedOrderForTracking(verifiedOrder);
       setActiveQuotationForModal(null);
       return { ok: true, order: verifiedOrder };
@@ -1904,6 +2128,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         districts,
         selectedDistrict,
         setSelectedDistrict,
+        districtSource,
+        isDetectingLocation,
+        detectLocationDistrict,
 
         orders,
         createOrderFromCart,
@@ -1928,6 +2155,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         customRequests,
         submitCustomRequest,
         updateCustomRequestStage,
+        editCustomRequest,
+        acknowledgeCustomRequestEdit,
         createQuotation,
         approveQuotationAndPay,
         declineQuotation,

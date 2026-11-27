@@ -50,6 +50,33 @@
   animation: slideLeft 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Subtle breathing highlight around the user's active order / custom list */
+@keyframes activeEmeraldGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(15, 62, 46, 0.28), 0 0 0 4px rgba(16, 185, 129, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(15, 62, 46, 0.55), 0 0 16px 3px rgba(16, 185, 129, 0.28);
+  }
+}
+
+@keyframes activeAmberGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(230, 126, 34, 0.38), 0 0 0 4px rgba(230, 126, 34, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(230, 126, 34, 0.72), 0 0 18px 4px rgba(230, 126, 34, 0.30);
+  }
+}
+
+.active-activity-glow {
+  animation: activeEmeraldGlow 2.6s ease-in-out infinite;
+}
+
+.active-action-glow {
+  animation: activeAmberGlow 2.2s ease-in-out infinite;
+}
+
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;

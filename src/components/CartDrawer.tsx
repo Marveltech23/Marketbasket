@@ -9,6 +9,8 @@ import {
   ArrowRight,
   MapPin,
   ShieldCheck,
+  LocateFixed,
+  Loader2,
 } from 'lucide-react';
 
 export const CartDrawer: React.FC = () => {
@@ -22,6 +24,9 @@ export const CartDrawer: React.FC = () => {
     cartSubtotal,
     selectedDistrict,
     setSelectedDistrict,
+    districtSource,
+    isDetectingLocation,
+    detectLocationDistrict,
     districts,
     setIsCheckoutOpen,
     setActiveTab,
@@ -103,14 +108,34 @@ export const CartDrawer: React.FC = () => {
             <>
               {/* District Delivery Bar */}
               <div className="bg-white p-3.5 rounded-xl border border-stone-200 text-xs space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-stone-700">
                     <MapPin className="w-3.5 h-3.5 text-[#E67E22]" />
-                    <span>Delivery District</span>
+                    <span>Abuja Delivery District</span>
+                    {districtSource === 'gps' && (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
                   </div>
-                  <span className="font-bold text-[#0f3e2e] num">
-                    ₦{selectedDistrict.deliveryFee.toLocaleString()}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isDetectingLocation}
+                      onClick={() => detectLocationDistrict(false)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0f3e2e] hover:text-[#E67E22] transition-colors disabled:opacity-60"
+                    >
+                      {isDetectingLocation ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <LocateFixed className="w-3 h-3 text-[#E67E22]" />
+                      )}
+                      <span>{isDetectingLocation ? 'Locating...' : 'Use location'}</span>
+                    </button>
+                    <span className="font-bold text-[#0f3e2e] num">
+                      ₦{selectedDistrict.deliveryFee.toLocaleString()}
+                    </span>
+                  </div>
                 </div>
                 <select
                   value={selectedDistrict.id}

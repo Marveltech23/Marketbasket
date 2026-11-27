@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { uploadCatalogImage } from '../services/supabaseService';
 import {
@@ -89,6 +89,7 @@ export const AdminDashboard: React.FC = () => {
     assignRider, 
     customRequests, 
     updateCustomRequestStage,
+    acknowledgeCustomRequestEdit,
     createQuotation, 
     districts,
     customers,
@@ -280,6 +281,24 @@ export const AdminDashboard: React.FC = () => {
   // Staff Persona state
   const [staffRole, setStaffRole] = useState<'lead' | 'shopper' | 'dispatcher'>('lead');
 
+  // Admin Orders & Custom Lists search + quick filter UX
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'active' | 'delivered'>('all');
+  const [listSearch, setListSearch] = useState('');
+  const [listFilter, setListFilter] = useState<'all' | 'edited' | 'pending' | 'quoted' | 'approved'>('all');
+
+  const FRIENDLY_ORDER_NOTES: Record<OrderStatus, string> = {
+    order_received: 'Your order has been received at our Abuja order desk.',
+    payment_confirmed: 'Payment confirmed — your basket is queued for our personal shopper.',
+    shopping_in_progress: 'Our personal shopper is hand-picking your fresh foodstuffs right now.',
+    checked_and_packed: 'All foodstuffs have been quality-checked and hygienically packed.',
+    awaiting_dispatch: 'Your packed basket is queued for our Abuja dispatch rider.',
+    out_for_delivery: 'Your order is on the way with our dispatch rider.',
+    delivered: 'Order delivered safely. Thank you for shopping fresh with MarketBasket Abuja!',
+    cancelled: 'Order was cancelled by operations desk.',
+    refunded: 'Order refund has been processed.',
+  };
+
   // Custom request quotation builder modal state
   const [activeRequestForQuoting, setActiveRequestForQuoting] = useState<CustomShoppingRequest | null>(null);
   const [quoteItems, setQuoteItems] = useState<QuotationLineItem[]>([]);
@@ -290,6 +309,45 @@ export const AdminDashboard: React.FC = () => {
   const [activeRequestForStageUpdate, setActiveRequestForStageUpdate] = useState<CustomShoppingRequest | null>(null);
   const [stageUpdateStatus, setStageUpdateStatus] = useState<CustomListStatus>('under_review');
   const [stageUpdateNote, setStageUpdateNote] = useState<string>('');
+
+  // Live watcher: instantly alert shopper even while viewing/quoting if customer edits a list!
+  const prevListEditSignatureRef = useRef<Record<string, string>>({});
+  const [liveEditedModalNotice, setLiveEditedModalNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prevMap = prevListEditSignatureRef.current;
+    const isInitialLoad = Object.keys(prevMap).length === 0;
+    const nextMap: Record<string, string> = {};
+
+    for (const req of customRequests) {
+      const sig = `${req.editCount || 0}:${req.lastEditedAt || ''}`;
+      nextMap[req.id] = sig;
+
+      if (!isInitialLoad && prevMap[req.id] && prevMap[req.id] !== sig && req.hasUnreadEdit) {
+        showToast(
+          `Customer just edited Custom List ${req.requestNumber} (Edit #${req.editCount || 1}) — review changes before quoting!`,
+          'warning'
+        );
+        if (activeRequestForQuoting?.id === req.id || activeRequestForStageUpdate?.id === req.id) {
+          setLiveEditedModalNotice(
+            `Customer just edited ${req.requestNumber} (Edit #${req.editCount || 1} at ${new Date(
+              req.lastEditedAt || Date.now()
+            ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})!`
+          );
+        }
+      }
+    }
+
+    prevListEditSignatureRef.current = nextMap;
+  }, [customRequests, activeRequestForQuoting?.id, activeRequestForStageUpdate?.id]);
+
+  // Live references to the currently opened modal's latest version from state
+  const latestQuotingReq = activeRequestForQuoting
+    ? customRequests.find((r) => r.id === activeRequestForQuoting.id) || activeRequestForQuoting
+    : null;
+  const latestStageReq = activeRequestForStageUpdate
+    ? customRequests.find((r) => r.id === activeRequestForStageUpdate.id) || activeRequestForStageUpdate
+    : null;
 
   // Order detail, sourcing & dispatch rider modal state (works across Orders AND Delivery tabs)
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<Order | null>(null);
@@ -372,6 +430,41 @@ export const AdminDashboard: React.FC = () => {
   const customRequestsApprovedCount = customRequests.filter(
     (r) => r.status === 'approved'
   ).length;
+  const editedCustomRequestsCount = customRequests.filter((r) => Boolean(r.hasUnreadEdit)).length;
+
+  const filteredAdminOrders = orders.filter((o) => {
+    const q = orderSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      o.orderNumber.toLowerCase().includes(q) ||
+      o.customer.name.toLowerCase().includes(q) ||
+      o.customer.phone.toLowerCase().includes(q) ||
+      o.customer.district.toLowerCase().includes(q);
+    const isActive = !['delivered', 'cancelled', 'refunded'].includes(o.orderStatus);
+    const matchesFilter =
+      orderFilter === 'all' ||
+      (orderFilter === 'active' && isActive) ||
+      (orderFilter === 'delivered' && o.orderStatus === 'delivered');
+    return matchesSearch && matchesFilter;
+  });
+
+  const filteredCustomRequests = customRequests.filter((r) => {
+    const q = listSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      r.requestNumber.toLowerCase().includes(q) ||
+      r.customerName.toLowerCase().includes(q) ||
+      r.phone.toLowerCase().includes(q) ||
+      r.district.toLowerCase().includes(q) ||
+      r.items.some((i) => i.foodstuffName.toLowerCase().includes(q));
+    const matchesFilter =
+      listFilter === 'all' ||
+      (listFilter === 'edited' && Boolean(r.hasUnreadEdit)) ||
+      (listFilter === 'pending' && ['submitted', 'under_review', 'market_survey'].includes(r.status)) ||
+      (listFilter === 'quoted' && r.status === 'quotation_ready') ||
+      (listFilter === 'approved' && r.status === 'approved');
+    return matchesSearch && matchesFilter;
+  });
 
   const shopperQueueOrders = orders.filter((o) =>
     ['order_received', 'payment_confirmed', 'shopping_in_progress', 'checked_and_packed'].includes(
@@ -384,6 +477,7 @@ export const AdminDashboard: React.FC = () => {
 
   // Handle open quotation builder
   const openQuotationBuilder = (req: CustomShoppingRequest) => {
+    setLiveEditedModalNotice(null);
     setActiveRequestForQuoting(req);
     const districtObj = districts.find(d => d.name === req.district) || districts[0];
     setQuoteDeliveryFee(districtObj.deliveryFee);
@@ -555,12 +649,19 @@ export const AdminDashboard: React.FC = () => {
                   <span className="truncate">{item.label}</span>
                 </span>
                 {typeof item.count === 'number' && (
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded num ${
-                      isActive ? 'bg-[#EBF4EE] text-[#0f3e2e]' : 'bg-white/10 text-emerald-200'
-                    }`}
-                  >
-                    {item.count}
+                  <span className="flex items-center gap-1 shrink-0">
+                    {item.id === 'custom-requests' && editedCustomRequestsCount > 0 && (
+                      <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E67E22] text-white animate-pulse">
+                        {editedCustomRequestsCount} edited
+                      </span>
+                    )}
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded num ${
+                        isActive ? 'bg-[#EBF4EE] text-[#0f3e2e]' : 'bg-white/10 text-emerald-200'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
                   </span>
                 )}
               </button>
@@ -1015,6 +1116,11 @@ export const AdminDashboard: React.FC = () => {
                           <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded">
                             {req.status}
                           </span>
+                          {req.hasUnreadEdit && (
+                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E67E22] text-white animate-pulse">
+                              EDITED
+                            </span>
+                          )}
                         </div>
                         <p className="text-stone-500 text-[11px] mt-0.5">
                           {req.customerName} ({req.district})
@@ -1045,8 +1151,42 @@ export const AdminDashboard: React.FC = () => {
             <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-lg font-bold text-stone-900">Order Management & Fulfilment</h2>
-                  <p className="text-xs text-stone-500">Track order stages, update shopper notes, manage substitutions & refunds</p>
+                  <h2 className="text-lg font-bold text-stone-900">Order Management &amp; Fulfilment</h2>
+                  <p className="text-xs text-stone-500">Track order stages, update shopper notes, manage substitutions &amp; refunds</p>
+                </div>
+
+                {/* Search & Quick Filter Pills */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      placeholder="Search order, name, district..."
+                      className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs w-52 focus:outline-none focus:border-[#0f3e2e]"
+                    />
+                  </div>
+                  {(
+                    [
+                      { id: 'all', label: `All (${orders.length})` },
+                      { id: 'active', label: `Active (${activeFulfilmentCount})` },
+                      { id: 'delivered', label: `Delivered (${deliveredOrdersCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setOrderFilter(f.id)}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors ${
+                        orderFilter === f.id
+                          ? 'bg-[#0f3e2e] text-white'
+                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1064,7 +1204,13 @@ export const AdminDashboard: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {orders.map((o) => (
+                    {filteredAdminOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-8 text-center text-stone-400">
+                          No orders match your current search or filter.
+                        </td>
+                      </tr>
+                    ) : filteredAdminOrders.map((o) => (
                       <tr key={o.id} className="hover:bg-stone-50 transition-colors">
                         <td className="p-3">
                           <p className="font-mono font-bold text-stone-900">{o.orderNumber}</p>
@@ -1088,7 +1234,10 @@ export const AdminDashboard: React.FC = () => {
                           {/* Order Status Selector */}
                           <select
                             value={o.orderStatus}
-                            onChange={(e) => updateOrderStatus(o.id, e.target.value as OrderStatus, `Status updated to ${e.target.value} by staff`)}
+                            onChange={(e) => {
+                              const next = e.target.value as OrderStatus;
+                              updateOrderStatus(o.id, next, FRIENDLY_ORDER_NOTES[next] || 'Order status updated.');
+                            }}
                             className="text-xs p-1.5 rounded-lg border border-stone-300 font-bold text-stone-800 bg-white"
                           >
                             <option value="order_received">Order Received</option>
@@ -1235,12 +1384,76 @@ export const AdminDashboard: React.FC = () => {
         {/* SECTION 3: CUSTOM SHOPPING REQUESTS DESK */}
         {activeSection === 'custom-requests' && (
           <div className="space-y-6">
+            {editedCustomRequestsCount > 0 && (
+              <div className="bg-amber-50 border-2 border-[#E67E22] active-action-glow rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <BadgeAlert className="w-5 h-5 text-[#E67E22] shrink-0 mt-0.5 animate-pulse" />
+                  <div>
+                    <p className="font-extrabold text-[#C85A17] uppercase tracking-wider text-[11px]">
+                      Live Shopper Alert · {editedCustomRequestsCount}{' '}
+                      {editedCustomRequestsCount === 1 ? 'List Edited by Customer' : 'Lists Edited by Customers'}
+                    </p>
+                    <p className="text-stone-700 mt-0.5">
+                      Review the updated foodstuff items highlighted in orange below before confirming prices or sending a quotation.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setListFilter('edited')}
+                  className="bg-[#E67E22] hover:bg-[#D35400] text-white font-bold px-3.5 py-2 rounded-lg shrink-0"
+                >
+                  Show Edited ({editedCustomRequestsCount})
+                </button>
+              </div>
+            )}
+
             <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-stone-900">Custom Shopping List Desk</h2>
-                <p className="text-xs text-stone-500">
-                  Update customer fulfilment stages live as shoppers inspect Utako & Wuse markets, send status notes, and issue itemized quotations.
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold text-stone-900">Custom Shopping List Desk</h2>
+                  <p className="text-xs text-stone-500">
+                    Update customer fulfilment stages live, spot instant customer list edits, and issue itemized quotations.
+                  </p>
+                </div>
+
+                {/* Search & Quick Filters */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={listSearch}
+                      onChange={(e) => setListSearch(e.target.value)}
+                      placeholder="Search list, customer, item..."
+                      className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs w-48 focus:outline-none focus:border-[#0f3e2e]"
+                    />
+                  </div>
+                  {(
+                    [
+                      { id: 'all', label: `All (${customRequests.length})` },
+                      { id: 'edited', label: `Edited (${editedCustomRequestsCount})` },
+                      { id: 'pending', label: `Needs Quote (${customRequestsPendingQuote})` },
+                      { id: 'quoted', label: `Quoted (${customRequestsAwaitingApproval})` },
+                      { id: 'approved', label: `Approved (${customRequestsApprovedCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setListFilter(f.id)}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors ${
+                        listFilter === f.id
+                          ? f.id === 'edited'
+                            ? 'bg-[#E67E22] text-white'
+                            : 'bg-[#0f3e2e] text-white'
+                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="border border-stone-200 rounded-2xl overflow-x-auto">
@@ -1255,26 +1468,51 @@ export const AdminDashboard: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {customRequests.length === 0 ? (
+                    {filteredCustomRequests.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="p-8 text-center text-stone-400">
-                          No custom shopping lists yet. New customer lists will appear here automatically.
+                          No custom shopping lists match your current filter.
                         </td>
                       </tr>
-                    ) : customRequests.map((req) => {
+                    ) : filteredCustomRequests.map((req) => {
                       const latestUpdate = req.statusHistory && req.statusHistory.length > 0
                         ? req.statusHistory[req.statusHistory.length - 1]
                         : null;
                       const stageMeta = CUSTOM_LIST_STAGES.find((s) => s.key === req.status);
+                      const linkedOrder = req.linkedOrderNumber
+                        ? orders.find((o) => o.orderNumber === req.linkedOrderNumber)
+                        : undefined;
 
                       return (
-                      <tr key={req.id} className="hover:bg-stone-50 transition-colors">
+                      <tr
+                        key={req.id}
+                        className={`transition-colors ${
+                          req.hasUnreadEdit
+                            ? 'bg-amber-50/75 hover:bg-amber-50 border-l-4 border-l-[#E67E22]'
+                            : 'hover:bg-stone-50'
+                        }`}
+                      >
                         <td className="p-3">
-                          <p className="font-mono font-bold text-stone-900">{req.requestNumber}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-mono font-bold text-stone-900">{req.requestNumber}</p>
+                            {req.hasUnreadEdit && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E67E22] text-white text-[9px] font-extrabold uppercase animate-pulse">
+                                <BadgeAlert className="w-3 h-3" />
+                                <span>Edited #{req.editCount || 1}</span>
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-stone-400">{new Date(req.createdAt).toLocaleString()}</p>
+                          {req.lastEditedAt && (
+                            <p className="text-[10px] font-bold text-[#C85A17] mt-0.5">
+                              Updated {new Date(req.lastEditedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          )}
                           {req.linkedOrderNumber && (
                             <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px] font-bold">
-                              Order: {req.linkedOrderNumber}
+                              {linkedOrder?.orderStatus === 'delivered'
+                                ? `Delivered ✓ (${req.linkedOrderNumber})`
+                                : `Order: ${req.linkedOrderNumber}`}
                             </span>
                           )}
                         </td>
@@ -1311,6 +1549,18 @@ export const AdminDashboard: React.FC = () => {
                         </td>
                         <td className="p-3 text-right">
                           <div className="flex flex-wrap justify-end gap-1.5">
+                            {req.hasUnreadEdit && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  acknowledgeCustomRequestEdit(req.id);
+                                  showToast(`Marked edit on ${req.requestNumber} as seen`, 'info');
+                                }}
+                                className="bg-white hover:bg-amber-100 text-[#C85A17] border border-[#E67E22] text-[11px] font-bold px-2.5 py-2 rounded-xl transition-all"
+                              >
+                                Mark Seen
+                              </button>
+                            )}
                             <button
                               onClick={() => openCustomStageModal(req)}
                               className="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-bold px-3 py-2 rounded-xl transition-all inline-flex items-center gap-1"
@@ -1336,23 +1586,58 @@ export const AdminDashboard: React.FC = () => {
             </div>
 
             {/* Quotation Preparation Modal */}
-            {activeRequestForQuoting && (
+            {activeRequestForQuoting && latestQuotingReq && (
               <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl">
                   
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
                       <h3 className="font-bold text-stone-900 text-base">
-                        Prepare Quotation for {activeRequestForQuoting.requestNumber}
+                        Prepare Quotation for {latestQuotingReq.requestNumber}
                       </h3>
                       <p className="text-xs text-stone-500">
-                        Customer: {activeRequestForQuoting.customerName} ({activeRequestForQuoting.district})
+                        Customer: {latestQuotingReq.customerName} ({latestQuotingReq.district})
                       </p>
                     </div>
-                    <button onClick={() => setActiveRequestForQuoting(null)} className="p-1.5 rounded-full hover:bg-stone-100">
+                    <button
+                      onClick={() => {
+                        setActiveRequestForQuoting(null);
+                        setLiveEditedModalNotice(null);
+                      }}
+                      className="p-1.5 rounded-full hover:bg-stone-100"
+                    >
                       <X className="w-5 h-5 text-stone-500" />
                     </button>
                   </div>
+
+                  {/* LIVE ALERT BANNER IF CUSTOMER EDITED THIS LIST WHILE SHOPPER HAS IT OPEN! */}
+                  {(liveEditedModalNotice || latestQuotingReq.hasUnreadEdit) && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-[#E67E22] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div className="flex items-start gap-2">
+                        <BadgeAlert className="w-5 h-5 text-[#E67E22] shrink-0 mt-0.5 animate-pulse" />
+                        <div>
+                          <p className="font-extrabold text-[#C85A17]">
+                            {liveEditedModalNotice ||
+                              `This list was edited by the customer (Edit #${latestQuotingReq.editCount || 1})!`}
+                          </p>
+                          <p className="text-stone-700 mt-0.5">
+                            Latest list has <strong>{latestQuotingReq.items.length} items</strong>. Load the latest items before issuing your quotation.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openQuotationBuilder(latestQuotingReq);
+                          acknowledgeCustomRequestEdit(latestQuotingReq.id);
+                          showToast(`Reloaded updated items for ${latestQuotingReq.requestNumber}`, 'success');
+                        }}
+                        className="bg-[#E67E22] hover:bg-[#D35400] text-white font-bold px-3.5 py-2 rounded-lg shrink-0"
+                      >
+                        Load Updated Items
+                      </button>
+                    </div>
+                  )}
 
                   {/* Pricing Items Table */}
                   <div className="space-y-2 text-xs">
@@ -2923,26 +3208,45 @@ export const AdminDashboard: React.FC = () => {
         )}
 
         {/* GLOBAL MODAL 2: CUSTOM LIST FULFILMENT STAGE & LIVE CUSTOMER UPDATE */}
-        {activeRequestForStageUpdate && (
+        {activeRequestForStageUpdate && latestStageReq && (
           <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl w-full max-w-xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
               <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                 <div>
                   <h3 className="font-bold text-stone-900 text-base flex items-center gap-2">
                     <ClipboardList className="w-5 h-5 text-[#E67E22]" />
-                    <span>Update Custom List Stage: {activeRequestForStageUpdate.requestNumber}</span>
+                    <span>Update Custom List Stage: {latestStageReq.requestNumber}</span>
                   </h3>
                   <p className="text-stone-500 mt-0.5">
-                    Customer: {activeRequestForStageUpdate.customerName} ({activeRequestForStageUpdate.phone}) • 📍 {activeRequestForStageUpdate.district}
+                    Customer: {latestStageReq.customerName} ({latestStageReq.phone}) • 📍 {latestStageReq.district}
                   </p>
                 </div>
                 <button
-                  onClick={() => setActiveRequestForStageUpdate(null)}
+                  onClick={() => {
+                    setActiveRequestForStageUpdate(null);
+                    setLiveEditedModalNotice(null);
+                  }}
                   className="p-1.5 rounded-full hover:bg-stone-100"
                 >
                   <X className="w-5 h-5 text-stone-500" />
                 </button>
               </div>
+
+              {(liveEditedModalNotice || latestStageReq.hasUnreadEdit) && (
+                <div className="p-3 rounded-xl bg-amber-50 border-2 border-[#E67E22] space-y-1.5">
+                  <p className="font-extrabold text-[#C85A17] flex items-center gap-1.5">
+                    <BadgeAlert className="w-4 h-4 animate-pulse shrink-0" />
+                    <span>
+                      {liveEditedModalNotice ||
+                        `Customer edited this list (Edit #${latestStageReq.editCount || 1})!`}
+                    </span>
+                  </p>
+                  <p className="text-stone-700">
+                    Current items ({latestStageReq.items.length}):{' '}
+                    {latestStageReq.items.map((i) => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
+                  </p>
+                </div>
+              )}
 
               {/* Stage Selector Pills */}
               <div className="space-y-2">
