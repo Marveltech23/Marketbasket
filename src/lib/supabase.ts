@@ -2,7 +2,9 @@ import { createClient } from '@supabase/supabase-js';
 
 const cleanEnv = (val?: string) => (val || '').trim().replace(/^['"]|['"]$/g, '').trim();
 
-const supabaseUrl = cleanEnv(import.meta.env.VITE_SUPABASE_URL).replace(/\/+$/, '');
+const supabaseUrl = cleanEnv(import.meta.env.VITE_SUPABASE_URL)
+  .replace(/\/rest\/v1\/?$/i, '')
+  .replace(/\/+$/, '');
 const supabaseAnonKey = cleanEnv(import.meta.env.VITE_SUPABASE_ANON_KEY);
 
 export const isSupabaseConfigured = Boolean(

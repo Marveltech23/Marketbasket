@@ -1522,6 +1522,46 @@ WITH CHECK (
 );
 
 -- ==========================================================
+-- EXPLICIT LEAST-PRIVILEGE TABLE GRANTS (Required on new Supabase projects)
+-- Postgres checks table GRANTs before evaluating Row Level Security (RLS).
+-- ==========================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
+-- Public storefront read-only catalogue & Abuja districts
+GRANT SELECT ON
+  public.categories,
+  public.products,
+  public.product_variants,
+  public.abuja_districts
+TO anon, authenticated;
+
+-- Public storefront customer submissions (protected by RLS + constraints)
+GRANT INSERT ON
+  public.custom_shopping_requests,
+  public.newsletter_subscribers,
+  public.contact_messages
+TO anon, authenticated;
+
+-- Authenticated staff operations (every row further enforced by RLS is_staff() / is_admin())
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.profiles,
+  public.categories,
+  public.products,
+  public.product_variants,
+  public.abuja_districts,
+  public.orders,
+  public.order_items,
+  public.order_sourcing_records,
+  public.custom_shopping_requests,
+  public.custom_quotations,
+  public.customers,
+  public.newsletter_subscribers,
+  public.contact_messages,
+  public.error_logs
+TO authenticated;
+
+-- ==========================================================
 -- OWNER SETUP NOTE:
 -- After creating your admin user in Supabase Auth -> Users,
 -- run this once in SQL Editor (replace with your user UUID):

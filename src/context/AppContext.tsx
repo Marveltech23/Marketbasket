@@ -303,9 +303,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Restore live Supabase staff session if connected (clear stale local/expired sessions)
+  // Restore live Supabase staff session ONLY on /admin (zero auth/profile requests for storefront visitors)
   useEffect(() => {
-    if (isSupabaseLive()) {
+    if (isAdminRoute && isSupabaseLive()) {
       getActiveSupabaseStaffSession().then((session) => {
         if (session) {
           setAdminUser(session);
@@ -317,7 +317,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
     }
-  }, []);
+  }, [isAdminRoute]);
 
   // Private owner shortcut: Ctrl+Shift+A (or Cmd+Shift+A on Mac) opens /admin
   useEffect(() => {
@@ -688,7 +688,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pendingWriteCountRef = useRef<number>(0);
   const writeGenerationRef = useRef<number>(0);
   const lastCatalogSyncAtRef = useRef<number>(0);
-  const lastFocusSyncAtRef = useRef<number>(0);
+  const lastFocusSyncAtRef = useRef<number>(Date.now());
   const lastTrackedSyncAtRef = useRef<number>(0);
 
   type SyncScope = 'catalog' | 'orders' | 'requests' | 'crm' | 'tracked';
