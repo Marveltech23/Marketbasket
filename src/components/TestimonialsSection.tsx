@@ -1,31 +1,34 @@
 import React from 'react';
-import { Star } from 'lucide-react';
+import { Home, UtensilsCrossed, Users, ShieldCheck } from 'lucide-react';
 
 export const TestimonialsSection: React.FC = () => {
-  const testimonials = [
+  const buyerProfiles = [
     {
-      name: 'Amina Bello',
-      role: 'Working Mother & Civil Servant',
-      location: 'Wuse 2, Abuja',
-      comment:
-        'As someone working 8am to 5pm in Central Area, spending Saturdays in crowded markets used to consume my entire weekend. With MarketBasket, I order my soup ingredients on Friday evening and they arrive sorted by Saturday noon.',
-      rating: 5,
+      icon: Home,
+      segment: 'Working Households',
+      areas: 'Wuse 2 · Maitama · Central Area · Utako',
+      headline: 'Skip the crowded weekend market run',
+      detail:
+        'Order weekly soup ingredients, tubers, grains, and cooking oils from your phone. Same-day dispatch runs Monday to Saturday for orders placed before 4:30 PM.',
+      promise: 'Freshness inspected before packing',
     },
     {
-      name: 'Chef Anthony Nwachukwu',
-      role: 'Head Chef, Taste of Home Bistro',
-      location: 'Maitama, Abuja',
-      comment:
-        'We require 50kg bags of stone-free rice and unadulterated Nsukka palm oil every Tuesday. The MarketBasket team actually understands quality; no bad batches or adulterated red oil.',
-      rating: 5,
+      icon: UtensilsCrossed,
+      segment: 'Caterers & Kitchens',
+      areas: 'Gwarinpa · Jabi · Garki · Asokoro',
+      headline: 'Bulk bags & custom ingredient lists priced fast',
+      detail:
+        'Upload your handwritten or typed event market list for 50kg rice bags, palm oil kegs, seafood, and soup thickeners. Review an itemized quotation before paying a kobo.',
+      promise: 'Approve every price before payment',
     },
     {
-      name: 'Fatima Al-Hassan',
-      role: 'Home Caterer & Event Planner',
-      location: 'Gwarinpa Estate, Abuja',
-      comment:
-        'The custom shopping list feature is a lifesaver. I wrote down rare soup thickeners and live snails for a client wedding and received an itemized quotation within 25 minutes. No surprises.',
-      rating: 5,
+      icon: Users,
+      segment: 'Families & Gifting',
+      areas: 'Lugbe · Kubwa · Apo · Lokogoma · Life Camp',
+      headline: 'Send foodstuffs home with verified handover',
+      detail:
+        'Order for parents or family across Abuja FCT and track every stage live. Each delivery is secured with a 4-digit confirmation PIN shared only at physical handover.',
+      promise: '4-digit PIN verified doorstep delivery',
     },
   ];
 
@@ -34,40 +37,51 @@ export const TestimonialsSection: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-xl mb-12">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
-            Customer Voices
+            Who We Serve Across Abuja FCT
           </p>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
-            Trusted by Abuja Households &amp; Kitchens
+            Built for Abuja Households, Caterers &amp; Busy Kitchens
           </h2>
         </div>
 
-        {/* Editorial Pull-Quotes with Top Hairlines (No Card Boxes) */}
+        {/* Editorial Top-Hairline Columns (Authentic Service Commitments — Zero Invented Reviews) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-8">
-          {testimonials.map((t, index) => (
-            <figure
-              key={index}
-              className="pt-6 border-t border-stone-300/90 flex flex-col justify-between gap-6"
-            >
-              <div className="space-y-4">
-                <div className="flex items-center gap-0.5 text-[#E67E22]" aria-label={`${t.rating} out of 5 stars`}>
-                  {[...Array(t.rating)].map((_, i) => (
-                    <Star key={i} className="w-3.5 h-3.5 fill-[#E67E22] text-[#E67E22]" />
-                  ))}
+          {buyerProfiles.map((item) => {
+            const Icon = item.icon;
+            return (
+              <article
+                key={item.segment}
+                className="pt-6 border-t border-stone-300/90 flex flex-col justify-between gap-6"
+              >
+                <div className="space-y-3">
+                  <div className="inline-flex items-center gap-2 text-[#0f3e2e]">
+                    <span className="w-7 h-7 rounded-lg bg-[#0f3e2e]/10 flex items-center justify-center">
+                      <Icon className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                    </span>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#C85A17]">
+                      {item.segment}
+                    </span>
+                  </div>
+
+                  <h3 className="text-base font-extrabold text-stone-900 leading-snug">
+                    {item.headline}
+                  </h3>
+
+                  <p className="text-sm text-stone-700 leading-relaxed">
+                    {item.detail}
+                  </p>
                 </div>
 
-                <blockquote className="text-sm text-stone-800 leading-relaxed">
-                  &ldquo;{t.comment}&rdquo;
-                </blockquote>
-              </div>
-
-              <figcaption className="text-xs">
-                <p className="font-bold text-stone-900">{t.name}</p>
-                <p className="text-stone-500 mt-0.5">
-                  {t.role} &middot; {t.location}
-                </p>
-              </figcaption>
-            </figure>
-          ))}
+                <div className="text-xs space-y-1.5 pt-2 border-t border-stone-200/80">
+                  <p className="font-bold text-[#0f3e2e] flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
+                    <span>{item.promise}</span>
+                  </p>
+                  <p className="text-[11px] text-stone-500">{item.areas}</p>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>

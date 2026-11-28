@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Product, ProductVariant } from '../types';
 import { useApp } from '../context/AppContext';
+import { ResilientImage } from './ResilientImage';
 import { ShoppingBag, Check, Plus, Minus } from 'lucide-react';
 
 interface ProductCardProps {
@@ -50,9 +51,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     >
       {/* Clean Photography */}
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-100">
-        <img
+        <ResilientImage
           src={product.image}
           alt={product.name}
+          fallbackLabel={product.localName || product.name}
           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
           loading="lazy"
         />

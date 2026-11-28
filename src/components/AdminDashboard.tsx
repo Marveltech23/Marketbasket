@@ -3,6 +3,11 @@ import { useApp } from '../context/AppContext';
 import { uploadCatalogImage } from '../services/supabaseService';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import {
+  getCustomerWhatsAppHref,
+  buildOrderWhatsAppMessage,
+  buildCustomListWhatsAppMessage,
+} from '../lib/businessConfig';
+import {
   Product,
   ProductVariant,
   Category,
@@ -41,6 +46,9 @@ import {
   LogOut,
   Database,
   MessageSquare,
+  MessageCircle,
+  Bell,
+  BellOff,
   Users,
   Download,
   Mail,
@@ -313,6 +321,139 @@ export const AdminDashboard: React.FC = () => {
   // Lead-Only System Error Logs Search state
   const [errorLogSearch, setErrorLogSearch] = useState('');
   const [isRefreshingLogs, setIsRefreshingLogs] = useState(false);
+
+  // Lazy-load System Error Logs ONLY when Lead Admin opens the System Logs tab (saves Supabase egress)
+  useEffect(() => {
+    if (activeSection === 'error-logs' && staffRole === 'lead' && isOwnerAdmin) {
+      refreshErrorLogs();
+    }
+  }, [activeSection, staffRole, isOwnerAdmin]);
+
+  // Live Staff Sound & Browser Notification Alerts for Incoming Orders / Custom Lists / Live Edits
+  const [soundAlertsEnabled, setSoundAlertsEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mb_admin_sound_alerts') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const seenRequestSignaturesRef = useRef<Map<string, number> | null>(null);
+
+  const playStaffChime = () => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [587.33, 880]; // Crisp D5 -> A5 pleasant two-tone desk alert
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.14 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.3);
+      });
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 900);
+    } catch {
+      // Autoplay blocked until first interaction
+    }
+  };
+
+  const triggerDesktopAlert = (title: string, body: string) => {
+    if (soundAlertsEnabled) {
+      playStaffChime();
+    }
+    showToast(`${title} — ${body}`, 'info');
+    if (
+      soundAlertsEnabled &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted' &&
+      document.hidden
+    ) {
+      try {
+        new Notification(title, { body, icon: '/icon-192.png' });
+      } catch {
+        // Ignore browser notification restrictions
+      }
+    }
+  };
+
+  const toggleSoundAlerts = () => {
+    const next = !soundAlertsEnabled;
+    setSoundAlertsEnabled(next);
+    try {
+      localStorage.setItem('mb_admin_sound_alerts', next ? 'on' : 'off');
+    } catch {
+      // ignore
+    }
+    if (next) {
+      playStaffChime();
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      showToast('Live order & custom list sound alerts enabled', 'success');
+    } else {
+      showToast('Live sound alerts muted', 'info');
+    }
+  };
+
+  useEffect(() => {
+    const currentIds = new Set(orders.map((o) => o.id));
+    if (seenOrderIdsRef.current === null) {
+      seenOrderIdsRef.current = currentIds;
+      return;
+    }
+    const newlyArrived = orders.filter((o) => !seenOrderIdsRef.current!.has(o.id));
+    seenOrderIdsRef.current = currentIds;
+    if (newlyArrived.length > 0) {
+      const latest = newlyArrived[0];
+      triggerDesktopAlert(
+        `New Order #${latest.orderNumber}`,
+        `${latest.customer.name} (${latest.customer.district}) · ₦${latest.total.toLocaleString()}`
+      );
+    }
+  }, [orders]);
+
+  useEffect(() => {
+    const nextMap = new Map<string, number>();
+    customRequests.forEach((r) => nextMap.set(r.id, r.editCount || 0));
+
+    if (seenRequestSignaturesRef.current === null) {
+      seenRequestSignaturesRef.current = nextMap;
+      return;
+    }
+
+    const prevMap = seenRequestSignaturesRef.current;
+    const brandNew = customRequests.find((r) => !prevMap.has(r.id));
+    const newlyEdited = customRequests.find(
+      (r) => prevMap.has(r.id) && (r.editCount || 0) > (prevMap.get(r.id) || 0)
+    );
+    seenRequestSignaturesRef.current = nextMap;
+
+    if (brandNew) {
+      triggerDesktopAlert(
+        `New Custom List #${brandNew.requestNumber}`,
+        `${brandNew.customerName} (${brandNew.district}) · ${brandNew.items.length} items`
+      );
+    } else if (newlyEdited) {
+      triggerDesktopAlert(
+        `Customer Edited #${newlyEdited.requestNumber}`,
+        `${newlyEdited.customerName} updated their list (${newlyEdited.items.length} items)`
+      );
+    }
+  }, [customRequests]);
 
   const openDeliveryPinModal = (o: Order) => {
     setOrderForPinDelivery(o);
@@ -729,13 +870,27 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <div
-            className="mt-4 flex items-center gap-2 text-[11px] text-emerald-200/90 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5"
+            className="mt-4 flex items-center justify-between gap-2 text-[11px] text-emerald-200/90 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5"
             title={lastSyncedAt ? `Auto-synced at ${new Date(lastSyncedAt).toLocaleTimeString()}` : 'Automatic live sync'}
           >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${isLiveDatabase ? 'bg-emerald-400' : 'bg-stone-400'}`} />
-            <span className="font-medium truncate">
-              {isLiveDatabase ? 'Supabase Live Sync' : 'Local Mode'}
+            <span className="flex items-center gap-2 min-w-0">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${isLiveDatabase ? 'bg-emerald-400' : 'bg-stone-400'}`} />
+              <span className="font-medium truncate">
+                {isLiveDatabase ? 'Supabase Live Sync' : 'Local Mode'}
+              </span>
             </span>
+            <button
+              type="button"
+              onClick={toggleSoundAlerts}
+              title={soundAlertsEnabled ? 'Sound alerts ON — click to mute' : 'Sound alerts OFF — click to enable'}
+              className={`p-1 rounded transition-colors shrink-0 ${
+                soundAlertsEnabled
+                  ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-white/5 text-stone-400 hover:text-white'
+              }`}
+            >
+              {soundAlertsEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+            </button>
           </div>
         </div>
 
@@ -826,6 +981,17 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={toggleSoundAlerts}
+                className={`p-1.5 rounded-lg transition-colors ${
+                  soundAlertsEnabled ? 'bg-emerald-500/25 text-emerald-200' : 'bg-white/10 text-stone-300'
+                }`}
+                title={soundAlertsEnabled ? 'Live Alerts ON' : 'Live Alerts Muted'}
+                aria-label="Toggle live order sound alerts"
+              >
+                {soundAlertsEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+              </button>
               <button
                 onClick={exitAdminToStorefront}
                 className="bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1"
@@ -1393,6 +1559,24 @@ export const AdminDashboard: React.FC = () => {
                               <Phone className="w-3 h-3 text-[#0f3e2e]" />
                               <span>Call Customer</span>
                             </a>
+                            {(() => {
+                              const waHref = getCustomerWhatsAppHref(o.customer.phone, buildOrderWhatsAppMessage(o));
+                              return waHref ? (
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="col-span-2 bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border border-emerald-200 font-bold py-2 rounded-lg text-[11px] text-center inline-flex items-center justify-center gap-1.5"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                                  <span>
+                                    {o.orderStatus === 'out_for_delivery'
+                                      ? 'Send Rider & PIN on WhatsApp'
+                                      : 'Send Status Update on WhatsApp'}
+                                  </span>
+                                </a>
+                              ) : null;
+                            })()}
                           </div>
                         </div>
 
@@ -1657,6 +1841,21 @@ export const AdminDashboard: React.FC = () => {
                                       <Phone className="w-3 h-3" />
                                       <span>{o.customer.phone}</span>
                                     </a>
+                                    {(() => {
+                                      const waHref = getCustomerWhatsAppHref(o.customer.phone, buildOrderWhatsAppMessage(o));
+                                      return waHref ? (
+                                        <a
+                                          href={waHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 font-bold text-white bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 rounded-lg transition-colors"
+                                          title="Open pre-filled WhatsApp order status / PIN message"
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                          <span>WhatsApp Update</span>
+                                        </a>
+                                      ) : null;
+                                    })()}
                                     <span className="inline-flex items-center gap-1 text-stone-600 bg-stone-100 px-2.5 py-1 rounded-lg">
                                       <Mail className="w-3 h-3" />
                                       <span>{o.customer.email}</span>
@@ -2002,6 +2201,20 @@ export const AdminDashboard: React.FC = () => {
                             >
                               {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
                             </button>
+                            {(() => {
+                              const waHref = getCustomerWhatsAppHref(req.phone, buildCustomListWhatsAppMessage(req));
+                              return waHref ? (
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="col-span-2 bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border border-emerald-200 font-bold py-2 rounded-lg text-[11px] text-center inline-flex items-center justify-center gap-1.5"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                                  <span>{req.quotation ? 'Send Quote via WhatsApp' : 'WhatsApp Customer'}</span>
+                                </a>
+                              ) : null;
+                            })()}
                           </div>
                         </div>
 
@@ -2318,6 +2531,21 @@ export const AdminDashboard: React.FC = () => {
                                       <Phone className="w-3 h-3" />
                                       <span>{req.phone}</span>
                                     </a>
+                                    {(() => {
+                                      const waHref = getCustomerWhatsAppHref(req.phone, buildCustomListWhatsAppMessage(req));
+                                      return waHref ? (
+                                        <a
+                                          href={waHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 font-bold text-white bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 rounded-lg transition-colors"
+                                          title="Open pre-filled WhatsApp message with quotation summary"
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                          <span>{req.quotation ? 'Send Quote on WhatsApp' : 'WhatsApp Customer'}</span>
+                                        </a>
+                                      ) : null;
+                                    })()}
                                     <span className="inline-flex items-center gap-1 text-stone-600 bg-stone-100 px-2.5 py-1 rounded-lg">
                                       <Mail className="w-3 h-3" />
                                       <span>{req.email}</span>
@@ -2738,6 +2966,20 @@ export const AdminDashboard: React.FC = () => {
                           <Phone className="w-3 h-3 text-[#0f3e2e]" />
                           <span>Call Buyer</span>
                         </a>
+                        {(() => {
+                          const waHref = getCustomerWhatsAppHref(o.customer.phone, buildOrderWhatsAppMessage(o));
+                          return waHref ? (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 bg-[#EBF4EE] text-[#0f3e2e] border border-emerald-200 font-bold py-2 px-3 rounded-lg text-[11px] text-center inline-flex items-center justify-center gap-1"
+                            >
+                              <MessageCircle className="w-3 h-3 text-[#0f3e2e]" />
+                              <span>WhatsApp PIN</span>
+                            </a>
+                          ) : null;
+                        })()}
                         <button
                           type="button"
                           onClick={() => openRiderAndSourcingModal(o)}
@@ -2843,6 +3085,21 @@ export const AdminDashboard: React.FC = () => {
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex flex-wrap justify-end gap-1.5">
+                              {(() => {
+                                const waHref = getCustomerWhatsAppHref(o.customer.phone, buildOrderWhatsAppMessage(o));
+                                return waHref ? (
+                                  <a
+                                    href={waHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border border-emerald-200 px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
+                                    title="Send Rider & 4-Digit Delivery PIN via WhatsApp"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                ) : null;
+                              })()}
                               <button
                                 onClick={() => openRiderAndSourcingModal(o)}
                                 className="bg-[#0f3e2e] text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#16533f]"
@@ -2938,6 +3195,30 @@ export const AdminDashboard: React.FC = () => {
                     Categories ({categories.length})
                   </button>
                 </div>
+
+                {(() => {
+                  const stockPhotoCount = products.filter((p) =>
+                    (p.image || '').includes('images.unsplash.com')
+                  ).length;
+                  const realPhotoCount = products.length - stockPhotoCount;
+                  return (
+                    <div
+                      className={`text-[11px] font-semibold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 ${
+                        stockPhotoCount === 0
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-amber-50 border-amber-200 text-amber-900'
+                      }`}
+                      title="Upload your own Abuja foodstuff photos via Edit to replace starter stock imagery"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {stockPhotoCount === 0
+                          ? `All ${realPhotoCount} catalog photos are custom uploads`
+                          : `${realPhotoCount}/${products.length} real photos · ${stockPhotoCount} starter stock images`}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {catalogTabError && (

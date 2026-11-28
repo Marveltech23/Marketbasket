@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { getAbujaOperatingStatus } from '../lib/abujaHours';
+import {
+  BUSINESS_CONFIG,
+  getSupportPhoneHref,
+  getSupportWhatsAppHref,
+} from '../lib/businessConfig';
 import { 
   ShoppingBag, 
   MapPin, 
@@ -12,6 +17,7 @@ import {
   ArrowRight,
   ChevronDown,
   Phone,
+  MessageCircle,
   LocateFixed,
   Loader2
 } from 'lucide-react';
@@ -77,10 +83,22 @@ export const Header: React.FC = () => {
           </div>
 
           <div className="hidden sm:flex items-center gap-4 text-emerald-100/90">
-            <span className="inline-flex items-center gap-1.5 font-medium num">
+            <a
+              href={getSupportPhoneHref()}
+              className="inline-flex items-center gap-1.5 font-medium num hover:text-white transition-colors"
+            >
               <Phone className="w-3 h-3 text-[#E67E22]" />
-              <span>Order Desk: +234 803 821 0044</span>
-            </span>
+              <span>Order Desk: {BUSINESS_CONFIG.supportPhoneDisplay}</span>
+            </a>
+            <a
+              href={getSupportWhatsAppHref()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-emerald-200 hover:text-white transition-colors"
+            >
+              <MessageCircle className="w-3 h-3 text-emerald-300" />
+              <span>WhatsApp</span>
+            </a>
           </div>
         </div>
       </div>
@@ -482,6 +500,25 @@ export const Header: React.FC = () => {
                 </span>
               </button>
             ))}
+          </div>
+
+          <div className="p-3 bg-[#F6F2EA] border-t border-stone-200 flex items-center gap-2">
+            <a
+              href={getSupportWhatsAppHref()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold py-2.5 px-3 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
+              <span>Chat on WhatsApp</span>
+            </a>
+            <a
+              href={getSupportPhoneHref()}
+              className="bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 text-xs font-bold py-2.5 px-3 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#E67E22]" />
+              <span>Call Desk</span>
+            </a>
           </div>
         </div>
       )}

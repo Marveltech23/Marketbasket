@@ -1,4 +1,5 @@
 import React, { Suspense, lazy } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -13,6 +14,7 @@ import { ShopPage } from './components/ShopPage';
 import { CustomShoppingListPage } from './components/CustomShoppingListPage';
 import { AccountPage } from './components/AccountPage';
 import { ContactPage } from './components/ContactPage';
+import { LegalPage } from './components/LegalPage';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
@@ -48,6 +50,10 @@ const StorefrontContent: React.FC = () => {
       );
     case 'contact':
       return <ContactPage />;
+    case 'privacy':
+      return <LegalPage mode="privacy" />;
+    case 'terms':
+      return <LegalPage mode="terms" />;
     case 'home':
     default:
       return (
@@ -112,6 +118,7 @@ export const App: React.FC = () => {
     <ErrorBoundary>
       <AppProvider>
         <AppShell />
+        <Analytics />
       </AppProvider>
     </ErrorBoundary>
   );

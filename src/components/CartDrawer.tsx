@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { ResilientImage } from './ResilientImage';
 import {
   X,
   Trash2,
@@ -161,9 +162,10 @@ export const CartDrawer: React.FC = () => {
                     className="p-3.5 space-y-2.5"
                   >
                     <div className="flex gap-3">
-                      <img
+                      <ResilientImage
                         src={item.image}
                         alt={item.productName}
+                        fallbackLabel={item.productName}
                         className="w-16 h-16 rounded-lg object-cover shrink-0 bg-stone-100 border border-stone-200/70"
                       />
 

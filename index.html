@@ -2,14 +2,86 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f3e2e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z'/><path d='M3 6h18'/><path d='M16 10a4 4 0 0 1-8 0'/></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f3e2e" />
+
     <title>MarketBasket — Abuja’s Online Foodstuff Market | Your Market, Delivered.</title>
-    <meta name="description" content="Shop fresh raw foodstuffs and everyday cooking ingredients online in Abuja, Nigeria without the market stress. Hand-picked fresh and delivered to your doorstep." />
+    <meta
+      name="description"
+      content="Shop fresh raw foodstuffs, staples, and custom shopping lists online in Abuja, Nigeria without the market stress. Hand-picked fresh and delivered to your doorstep across Abuja FCT."
+    />
+
+    <!-- Favicon & PWA App Icons -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f3e2e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z'/><path d='M3 6h18'/><path d='M16 10a4 4 0 0 1-8 0'/></svg>"
+    />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph / WhatsApp / Facebook Rich Link Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_NG" />
+    <meta property="og:site_name" content="MarketBasket Abuja" />
+    <meta property="og:title" content="MarketBasket Abuja — Your Market, Delivered." />
+    <meta
+      property="og:description"
+      content="Fresh raw foodstuffs, custom shopping lists with itemized quotations, and same-day delivery across Abuja FCT (Wuse, Maitama, Gwarinpa, Jabi, Asokoro & more)."
+    />
+    <meta property="og:url" content="https://market-basket-abuja.vercel.app/" />
+    <meta property="og:image" content="https://market-basket-abuja.vercel.app/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="MarketBasket Abuja — Fresh raw foodstuffs delivered across Abuja FCT" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MarketBasket Abuja — Your Market, Delivered." />
+    <meta
+      name="twitter:description"
+      content="Shop fresh Nigerian raw foodstuffs online or send your custom market list for an itemized quote. Delivered across Abuja FCT."
+    />
+    <meta name="twitter:image" content="https://market-basket-abuja.vercel.app/og-cover.png" />
+
+    <!-- Structured Data (LocalBusiness / GroceryStore for Abuja FCT SEO) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "GroceryStore",
+        "name": "MarketBasket Abuja",
+        "description": "Abuja's online raw foodstuff market delivering hand-picked fresh produce, staples, cooking oils, and custom shopping lists across Abuja FCT.",
+        "url": "https://market-basket-abuja.vercel.app/",
+        "image": "https://market-basket-abuja.vercel.app/og-cover.png",
+        "priceRange": "₦₦",
+        "areaServed": {
+          "@type": "City",
+          "name": "Abuja, FCT, Nigeria"
+        },
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Abuja",
+          "addressRegion": "FCT",
+          "addressCountry": "NG"
+        },
+        "openingHoursSpecification": [
+          {
+            "@type": "OpeningHoursSpecification",
+            "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+            "opens": "07:00",
+            "closes": "18:30"
+          }
+        ]
+      }
+    </script>
+
     <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body class="bg-[#FCFAF6] text-stone-800 antialiased selection:bg-[#0f3e2e] selection:text-white">
     <div id="root"></div>

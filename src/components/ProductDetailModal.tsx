@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProductVariant } from '../types';
+import { ResilientImage } from './ResilientImage';
 import { 
   X, 
   ShoppingBag, 
@@ -93,9 +94,10 @@ export const ProductDetailModal: React.FC = () => {
           <div className="md:col-span-5 bg-[#F6F2EA] p-6 flex flex-col justify-between border-b md:border-b-0 md:border-r border-stone-200">
             <div>
               <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white border border-stone-200/80">
-                <img
+                <ResilientImage
                   src={images[activeImageIndex]}
                   alt={product.name}
+                  fallbackLabel={product.localName || product.name}
                   className="w-full h-full object-cover"
                 />
               </div>

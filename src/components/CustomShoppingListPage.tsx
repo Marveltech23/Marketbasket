@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { inspectAndSanitizeImageFile } from '../lib/fileSecurity';
+import { uploadCatalogImage } from '../services/supabaseService';
 import { inferAbujaDistrictFromText } from '../lib/abujaLocation';
 import { MeasurementUnit } from '../types';
 import { 
@@ -433,14 +433,14 @@ export const CustomShoppingListPage: React.FC = () => {
                       e.target.value = '';
                       if (!file) return;
                       setIsProcessingPhoto(true);
-                      const checked = await inspectAndSanitizeImageFile(file, 960, 0.72);
+                      const uploaded = await uploadCatalogImage(file, 'custom-lists');
                       setIsProcessingPhoto(false);
-                      if (!checked.ok || !checked.randomFilename || !checked.dataUrl) {
-                        showToast(checked.error || 'File rejected by security check', 'error');
+                      if (!uploaded.ok || !uploaded.randomFilename || !uploaded.url) {
+                        showToast(uploaded.error || 'File rejected by security check', 'error');
                         return;
                       }
-                      setAttachedPhotoName(checked.randomFilename);
-                      setAttachedPhotoUrl(checked.dataUrl);
+                      setAttachedPhotoName(uploaded.randomFilename);
+                      setAttachedPhotoUrl(uploaded.url);
                       showToast('List photo attached! Our shopper will see it on the Operations Desk.', 'success');
                     }}
                   />

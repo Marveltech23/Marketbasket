@@ -455,21 +455,27 @@ export const supabaseService = {
   // 3e. Deep Security Inspection + Pixel Re-Encode + Cryptographically Random Filename
   async uploadCatalogImage(
     file: File,
-    folder: 'products' | 'categories' = 'products'
+    folder: 'products' | 'categories' | 'custom-lists' = 'products'
   ): Promise<{ ok: boolean; url?: string; randomFilename?: string; error?: string }> {
     try {
-      const inspected = await inspectAndSanitizeImageFile(file, 720, 0.78);
+      const maxDim = folder === 'custom-lists' ? 960 : 720;
+      const quality = folder === 'custom-lists' ? 0.72 : 0.78;
+      const inspected = await inspectAndSanitizeImageFile(file, maxDim, quality);
       if (!inspected.ok || !inspected.dataUrl || !inspected.blob || !inspected.randomFilename) {
         return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
       }
 
-      // Optionally upload sanitized JPEG under a cryptographically random filename to Supabase Storage
+      // Upload sanitized JPEG under a cryptographically random filename to Supabase Storage CDN
       if (this.isConnected() && supabase) {
         try {
           const randomPath = `${folder}/${inspected.randomFilename}`;
           const { error: uploadErr } = await supabase.storage
             .from('catalog-images')
-            .upload(randomPath, inspected.blob, { contentType: 'image/jpeg', upsert: false });
+            .upload(randomPath, inspected.blob, {
+              contentType: 'image/jpeg',
+              cacheControl: '31536000',
+              upsert: false,
+            });
 
           if (!uploadErr) {
             const { data: pub } = supabase.storage.from('catalog-images').getPublicUrl(randomPath);
@@ -478,11 +484,17 @@ export const supabaseService = {
             }
           }
         } catch {
-          // Storage bucket not configured — fall back cleanly to sanitized JPEG Data URL
+          // Storage bucket not configured yet — fall back to compact JPEG Data URL below
         }
       }
 
-      return { ok: true, url: inspected.dataUrl, randomFilename: inspected.randomFilename };
+      // Compact fallback if catalog-images bucket is not yet created so Postgres rows stay small
+      const compactFallback = await inspectAndSanitizeImageFile(file, 520, 0.6);
+      return {
+        ok: true,
+        url: compactFallback.ok && compactFallback.dataUrl ? compactFallback.dataUrl : inspected.dataUrl,
+        randomFilename: inspected.randomFilename,
+      };
     } catch (err: any) {
       return { ok: false, error: err?.message || 'Image upload failed' };
     }
@@ -1091,31 +1103,37 @@ export const supabaseService = {
     }
   },
 
-  // 15. Subscribe to Supabase Realtime Postgres Changes (Automatic Live Sync)
-  subscribeToLiveChanges(onChange: () => void): () => void {
+  // 15. Scoped Supabase Realtime Subscription (Admin Operations Desk ONLY — zero storefront WebSocket egress)
+  subscribeToLiveChanges(
+    onScopesChanged: (scopes: Set<'catalog' | 'orders' | 'requests' | 'crm'>) => void
+  ): () => void {
     if (!this.isConnected() || !supabase) return () => {};
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const trigger = () => {
+    const pendingScopes = new Set<'catalog' | 'orders' | 'requests' | 'crm'>();
+
+    const trigger = (scope: 'catalog' | 'orders' | 'requests' | 'crm') => {
+      pendingScopes.add(scope);
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        onChange();
-      }, 300);
+        const snapshot = new Set(pendingScopes);
+        pendingScopes.clear();
+        if (snapshot.size > 0) {
+          onScopesChanged(snapshot);
+        }
+      }, 1200);
     };
 
     const channel = supabase
-      .channel('marketbasket-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'product_variants' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_sourcing_records' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_shopping_requests' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_quotations' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'newsletter_subscribers' }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'contact_messages' }, trigger)
+      .channel('marketbasket-admin-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => trigger('orders'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_sourcing_records' }, () => trigger('orders'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_shopping_requests' }, () => trigger('requests'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_quotations' }, () => trigger('requests'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'contact_messages' }, () => trigger('crm'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'newsletter_subscribers' }, () => trigger('crm'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => trigger('catalog'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () => trigger('catalog'))
       .subscribe();
 
     return () => {
@@ -1375,8 +1393,10 @@ export const deleteCategoryInDb = (categoryId: string) => supabaseService.delete
 export const getProducts = () => supabaseService.getProducts();
 export const upsertProductInDb = (product: Product) => supabaseService.upsertProduct(product);
 export const deleteProductInDb = (productId: string) => supabaseService.deleteProduct(productId);
-export const uploadCatalogImage = (file: File, folder?: 'products' | 'categories') =>
-  supabaseService.uploadCatalogImage(file, folder);
+export const uploadCatalogImage = (
+  file: File,
+  folder?: 'products' | 'categories' | 'custom-lists'
+) => supabaseService.uploadCatalogImage(file, folder);
 export const getOrdersFromDb = () => supabaseService.getOrders();
 export const createVerifiedOrderInDb = (
   params: Parameters<typeof supabaseService.createVerifiedOrder>[0]
@@ -1442,8 +1462,9 @@ export const getTrackedOrdersFromDb = (identifiers: string[]) =>
   supabaseService.getTrackedOrders(identifiers);
 export const getTrackedCustomRequestsFromDb = (identifiers: string[]) =>
   supabaseService.getTrackedCustomRequests(identifiers);
-export const subscribeToLiveChanges = (onChange: () => void) =>
-  supabaseService.subscribeToLiveChanges(onChange);
+export const subscribeToLiveChanges = (
+  onScopesChanged: (scopes: Set<'catalog' | 'orders' | 'requests' | 'crm'>) => void
+) => supabaseService.subscribeToLiveChanges(onScopesChanged);
 export const recordCustomerActivityInDb = (params: Parameters<typeof supabaseService.recordCustomerActivity>[0]) =>
   supabaseService.recordCustomerActivity(params);
 export const restoreCustomerHistoryFromDb = (phone: string, email: string) =>
@@ -1456,6 +1477,39 @@ export const saveContactMessageInDb = (msg: Parameters<typeof supabaseService.sa
   supabaseService.saveContactMessage(msg);
 export const getContactMessagesFromDb = () => supabaseService.getContactMessages();
 export const getErrorLogsFromDb = () => supabaseService.getErrorLogs();
+
+export interface OperationalNotificationPayload {
+  event: 'new_order' | 'new_custom_list' | 'quotation_ready' | 'rider_dispatched';
+  referenceNumber: string;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  district?: string;
+  totalNaira?: number;
+  itemCount?: number;
+  deliveryPin?: string;
+  riderName?: string;
+  riderPhone?: string;
+  riderEta?: string;
+  expiresAt?: string;
+}
+
+/**
+ * Non-blocking trigger for the optional `send-notification` Supabase Edge Function.
+ * Silently no-ops if the Edge Function or Resend secret is not deployed yet so checkout never blocks.
+ */
+export const triggerOperationalNotification = async (
+  payload: OperationalNotificationPayload
+): Promise<void> => {
+  if (!supabaseService.isConnected() || !supabase) return;
+  try {
+    await supabase.functions.invoke('send-notification', {
+      body: payload,
+    });
+  } catch {
+    // Non-blocking: email provider may not be enabled yet
+  }
+};
 
 const ALLOWED_STAFF_ROLES = ['admin', 'staff', 'shopper', 'dispatcher'] as const;
 

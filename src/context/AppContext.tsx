@@ -58,6 +58,7 @@ import {
   saveContactMessageInDb,
   getContactMessagesFromDb,
   getErrorLogsFromDb,
+  triggerOperationalNotification,
   isSupabaseLive,
   authenticateStaffWithSupabase,
   getActiveSupabaseStaffSession,
@@ -65,6 +66,7 @@ import {
   AdminSession
 } from '../services/supabaseService';
 import { detectUserAbujaDistrict } from '../lib/abujaLocation';
+import { getOrderDeliveryPin } from '../lib/deliveryPin';
 
 const checkIsAdminUrl = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -80,6 +82,8 @@ const TAB_TO_PATH: Record<string, string> = {
   account: '/orders',
   'how-it-works': '/how-it-works',
   contact: '/contact',
+  privacy: '/privacy',
+  terms: '/terms',
 };
 
 const getTabFromUrl = (): string => {
@@ -90,6 +94,8 @@ const getTabFromUrl = (): string => {
   if (path === '/orders' || path === '/account' || path === '/track') return 'account';
   if (path === '/how-it-works') return 'how-it-works';
   if (path === '/contact') return 'contact';
+  if (path === '/privacy' || path === '/privacy-policy') return 'privacy';
+  if (path === '/terms' || path === '/terms-of-service' || path === '/refund-policy') return 'terms';
   return 'home';
 };
 
@@ -658,10 +664,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const ordersRef = useRef<Order[]>(orders);
   const customRequestsRef = useRef<CustomShoppingRequest[]>(customRequests);
   const adminUserRef = useRef<AdminSession | null>(adminUser);
+  const isAdminRouteRef = useRef<boolean>(isAdminRoute);
 
   useEffect(() => { ordersRef.current = orders; }, [orders]);
   useEffect(() => { customRequestsRef.current = customRequests; }, [customRequests]);
   useEffect(() => { adminUserRef.current = adminUser; }, [adminUser]);
+  useEffect(() => { isAdminRouteRef.current = isAdminRoute; }, [isAdminRoute]);
 
   // Keep selectedOrderForTracking automatically synced when live orders update
   useEffect(() => {
@@ -672,46 +680,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [orders]);
 
-  // Supabase Live Sync State (Automatic on both Storefront & Admin)
+  // Supabase Live Sync State (Low-Egress Scoped Sync — zero 8s polling hammering!)
   const isLiveDatabase = isSupabaseLive();
   const [isSyncingData, setIsSyncingData] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const syncInFlightRef = useRef<boolean>(false);
   const pendingWriteCountRef = useRef<number>(0);
   const writeGenerationRef = useRef<number>(0);
+  const lastCatalogSyncAtRef = useRef<number>(0);
+  const lastFocusSyncAtRef = useRef<number>(0);
+  const lastTrackedSyncAtRef = useRef<number>(0);
 
-  const syncFromSupabase = async (silent: boolean = true) => {
+  type SyncScope = 'catalog' | 'orders' | 'requests' | 'crm' | 'tracked';
+
+  const syncFromSupabase = async (
+    silent: boolean = true,
+    scopes: 'all' | Set<SyncScope> = 'all',
+    forceCatalog: boolean = false
+  ) => {
     if (!isSupabaseLive() || syncInFlightRef.current || pendingWriteCountRef.current > 0) return;
     syncInFlightRef.current = true;
     const syncStartGen = writeGenerationRef.current;
     setIsSyncingData(true);
 
-    try {
-      const [liveCategories, liveProducts] = await Promise.all([
-        getCategories(),
-        getProducts(),
-      ]);
+    const wants = (scope: SyncScope) => scopes === 'all' || scopes.has(scope);
 
-      // Never overwrite state if a staff catalogue write began while this read was in flight
-      if (pendingWriteCountRef.current === 0 && writeGenerationRef.current === syncStartGen) {
-        if (liveCategories && liveCategories.length > 0) {
-          setCategories(liveCategories);
-        }
-        if (liveProducts && liveProducts.length > 0) {
-          setProducts(liveProducts);
+    try {
+      // 1. Catalogue (Products & Categories): fetch once on load, or on explicit catalog change / 5-min stale window
+      const catalogStale = Date.now() - lastCatalogSyncAtRef.current > 5 * 60 * 1000;
+      if (wants('catalog') && (forceCatalog || !silent || lastCatalogSyncAtRef.current === 0 || catalogStale || scopes !== 'all')) {
+        const [liveCategories, liveProducts] = await Promise.all([
+          getCategories(),
+          getProducts(),
+        ]);
+
+        // Never overwrite state if a staff catalogue write began while this read was in flight
+        if (pendingWriteCountRef.current === 0 && writeGenerationRef.current === syncStartGen) {
+          if (liveCategories && liveCategories.length > 0) {
+            setCategories(liveCategories);
+          }
+          if (liveProducts && liveProducts.length > 0) {
+            setProducts(liveProducts);
+          }
+          lastCatalogSyncAtRef.current = Date.now();
         }
       }
 
       const activeAdmin = adminUserRef.current;
 
-      if (activeAdmin?.authMode === 'supabase') {
-        // Admin Operations Desk: pull ALL live orders, custom lists, CRM customers & leads automatically
+      if (isAdminRouteRef.current && activeAdmin?.authMode === 'supabase') {
+        // 2. Admin Operations Desk: fetch ONLY the requested operational slices (never re-download unchanged tables)
+        const needOrders = wants('orders');
+        const needRequests = wants('requests');
+        const needCrm = wants('crm');
+
         const [liveOrders, liveRequests, liveCustomers, liveSubscribers, liveInquiries] = await Promise.all([
-          getOrdersFromDb(),
-          getCustomRequestsFromDb(),
-          getCustomersFromDb(),
-          getNewsletterSubscribersFromDb(),
-          getContactMessagesFromDb(),
+          needOrders ? getOrdersFromDb() : Promise.resolve(null),
+          needRequests ? getCustomRequestsFromDb() : Promise.resolve(null),
+          needCrm ? getCustomersFromDb() : Promise.resolve(null),
+          needCrm ? getNewsletterSubscribersFromDb() : Promise.resolve(null),
+          needCrm ? getContactMessagesFromDb() : Promise.resolve(null),
         ]);
 
         const effectiveOrders = liveOrders !== null ? liveOrders : ordersRef.current;
@@ -723,25 +751,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (liveRequests !== null) {
           setCustomRequests(liveRequests);
         }
-        if (liveCustomers !== null && liveCustomers.length > 0) {
-          setCustomers(liveCustomers);
-        } else {
-          // Derive live customer directory immediately from real orders & custom lists
-          setCustomers(deriveCustomersFromOrdersAndLists(effectiveOrders, effectiveRequests));
+        if (needCrm) {
+          if (liveCustomers !== null && liveCustomers.length > 0) {
+            setCustomers(liveCustomers);
+          } else {
+            setCustomers(deriveCustomersFromOrdersAndLists(effectiveOrders, effectiveRequests));
+          }
+          if (liveSubscribers !== null) {
+            setNewsletterSubscribers(liveSubscribers);
+          }
+          if (liveInquiries !== null) {
+            setContactInquiries(liveInquiries);
+          }
+        } else if (needOrders || needRequests) {
+          // Keep derived directory metrics fresh without querying CRM tables
+          setCustomers((prev) =>
+            prev.length > 0 ? prev : deriveCustomersFromOrdersAndLists(effectiveOrders, effectiveRequests)
+          );
         }
-        if (liveSubscribers !== null) {
-          setNewsletterSubscribers(liveSubscribers);
-        }
-        if (liveInquiries !== null) {
-          setContactInquiries(liveInquiries);
-        }
-        if (activeAdmin.role === 'admin') {
-          getErrorLogsFromDb().then((logs) => {
-            if (logs !== null) setErrorLogs(logs);
-          });
-        }
-      } else {
-        // Customer Storefront: automatically sync live status, rider assignment & quotations for tracked orders/lists
+      } else if (wants('tracked')) {
+        // 3. Customer Storefront: fetch ONLY tracked orders/lists if the customer actually has any
         const orderKeys = Array.from(
           new Set([
             ...readTrackedIds('mb_tracked_order_ids'),
@@ -755,39 +784,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ])
         );
 
-        const [trackedOrders, trackedRequests] = await Promise.all([
-          orderKeys.length > 0 ? getTrackedOrdersFromDb(orderKeys) : Promise.resolve(null),
-          requestKeys.length > 0 ? getTrackedCustomRequestsFromDb(requestKeys) : Promise.resolve(null),
-        ]);
+        if (orderKeys.length > 0 || requestKeys.length > 0) {
+          const [trackedOrders, trackedRequests] = await Promise.all([
+            orderKeys.length > 0 ? getTrackedOrdersFromDb(orderKeys) : Promise.resolve(null),
+            requestKeys.length > 0 ? getTrackedCustomRequestsFromDb(requestKeys) : Promise.resolve(null),
+          ]);
 
-        if (trackedOrders && trackedOrders.length > 0) {
-          setOrders((prev) => {
-            const byId = new Map(trackedOrders.map((o) => [o.id, o]));
-            const merged = [...trackedOrders];
-            for (const localOrd of prev) {
-              if (!byId.has(localOrd.id)) {
-                merged.push(localOrd);
+          if (trackedOrders && trackedOrders.length > 0) {
+            setOrders((prev) => {
+              const byId = new Map(trackedOrders.map((o) => [o.id, o]));
+              const merged = [...trackedOrders];
+              for (const localOrd of prev) {
+                if (!byId.has(localOrd.id)) {
+                  merged.push(localOrd);
+                }
               }
-            }
-            return merged.sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-          });
-        }
+              return merged.sort(
+                (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+              );
+            });
+          }
 
-        if (trackedRequests && trackedRequests.length > 0) {
-          setCustomRequests((prev) => {
-            const byId = new Map(trackedRequests.map((r) => [r.id, r]));
-            const merged = [...trackedRequests];
-            for (const localReq of prev) {
-              if (!byId.has(localReq.id)) {
-                merged.push(localReq);
+          if (trackedRequests && trackedRequests.length > 0) {
+            setCustomRequests((prev) => {
+              const byId = new Map(trackedRequests.map((r) => [r.id, r]));
+              const merged = [...trackedRequests];
+              for (const localReq of prev) {
+                if (!byId.has(localReq.id)) {
+                  merged.push(localReq);
+                }
               }
-            }
-            return merged.sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-          });
+              return merged.sort(
+                (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+              );
+            });
+          }
+          lastTrackedSyncAtRef.current = Date.now();
         }
       }
 
@@ -803,25 +835,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Automatic Live Sync: Initial load + Supabase Realtime WebSockets + 8s Background Sync + Tab Focus
+  // Low-Egress Sync Lifecycle:
+  // - Initial load fetches once
+  // - Admin uses scoped Realtime WebSockets + gentle 3-min orders/lists fallback (NO 8s polling!)
+  // - Storefront uses ZERO Realtime connections and ZERO idle polling on home/shop pages
   useEffect(() => {
     if (!isSupabaseLive()) return;
 
-    syncFromSupabase(true);
+    const isAuthedAdmin = isAdminRoute && adminUser?.authMode === 'supabase';
 
-    const unsubscribeRealtime = subscribeToLiveChanges(() => {
-      syncFromSupabase(true);
-    });
+    // Initial mount load
+    syncFromSupabase(true, 'all', lastCatalogSyncAtRef.current === 0);
 
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        syncFromSupabase(true);
-      }
-    }, 8000);
+    let unsubscribeRealtime = () => {};
+    let adminFallbackInterval: number | null = null;
+
+    if (isAuthedAdmin) {
+      // Admin ONLY: Scoped Realtime updates only the specific domain that changed
+      unsubscribeRealtime = subscribeToLiveChanges((changedScopes) => {
+        syncFromSupabase(true, changedScopes, changedScopes.has('catalog'));
+      });
+
+      // Gentle 3-minute safety fallback for active Orders/Lists only (never re-downloads Catalog or CRM)
+      adminFallbackInterval = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          syncFromSupabase(true, new Set<SyncScope>(['orders', 'requests']));
+        }
+      }, 180_000);
+    }
 
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        syncFromSupabase(true);
+      if (document.visibilityState !== 'visible') return;
+      // Strict 60-second cooldown prevents burst egress on rapid tab switching
+      if (Date.now() - lastFocusSyncAtRef.current < 60_000) return;
+      lastFocusSyncAtRef.current = Date.now();
+
+      if (isAuthedAdmin) {
+        syncFromSupabase(true, new Set<SyncScope>(['orders', 'requests']));
+      } else {
+        const hasTracked =
+          readTrackedIds('mb_tracked_order_ids').length > 0 ||
+          readTrackedIds('mb_tracked_request_ids').length > 0;
+        if (hasTracked) {
+          syncFromSupabase(true, new Set<SyncScope>(['tracked']));
+        }
       }
     };
 
@@ -830,11 +887,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       unsubscribeRealtime();
-      window.clearInterval(intervalId);
+      if (adminFallbackInterval !== null) window.clearInterval(adminFallbackInterval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [adminUser?.email, adminUser?.authMode, isAdminRoute]);
+
+  // Customer Order Tracker Sync: ONLY active while customer is viewing /orders with an open order/list
+  useEffect(() => {
+    if (!isSupabaseLive() || isAdminRoute || activeTab !== 'account') return;
+
+    const hasTracked =
+      readTrackedIds('mb_tracked_order_ids').length > 0 ||
+      readTrackedIds('mb_tracked_request_ids').length > 0 ||
+      ordersRef.current.length > 0 ||
+      customRequestsRef.current.length > 0;
+
+    if (!hasTracked) return;
+
+    // Immediate fresh check when opening /orders (with 15s cooldown)
+    if (Date.now() - lastTrackedSyncAtRef.current >= 15_000) {
+      syncFromSupabase(true, new Set<SyncScope>(['tracked']));
+    }
+
+    // Gentle 45-second status check ONLY while viewing /orders and at least 1 order/list is still active
+    const trackerInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const hasActiveOrder = ordersRef.current.some(
+        (o) => !['delivered', 'cancelled', 'refunded'].includes(o.orderStatus)
+      );
+      const hasActiveRequest = customRequestsRef.current.some(
+        (r) => !['approved', 'declined'].includes(r.status)
+      );
+      if (hasActiveOrder || hasActiveRequest) {
+        syncFromSupabase(true, new Set<SyncScope>(['tracked']));
+      }
+    }, 45_000);
+
+    return () => window.clearInterval(trackerInterval);
+  }, [activeTab, isAdminRoute]);
 
   const trackByReference = async (
     referenceCode: string
@@ -851,7 +942,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (localOrder) {
       rememberTrackedId('mb_tracked_order_ids', localOrder.id, localOrder.orderNumber);
       setSelectedOrderForTracking(localOrder);
-      syncFromSupabase(true);
+      syncFromSupabase(true, new Set<SyncScope>(['tracked']));
       return { ok: true, type: 'order', message: `Tracking live order ${localOrder.orderNumber}` };
     }
 
@@ -860,7 +951,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (localReq) {
       rememberTrackedId('mb_tracked_request_ids', localReq.id, localReq.requestNumber);
-      syncFromSupabase(true);
+      syncFromSupabase(true, new Set<SyncScope>(['tracked']));
       return { ok: true, type: 'custom_request', message: `Found custom shopping list ${localReq.requestNumber}` };
     }
 
@@ -1137,9 +1228,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? prev.map((r) => (r.id === editedReq.id ? editedReq : r))
               : [editedReq, ...prev]
           );
-          syncFromSupabase(true);
+          syncFromSupabase(true, new Set<SyncScope>(['requests', 'tracked']));
         } else if (msg.type === 'SYNC_REQUEST') {
-          syncFromSupabase(true);
+          syncFromSupabase(true, new Set<SyncScope>(['orders', 'requests', 'tracked']));
         }
       };
       return () => {
@@ -1492,6 +1583,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       clearCart();
       setSelectedOrderForTracking(verifiedOrder);
+      void triggerOperationalNotification({
+        event: 'new_order',
+        referenceNumber: verifiedOrder.orderNumber,
+        customerName: verifiedOrder.customer.name,
+        customerEmail: verifiedOrder.customer.email,
+        customerPhone: verifiedOrder.customer.phone,
+        district: verifiedOrder.customer.district,
+        totalNaira: verifiedOrder.total,
+        itemCount: verifiedOrder.items.length,
+        deliveryPin: getOrderDeliveryPin(verifiedOrder),
+      });
       return { ok: true, order: verifiedOrder };
     }
 
@@ -1750,6 +1852,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast(`Rider assigned locally, Supabase sync warning: ${res.error}`, 'warning');
       }
     });
+    if (markOutForDelivery && existing) {
+      void triggerOperationalNotification({
+        event: 'rider_dispatched',
+        referenceNumber: existing.orderNumber,
+        customerName: existing.customer.name,
+        customerEmail: existing.customer.email,
+        customerPhone: existing.customer.phone,
+        district: existing.customer.district,
+        deliveryPin: getOrderDeliveryPin(existing),
+        riderName: rider.name,
+        riderPhone: rider.phone,
+        riderEta: rider.eta,
+      });
+    }
     showToast(
       markOutForDelivery
         ? `${rider.name} dispatched — order marked Out for Delivery`
@@ -1824,6 +1940,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             broadcastRef.current?.postMessage({ type: 'SYNC_REQUEST' });
           } catch { /* ignore */ }
+          void triggerOperationalNotification({
+            event: 'new_custom_list',
+            referenceNumber: newReq.requestNumber,
+            customerName: newReq.customerName,
+            customerEmail: newReq.email,
+            customerPhone: newReq.phone,
+            district: newReq.district,
+            itemCount: newReq.items.length,
+          });
         }
       })
       .catch(() => { /* Supabase sync error handled */ });
@@ -2056,6 +2181,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isSupabaseLive() && !res.ok && res.error) {
         showToast(`Quotation created locally, Supabase sync warning: ${res.error}`, 'warning');
       }
+    });
+
+    void triggerOperationalNotification({
+      event: 'quotation_ready',
+      referenceNumber: quotation.quotationNumber,
+      customerName: targetRequest.customerName,
+      customerEmail: targetRequest.email,
+      customerPhone: targetRequest.phone,
+      district: targetRequest.district,
+      totalNaira: totalPayable,
+      itemCount: lineItems.length,
+      expiresAt,
     });
 
     showToast(`Quotation #${quotation.quotationNumber} generated and sent live to customer`, 'success');

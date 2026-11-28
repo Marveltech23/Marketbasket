@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { ResilientImage } from './ResilientImage';
 import {
   ShoppingBag,
   ClipboardList,
@@ -89,9 +90,11 @@ export const Hero: React.FC = () => {
           {/* Right Editorial Photography Column (5 cols) */}
           <div className="lg:col-span-5">
             <div className="relative rounded-xl overflow-hidden bg-stone-200 aspect-[4/3.6] sm:aspect-[4/4.1] border border-stone-200/80">
-              <img
+              <ResilientImage
                 src="https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=1000&q=85"
                 alt="Fresh Nigerian raw foodstuffs and farm produce"
+                fallbackLabel="Fresh Abuja Foodstuffs"
+                loading="eager"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5 pt-14 text-white">

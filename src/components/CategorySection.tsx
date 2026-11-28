@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { ResilientImage } from './ResilientImage';
 import { ArrowRight } from 'lucide-react';
 
 export const CategorySection: React.FC = () => {
@@ -53,9 +54,10 @@ export const CategorySection: React.FC = () => {
                 className="group text-left flex flex-col focus:outline-none"
               >
                 <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-stone-200/80 border border-stone-200/80">
-                  <img
+                  <ResilientImage
                     src={cat.image}
                     alt={cat.name}
+                    fallbackLabel={cat.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
                   />

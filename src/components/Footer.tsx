@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
+  BUSINESS_CONFIG,
+  getSupportEmailHref,
+  getSupportPhoneHref,
+  getSupportWhatsAppHref,
+} from '../lib/businessConfig';
+import {
   ShoppingBag,
   MapPin,
   Phone,
+  Mail,
+  MessageCircle,
   Clock,
   CheckCircle2,
   ArrowRight,
@@ -54,11 +62,36 @@ export const Footer: React.FC = () => {
               </div>
               <div className="flex items-center gap-2">
                 <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Mon – Sat: 7:00 AM – 6:30 PM</span>
+                <span>{BUSINESS_CONFIG.operatingHours}</span>
               </div>
               <div className="flex items-center gap-2 num">
                 <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>+234 (0) 803 821 0044 (Call &amp; WhatsApp)</span>
+                <a
+                  href={getSupportPhoneHref()}
+                  className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+                >
+                  {BUSINESS_CONFIG.supportPhoneDisplay}
+                </a>
+              </div>
+              <div className="flex items-center gap-2">
+                <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <a
+                  href={getSupportEmailHref()}
+                  className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+                >
+                  {BUSINESS_CONFIG.supportEmail}
+                </a>
+              </div>
+              <div className="pt-1">
+                <a
+                  href={getSupportWhatsAppHref()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 bg-emerald-800/70 hover:bg-emerald-700/80 border border-emerald-500/30 text-emerald-100 font-semibold px-3 py-1.5 rounded-lg text-[11px] transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Chat on WhatsApp</span>
+                </a>
               </div>
             </div>
           </div>
@@ -174,11 +207,33 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Bottom Copyright & Brand Attribution Bar */}
+        {/* Bottom Copyright, Legal & Brand Attribution Bar */}
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-stone-400">
-          <p>&copy; {new Date().getFullYear()} MarketBasket Abuja. All rights reserved.</p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1.5">
+            <p>&copy; {new Date().getFullYear()} {BUSINESS_CONFIG.brandName}. All rights reserved.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('privacy');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('terms');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+            >
+              Terms &amp; Refunds
+            </button>
+          </div>
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-200/90">
-            POWERED BY <span className="text-[#F39C4F]">MARVAB TECHNOLOGY</span>
+            POWERED BY <span className="text-[#F39C4F]">{BUSINESS_CONFIG.poweredBy}</span>
           </p>
         </div>
       </div>

@@ -1,0 +1,27 @@
+{
+  "name": "MarketBasket Abuja — Your Market, Delivered.",
+  "short_name": "MarketBasket",
+  "description": "Shop fresh raw foodstuffs, staples, and custom market lists delivered across Abuja FCT.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FCFAF6",
+  "theme_color": "#0f3e2e",
+  "lang": "en-NG",
+  "categories": ["shopping", "food", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

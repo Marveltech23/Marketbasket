@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
+  BUSINESS_CONFIG,
+  getSupportEmailHref,
+  getSupportPhoneHref,
+  getSupportWhatsAppHref,
+} from '../lib/businessConfig';
+import {
   Phone,
   Mail,
   MapPin,
@@ -8,6 +14,7 @@ import {
   CheckCircle2,
   RotateCcw,
   Truck,
+  MessageCircle,
 } from 'lucide-react';
 
 export const ContactPage: React.FC = () => {
@@ -58,8 +65,22 @@ export const ContactPage: React.FC = () => {
               <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
                 Phone &amp; WhatsApp
               </p>
-              <p className="text-sm font-bold text-stone-900 mt-1 num">+234 (0) 803 821 0044</p>
-              <p className="text-stone-500 mt-0.5">Mon – Sat, 7:00 AM – 6:30 PM</p>
+              <a
+                href={getSupportPhoneHref()}
+                className="text-sm font-bold text-stone-900 hover:text-[#0f3e2e] underline decoration-stone-300 underline-offset-2 mt-1 num inline-block"
+              >
+                {BUSINESS_CONFIG.supportPhoneDisplay}
+              </a>
+              <p className="text-stone-500 mt-0.5">{BUSINESS_CONFIG.operatingHours}</p>
+              <a
+                href={getSupportWhatsAppHref()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1.5 bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3 py-1.5 rounded-lg text-[11px] transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
+                <span>Chat on WhatsApp</span>
+              </a>
             </div>
           </div>
 
@@ -69,7 +90,12 @@ export const ContactPage: React.FC = () => {
               <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
                 Email Support
               </p>
-              <p className="text-sm font-bold text-stone-900 mt-1">support@marketbasket.ng</p>
+              <a
+                href={getSupportEmailHref('MarketBasket Abuja Inquiry')}
+                className="text-sm font-bold text-stone-900 hover:text-[#0f3e2e] underline decoration-stone-300 underline-offset-2 mt-1 inline-block break-all"
+              >
+                {BUSINESS_CONFIG.supportEmail}
+              </a>
               <p className="text-stone-500 mt-0.5">Replies within 1 business hour</p>
             </div>
           </div>

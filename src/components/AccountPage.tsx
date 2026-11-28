@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
+import { getSupportWhatsAppHref } from '../lib/businessConfig';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
 import {
   Package,
@@ -10,6 +11,7 @@ import {
   Truck,
   ShoppingBag,
   Phone,
+  MessageCircle,
   Eye,
   Search,
   RotateCcw,
@@ -431,6 +433,18 @@ export const AccountPage: React.FC = () => {
                 <HelpCircle className="w-3.5 h-3.5 text-stone-500" />
                 <span>Need Help?</span>
               </button>
+              <a
+                href={getSupportWhatsAppHref(
+                  `Hello MarketBasket Abuja! I need help with my delivered order #${order.orderNumber}.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="flex-1 sm:flex-none bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border border-emerald-200 font-bold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                <span>WhatsApp Desk</span>
+              </a>
             </div>
           </div>
         ) : (

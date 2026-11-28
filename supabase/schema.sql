@@ -1487,6 +1487,41 @@ BEGIN
 END $$;
 
 -- ==========================================================
+-- SUPABASE STORAGE BUCKET FOR REAL FOODSTUFF & LIST PHOTOS
+-- ==========================================================
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'catalog-images',
+  'catalog-images',
+  true,
+  5242880, -- 5 MB max per sanitized image
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE
+SET public = true,
+    file_size_limit = 5242880,
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp'];
+
+DROP POLICY IF EXISTS "Public Read Catalog Images" ON storage.objects;
+CREATE POLICY "Public Read Catalog Images"
+ON storage.objects FOR SELECT
+USING (bucket_id = 'catalog-images');
+
+DROP POLICY IF EXISTS "Staff Manage Catalog Images" ON storage.objects;
+CREATE POLICY "Staff Manage Catalog Images"
+ON storage.objects FOR ALL
+USING (bucket_id = 'catalog-images' AND public.is_staff())
+WITH CHECK (bucket_id = 'catalog-images' AND public.is_staff());
+
+DROP POLICY IF EXISTS "Customer Upload Custom List Photos" ON storage.objects;
+CREATE POLICY "Customer Upload Custom List Photos"
+ON storage.objects FOR INSERT
+WITH CHECK (
+  bucket_id = 'catalog-images'
+  AND (storage.foldername(name))[1] = 'custom-lists'
+);
+
+-- ==========================================================
 -- OWNER SETUP NOTE:
 -- After creating your admin user in Supabase Auth -> Users,
 -- run this once in SQL Editor (replace with your user UUID):
