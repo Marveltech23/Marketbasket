@@ -999,7 +999,7 @@ export const AccountPage: React.FC = () => {
         {/* 3. Smart-Ordered 3-Tab Segmented Switcher (Lists goes FIRST if user used Lists; Orders goes FIRST if user used Orders!) */}
         <div
           role="tablist"
-          className="grid grid-cols-3 bg-[#EFECE4] p-1 rounded-xl border border-stone-200/90 text-[11px] sm:text-xs font-bold"
+          className="grid grid-cols-3 bg-[#EFECE4] p-1 rounded-xl border border-stone-200/90 text-[11px] sm:text-xs font-bold gap-0.5"
         >
           {(listsFirst
             ? (['quotations', 'orders', 'addresses'] as const)
@@ -1015,14 +1015,14 @@ export const AccountPage: React.FC = () => {
                     setActiveAccountTab('orders');
                     setAccountInitialTab('orders');
                   }}
-                  className={`relative py-2.5 px-1.5 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                  className={`relative min-w-0 py-2.5 px-1 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
                     activeAccountTab === 'orders'
                       ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <Package className="w-3.5 h-3.5 shrink-0" />
-                  <span className="whitespace-nowrap num">Orders ({orders.length})</span>
+                  <Package className="hidden min-[360px]:inline-block w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate num">Orders ({orders.length})</span>
                   {activeOrders.length > 0 && (
                     <span
                       aria-hidden="true"
@@ -1051,14 +1051,14 @@ export const AccountPage: React.FC = () => {
                     setActiveAccountTab('quotations');
                     setAccountInitialTab('quotations');
                   }}
-                  className={`relative py-2.5 px-1.5 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                  className={`relative min-w-0 py-2.5 px-1 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
                     activeAccountTab === 'quotations'
                       ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-                  <span className="whitespace-nowrap num">Lists ({customRequests.length})</span>
+                  <ClipboardList className="hidden min-[360px]:inline-block w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate num">Lists ({customRequests.length})</span>
                   {readyQuoteRequests.length > 0 ? (
                     <span
                       aria-hidden="true"
@@ -1080,14 +1080,14 @@ export const AccountPage: React.FC = () => {
                 role="tab"
                 aria-selected={activeAccountTab === 'addresses'}
                 onClick={() => setActiveAccountTab('addresses')}
-                className={`py-2.5 px-1.5 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
+                className={`min-w-0 py-2.5 px-1 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
                   activeAccountTab === 'addresses'
                     ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span className="whitespace-nowrap">My Details</span>
+                <MapPin className="hidden min-[360px]:inline-block w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">My Details</span>
               </button>
             );
           })}

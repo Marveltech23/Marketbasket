@@ -74,7 +74,7 @@ export const MobileBottomNav: React.FC = () => {
       {/* Sticky 4-Tab Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-4px_16px_rgba(15,62,46,0.06)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-4px_16px_rgba(15,62,46,0.06)] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-4 h-[60px] max-w-lg mx-auto">
           {navItems.map((item) => {
@@ -85,7 +85,7 @@ export const MobileBottomNav: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => handleNav(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition-colors ${
+                className={`relative min-w-0 px-1 flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition-colors ${
                   isActive ? 'text-[#0f3e2e]' : 'text-stone-500 hover:text-stone-900'
                 }`}
               >

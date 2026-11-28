@@ -119,11 +119,11 @@ export const QuotationReviewModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden border border-stone-200">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-[2px] flex items-start sm:items-center justify-center p-2.5 sm:p-6 animate-fade-in">
+      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden border border-stone-200 my-auto">
         
         {/* Header */}
-        <div className="p-6 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between">
+        <div className="p-4 sm:p-6 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-900 border border-amber-300">
@@ -147,7 +147,7 @@ export const QuotationReviewModal: React.FC = () => {
         </div>
 
         {/* Content Body */}
-        <div className="p-6 sm:p-8 space-y-6 max-h-[75vh] overflow-y-auto">
+        <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 max-h-[78vh] overflow-y-auto">
           
           {/* Validity & Customer Details Bar */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[#FCFAF6] border border-stone-200 text-xs">
@@ -285,7 +285,7 @@ export const QuotationReviewModal: React.FC = () => {
                 <span className="font-semibold text-stone-700">Select Payment Method:</span>
                 <span className="text-stone-400">Paystack Verified</span>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('paystack_card')}

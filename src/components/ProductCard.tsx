@@ -114,13 +114,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             </select>
           </div>
 
-          {/* Price & Add Row */}
-          <div className="flex items-center justify-between gap-2">
+          {/* Price & Add Row (wraps cleanly on 320px phones or large ₦1,000,000+ totals) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-base sm:text-lg font-extrabold text-[#0f3e2e] num">
               ₦{selectedVariant.price.toLocaleString()}
             </p>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
               <div className="flex items-center border border-stone-200 rounded-lg bg-[#FAF8F4] h-8">
                 <button
                   type="button"

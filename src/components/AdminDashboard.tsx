@@ -709,7 +709,7 @@ export const AdminDashboard: React.FC = () => {
   const activeNavMeta = navItems.find((n) => n.id === activeSection) || navItems[0];
 
   return (
-    <div className="min-h-screen bg-[#F6F3EC] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F6F3EC] flex flex-col lg:flex-row overflow-x-clip max-w-full">
       {/* Desktop Left Sidebar Rail (Deep Forest #0f3e2e) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0f3e2e] text-white border-r border-emerald-950 lg:sticky lg:top-0 lg:h-screen">
         {/* Brand Header */}
@@ -1297,14 +1297,14 @@ export const AdminDashboard: React.FC = () => {
 
                 {/* Search & Quick Filter Pills */}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="relative">
+                  <div className="relative w-full sm:w-auto">
                     <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={orderSearch}
                       onChange={(e) => setOrderSearch(e.target.value)}
                       placeholder="Search order, name, district..."
-                      className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs w-52 focus:outline-none focus:border-[#0f3e2e]"
+                      className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs w-full sm:w-52 focus:outline-none focus:border-[#0f3e2e]"
                     />
                   </div>
                   {(
@@ -1910,14 +1910,14 @@ export const AdminDashboard: React.FC = () => {
 
                 {/* Search & Quick Filters */}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="relative">
+                  <div className="relative w-full sm:w-auto">
                     <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={listSearch}
                       onChange={(e) => setListSearch(e.target.value)}
                       placeholder="Search list, customer, item..."
-                      className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs w-48 focus:outline-none focus:border-[#0f3e2e]"
+                      className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs w-full sm:w-48 focus:outline-none focus:border-[#0f3e2e]"
                     />
                   </div>
                   {(
@@ -2605,7 +2605,7 @@ export const AdminDashboard: React.FC = () => {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <label className="text-stone-500 font-semibold">Unit Price (₦):</label>
                             <input
                               type="number"
@@ -4487,14 +4487,14 @@ export const AdminDashboard: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="relative">
+                  <div className="relative w-full sm:w-auto">
                     <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={errorLogSearch}
                       onChange={(e) => setErrorLogSearch(e.target.value)}
                       placeholder="Search ERR-ID or context..."
-                      className="pl-8 pr-3 py-2 rounded-lg border border-stone-300 text-xs w-56 focus:outline-none focus:border-[#0f3e2e]"
+                      className="pl-8 pr-3 py-2 rounded-lg border border-stone-300 text-xs w-full sm:w-56 focus:outline-none focus:border-[#0f3e2e]"
                     />
                   </div>
                   <button

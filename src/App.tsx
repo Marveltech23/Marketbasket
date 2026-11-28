@@ -87,7 +87,7 @@ const AppShell: React.FC = () => {
 
   // Public Customer Storefront
   return (
-    <div className="min-h-screen flex flex-col bg-[#FCFAF6] text-stone-800 font-sans pb-[60px] lg:pb-0">
+    <div className="min-h-screen flex flex-col bg-[#FCFAF6] text-stone-800 font-sans pb-[60px] lg:pb-0 overflow-x-clip max-w-full">
       <Header />
       <div className="flex-1">
         <StorefrontContent />

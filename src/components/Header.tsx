@@ -92,21 +92,21 @@ export const Header: React.FC = () => {
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => handleNavClick('home')}
-              className="flex items-center gap-2.5 text-left group shrink-0"
+              className="flex items-center gap-2 min-[360px]:gap-2.5 text-left group shrink-0 min-w-0"
             >
-              <div className="w-9 h-9 rounded-lg bg-[#0f3e2e] flex items-center justify-center text-white group-hover:bg-[#16533f] transition-colors shrink-0">
+              <div className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-lg bg-[#0f3e2e] flex items-center justify-center text-white group-hover:bg-[#16533f] transition-colors shrink-0">
                 <ShoppingBag className="w-4 h-4 text-emerald-200" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#0f3e2e] font-display whitespace-nowrap">
+                  <span className="text-[15px] min-[360px]:text-base sm:text-lg font-extrabold tracking-tight text-[#0f3e2e] font-display whitespace-nowrap">
                     MarketBasket
                   </span>
                   <span className="hidden md:inline-block text-[10px] font-bold uppercase tracking-[0.12em] text-[#C85A17]">
                     Abuja
                   </span>
                 </div>
-                <p className="text-[10px] font-medium text-stone-500 tracking-tight -mt-0.5 whitespace-nowrap">
+                <p className="hidden min-[360px]:block text-[10px] font-medium text-stone-500 tracking-tight -mt-0.5 whitespace-nowrap">
                   Your Market, Delivered.
                 </p>
               </div>
@@ -259,7 +259,7 @@ export const Header: React.FC = () => {
           </nav>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
             {showSearchInput ? (
               <form onSubmit={handleSearchSubmit} className="relative flex items-center">
                 <input
@@ -268,13 +268,13 @@ export const Header: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   autoFocus
-                  className="w-36 sm:w-56 pl-8 pr-7 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e] bg-white"
+                  className="w-28 min-[380px]:w-36 sm:w-56 pl-7 sm:pl-8 pr-6 sm:pr-7 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e] bg-white"
                 />
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5" />
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2 sm:left-2.5" />
                 <button
                   type="button"
                   onClick={() => setShowSearchInput(false)}
-                  className="absolute right-2 text-stone-400 hover:text-stone-700"
+                  className="absolute right-1.5 sm:right-2 text-stone-400 hover:text-stone-700"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -282,7 +282,7 @@ export const Header: React.FC = () => {
             ) : (
               <button
                 onClick={() => setShowSearchInput(true)}
-                className="p-2 rounded-lg text-stone-600 hover:text-stone-950 hover:bg-stone-200/60 transition-colors"
+                className="p-1.5 min-[360px]:p-2 rounded-lg text-stone-600 hover:text-stone-950 hover:bg-stone-200/60 transition-colors"
                 title="Search foodstuffs"
                 aria-label="Search foodstuffs"
               >
@@ -292,7 +292,7 @@ export const Header: React.FC = () => {
 
             <button
               onClick={() => handleNavClick('account')}
-              className={`relative flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-2 rounded-lg transition-colors ${
+              className={`relative flex items-center gap-1.5 p-1.5 min-[360px]:p-2 sm:px-2.5 sm:py-2 rounded-lg transition-colors ${
                 activeTab === 'account'
                   ? 'bg-[#0f3e2e] text-white'
                   : 'text-stone-600 hover:text-stone-950 hover:bg-stone-200/60'
@@ -313,7 +313,7 @@ export const Header: React.FC = () => {
 
             <button
               onClick={() => setIsCartOpen(true)}
-              className="flex items-center gap-2 bg-[#0f3e2e] hover:bg-[#16533f] text-white px-3 sm:px-3.5 py-2 rounded-lg transition-colors active:scale-[0.98]"
+              className="flex items-center gap-2 bg-[#0f3e2e] hover:bg-[#16533f] text-white px-2.5 min-[360px]:px-3 sm:px-3.5 py-2 rounded-lg transition-colors active:scale-[0.98]"
             >
               <div className="relative">
                 <ShoppingBag className="w-4 h-4 text-emerald-200" />
