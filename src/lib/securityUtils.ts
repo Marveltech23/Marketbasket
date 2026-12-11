@@ -1,5 +1,5 @@
 /**
- * MarketBasket Abuja — Defensive Security Utilities
+ * Food Basket — Defensive Security Utilities
  * - CSV Formula Injection neutralization (OWASP CSV Injection defense)
  * - Strict attached-photo origin enforcement (blocks external tracking pixels / SSRF-adjacent leaks)
  * - CSPRNG ID generation (replaces predictable Date.now() / Math.random() identifiers)

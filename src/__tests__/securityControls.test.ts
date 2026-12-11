@@ -82,7 +82,7 @@ describe('XSS, URL & External Tracking-Pixel Sanitization (OWASP Top 10 A03)', (
     expect(isSafeHttpUrl('//evil.com/phish')).toBe(false);
     expect(isSafeHttpUrl('http://evil.com')).toBe(false);
     expect(isSafeHttpUrl('/orders')).toBe(true);
-    expect(isSafeHttpUrl('https://market-basket-abuja.vercel.app/orders')).toBe(true);
+    expect(isSafeHttpUrl('https://getfoodbasket.com/orders')).toBe(true);
   });
 });
 

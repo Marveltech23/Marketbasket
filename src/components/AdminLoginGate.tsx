@@ -68,7 +68,7 @@ export const AdminLoginGate: React.FC = () => {
               <ShoppingBag className="w-4 h-4 text-emerald-200" />
             </div>
             <div>
-              <span className="text-lg font-extrabold font-display tracking-tight">MarketBasket</span>
+              <span className="text-lg font-extrabold font-display tracking-tight">Food Basket</span>
               <span className="block text-[10px] text-emerald-300/80 uppercase tracking-[0.14em] font-semibold">
                 Operations Desk
               </span>
@@ -146,7 +146,7 @@ export const AdminLoginGate: React.FC = () => {
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@marketbasket.ng"
+                  placeholder="name@getfoodbasket.com"
                   disabled={lockoutSeconds > 0 || isSubmitting}
                   className="w-full pl-10 pr-4 py-2.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e] bg-white disabled:opacity-50"
                 />

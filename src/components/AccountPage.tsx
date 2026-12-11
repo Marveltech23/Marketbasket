@@ -407,7 +407,7 @@ export const AccountPage: React.FC = () => {
                       ? `${new Date(latestUpdate.timestamp).toLocaleDateString()} at ${new Date(
                           latestUpdate.timestamp
                         ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                      : 'Thank you for shopping fresh with MarketBasket Abuja.'}
+                      : 'Thank you for shopping fresh with Food Basket.'}
                     {order.assignedRider?.name ? ` · Rider: ${order.assignedRider.name}` : ''}
                   </p>
                 </div>
@@ -435,7 +435,7 @@ export const AccountPage: React.FC = () => {
               </button>
               <a
                 href={getSupportWhatsAppHref(
-                  `Hello MarketBasket Abuja! I need help with my delivered order #${order.orderNumber}.`
+                  `Hello Food Basket! I need help with my delivered order #${order.orderNumber}.`
                 )}
                 target="_blank"
                 rel="noopener noreferrer"

@@ -1109,7 +1109,7 @@ export const supabaseService = {
     };
 
     const channel = supabase
-      .channel('marketbasket-admin-sync')
+      .channel('foodbasket-admin-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => trigger('orders'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'order_sourcing_records' }, () => trigger('orders'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_shopping_requests' }, () => trigger('requests'))
@@ -1635,7 +1635,7 @@ export const authenticateStaffWithSupabase = async (
       ok: true,
       session: {
         email: data.user.email || email,
-        name: profile.name || 'MarketBasket Staff',
+        name: profile.name || 'Food Basket Staff',
         role: profile.role as AdminSession['role'],
         authMode: 'supabase',
       },
@@ -1672,7 +1672,7 @@ export const getActiveSupabaseStaffSession = async (): Promise<AdminSession | nu
 
     return {
       email: user.email || '',
-      name: profile.name || 'MarketBasket Staff',
+      name: profile.name || 'Food Basket Staff',
       role: profile.role as AdminSession['role'],
       authMode: 'supabase',
     };

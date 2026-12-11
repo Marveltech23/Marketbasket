@@ -289,7 +289,7 @@ export const AdminDashboard: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `marketbasket-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `foodbasket-customers-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
     showToast(`Exported ${filteredCustomers.length} customer records to CSV`, 'success');
@@ -529,7 +529,7 @@ export const AdminDashboard: React.FC = () => {
     checked_and_packed: 'All foodstuffs have been quality-checked and hygienically packed.',
     awaiting_dispatch: 'Your packed basket is queued for our Abuja dispatch rider.',
     out_for_delivery: 'Your order is on the way with our dispatch rider.',
-    delivered: 'Order delivered safely. Thank you for shopping fresh with MarketBasket Abuja!',
+    delivered: 'Order delivered safely. Thank you for shopping fresh with Food Basket!',
     cancelled: 'Order was cancelled by operations desk.',
     refunded: 'Order refund has been processed.',
   };
@@ -755,7 +755,7 @@ export const AdminDashboard: React.FC = () => {
         unitPrice: estPrice,
         itemSubtotal: estPrice * qtyNumber,
         availability: 'available',
-        sourcingMarket: 'MarketBasket Abuja Network',
+        sourcingMarket: 'Food Basket Network',
         staffComment: 'Inspected and priced from today\'s fresh supply',
       };
     });
@@ -864,7 +864,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
             <div className="min-w-0">
               <p className="text-sm font-extrabold font-display tracking-tight truncate">
-                MarketBasket
+                Food Basket
               </p>
               <p className="text-[10px] text-emerald-300/80 uppercase tracking-[0.14em] font-semibold">
                 Operations Desk
@@ -980,7 +980,7 @@ export const AdminDashboard: React.FC = () => {
                 <ShieldCheck className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-extrabold font-display truncate">MarketBasket Ops</p>
+                <p className="text-sm font-extrabold font-display truncate">Food Basket Ops</p>
                 <p className="text-[10px] text-emerald-300/80 flex items-center gap-1">
                   <span className={`w-1.5 h-1.5 rounded-full ${isLiveDatabase ? 'bg-emerald-400' : 'bg-stone-400'}`} />
                   <span>{isLiveDatabase ? 'Live Sync' : 'Local Mode'}</span>
@@ -2806,7 +2806,7 @@ export const AdminDashboard: React.FC = () => {
                               unitPrice: 0,
                               itemSubtotal: 0,
                               availability: 'available',
-                              sourcingMarket: 'MarketBasket Abuja Network',
+                              sourcingMarket: 'Food Basket Network',
                               staffComment: 'Transcribed from customer list',
                             },
                           ])
@@ -4245,7 +4245,7 @@ export const AdminDashboard: React.FC = () => {
                               <div className="flex justify-end gap-1.5">
                                 {c.normalizedPhone && (
                                   <a
-                                    href={`https://wa.me/${c.normalizedPhone}?text=${encodeURIComponent(`Hello ${c.name}, this is MarketBasket Abuja reaching out about your fresh foodstuffs order.`)}`}
+                                    href={`https://wa.me/${c.normalizedPhone}?text=${encodeURIComponent(`Hello ${c.name}, this is Food Basket reaching out about your fresh foodstuffs order.`)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1"

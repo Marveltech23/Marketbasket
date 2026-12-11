@@ -449,7 +449,7 @@ export const CheckoutModal: React.FC = () => {
             {/* Paystack Header Mock */}
             <div className="bg-[#0b241b] text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
               <div className="min-w-0">
-                <p className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">MarketBasket Abuja Gateway</p>
+                <p className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Food Basket Gateway</p>
                 <p className="text-lg font-black mt-0.5 num">Pay ₦{grandTotal.toLocaleString()}</p>
                 <p className="text-[11px] text-emerald-200/70 truncate">{email}</p>
               </div>

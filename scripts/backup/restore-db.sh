@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Restore a MarketBasket database backup (made by .github/workflows/nightly-backup.yml)
+# Restore a Food Basket database backup (made by .github/workflows/nightly-backup.yml)
 # into a Supabase project.
 #
 # Usage:
 #   TARGET_DB_URL='postgresql://postgres.xxxx:PASSWORD@aws-0-eu-west-2.pooler.supabase.com:5432/postgres' \
-#     scripts/backup/restore-db.sh ~/Downloads/marketbasket-db-2027-01-15T0130Z.tar.gz.gpg
+#     scripts/backup/restore-db.sh ~/Downloads/foodbasket-db-2027-01-15T0130Z.tar.gz.gpg
 #
 # Needs on your Mac:  brew install gnupg libpq   (then: brew link --force libpq)
 #

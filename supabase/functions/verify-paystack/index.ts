@@ -10,13 +10,13 @@ const getAllowedOrigin = (req: Request): string => {
   const origin = req.headers.get('origin') || '';
   const configured = (
     Deno.env.get('ALLOWED_ORIGINS') ||
-    'https://market-basket-abuja.vercel.app,http://localhost:5173'
+    'https://getfoodbasket.com,http://localhost:5173'
   )
     .split(',')
     .map((s) => s.trim().replace(/\/$/, ''))
     .filter(Boolean);
   if (origin && configured.includes(origin.replace(/\/$/, ''))) return origin;
-  return configured[0] || 'https://market-basket-abuja.vercel.app';
+  return configured[0] || 'https://getfoodbasket.com';
 };
 
 serve(async (req: Request) => {

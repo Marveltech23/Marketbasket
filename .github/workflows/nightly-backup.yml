@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           STAMP=$(date -u +%Y-%m-%dT%H%MZ)
-          NAME="marketbasket-db-${STAMP}.tar.gz.gpg"
+          NAME="foodbasket-db-${STAMP}.tar.gz.gpg"
           tar -C work -czf backup.tar.gz public.dump auth.dump MANIFEST.txt
           gpg --batch --yes --pinentry-mode loopback \
             --passphrase-file <(printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE") \

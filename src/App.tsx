@@ -1,5 +1,4 @@
 import React, { Suspense, lazy } from 'react';
-import { Analytics } from '@vercel/analytics/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -8,7 +7,7 @@ import { CategorySection } from './components/CategorySection';
 import { PopularProducts } from './components/PopularProducts';
 import { CustomListBanner } from './components/CustomListBanner';
 import { HowItWorksSection } from './components/HowItWorksSection';
-import { WhyMarketBasket } from './components/WhyMarketBasket';
+import { WhyFoodBasket } from './components/WhyFoodBasket';
 import { TestimonialsSection } from './components/TestimonialsSection';
 import { ShopPage } from './components/ShopPage';
 import { CustomShoppingListPage } from './components/CustomShoppingListPage';
@@ -45,7 +44,7 @@ const StorefrontContent: React.FC = () => {
       return (
         <div className="py-6">
           <HowItWorksSection />
-          <WhyMarketBasket />
+          <WhyFoodBasket />
         </div>
       );
     case 'contact':
@@ -63,7 +62,7 @@ const StorefrontContent: React.FC = () => {
           <PopularProducts />
           <CustomListBanner />
           <HowItWorksSection />
-          <WhyMarketBasket />
+          <WhyFoodBasket />
           <TestimonialsSection />
         </main>
       );
@@ -80,7 +79,7 @@ const AppShell: React.FC = () => {
         <Suspense
           fallback={
             <div className="min-h-screen flex items-center justify-center bg-[#0f3e2e] text-white text-sm font-semibold">
-              Loading MarketBasket Operations Desk...
+              Loading Food Basket Operations Desk...
             </div>
           }
         >
@@ -118,7 +117,6 @@ export const App: React.FC = () => {
     <ErrorBoundary>
       <AppProvider>
         <AppShell />
-        <Analytics />
       </AppProvider>
     </ErrorBoundary>
   );

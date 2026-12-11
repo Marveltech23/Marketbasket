@@ -28,7 +28,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
     return (
       <div
         role="img"
-        aria-label={alt || fallbackLabel || 'MarketBasket Abuja Fresh Foodstuff'}
+        aria-label={alt || fallbackLabel || 'Food Basket Fresh Foodstuff'}
         className={`bg-gradient-to-br from-[#F4EFE6] to-[#EBF4EE] flex flex-col items-center justify-center text-center p-4 select-none ${className}`}
       >
         <div className="w-10 h-10 rounded-xl bg-[#0f3e2e]/10 border border-[#0f3e2e]/15 flex items-center justify-center text-[#0f3e2e] mb-2">
@@ -38,7 +38,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
           {fallbackLabel || alt || 'Fresh Abuja Foodstuff'}
         </p>
         <p className="text-[9px] font-semibold uppercase tracking-wider text-[#C85A17] mt-0.5">
-          MarketBasket Abuja
+          Food Basket
         </p>
       </div>
     );

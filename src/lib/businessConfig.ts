@@ -3,16 +3,16 @@ import { getOrderDeliveryPin } from './deliveryPin';
 
 /**
  * Central Business Identity & Contact Configuration.
- * Override any value via Vercel Environment Variables (VITE_*) without touching code:
+ * Override any value via Cloudflare Pages environment variables (VITE_*) without touching code:
  *   - VITE_SUPPORT_PHONE_DISPLAY (e.g. "+234 (0) 803 821 0044")
  *   - VITE_SUPPORT_PHONE_E164    (e.g. "+2348038210044")
  *   - VITE_WHATSAPP_NUMBER       (digits only with country code, e.g. "2348038210044")
- *   - VITE_SUPPORT_EMAIL         (e.g. "support@marketbasket.ng")
- *   - VITE_SITE_URL              (e.g. "https://marketbasket.ng")
+ *   - VITE_SUPPORT_EMAIL         (e.g. "support@getfoodbasket.com")
+ *   - VITE_SITE_URL              (e.g. "https://getfoodbasket.com")
  */
 export const BUSINESS_CONFIG = {
-  brandName: 'MarketBasket Abuja',
-  shortName: 'MarketBasket',
+  brandName: 'Food Basket',
+  shortName: 'Food Basket',
   tagline: 'Your Market, Delivered.',
   poweredBy: 'MARVAB TECHNOLOGY',
   city: 'Abuja, FCT, Nigeria',
@@ -24,12 +24,12 @@ export const BUSINESS_CONFIG = {
   whatsappNumber:
     (import.meta.env.VITE_WHATSAPP_NUMBER || '2348038210044').replace(/\D/g, ''),
   supportEmail:
-    import.meta.env.VITE_SUPPORT_EMAIL || 'support@marketbasket.ng',
+    import.meta.env.VITE_SUPPORT_EMAIL || 'support@getfoodbasket.com',
   siteUrl: (
     import.meta.env.VITE_SITE_URL ||
     (typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? window.location.origin
-      : 'https://market-basket-abuja.vercel.app')
+      : 'https://getfoodbasket.com')
   ).replace(/\/$/, ''),
 };
 
@@ -54,7 +54,7 @@ export function getSupportEmailHref(subject?: string): string {
 export function getSupportWhatsAppHref(message?: string): string {
   const text =
     message ||
-    'Hello MarketBasket Abuja! I would like help with a foodstuff order.';
+    'Hello Food Basket! I would like help with a foodstuff order.';
   return `https://wa.me/${BUSINESS_CONFIG.whatsappNumber}?text=${encodeURIComponent(text)}`;
 }
 
@@ -79,7 +79,7 @@ export function buildOrderWhatsAppMessage(order: Order): string {
         }`
       : 'Your rider is on the way.';
     return [
-      `Hello ${firstName}, your MarketBasket Abuja order *#${order.orderNumber}* is out for delivery to ${order.customer.district}!`,
+      `Hello ${firstName}, your Food Basket order *#${order.orderNumber}* is out for delivery to ${order.customer.district}!`,
       '',
       riderLine,
       `Delivery Confirmation PIN: *${pin}* (share with the rider only when your basket arrives).`,
@@ -90,7 +90,7 @@ export function buildOrderWhatsAppMessage(order: Order): string {
 
   if (order.orderStatus === 'delivered') {
     return [
-      `Hello ${firstName}, thank you for shopping with MarketBasket Abuja! Your order *#${order.orderNumber}* has been delivered.`,
+      `Hello ${firstName}, thank you for shopping with Food Basket! Your order *#${order.orderNumber}* has been delivered.`,
       '',
       'Let us know if everything arrived fresh and complete. We look forward to your next basket!',
     ].join('\n');
@@ -108,7 +108,7 @@ export function buildOrderWhatsAppMessage(order: Order): string {
   const stageText = stageLabels[order.orderStatus] || 'in progress';
 
   return [
-    `Hello ${firstName}, quick update on your MarketBasket Abuja order *#${order.orderNumber}* (₦${order.total.toLocaleString()}):`,
+    `Hello ${firstName}, quick update on your Food Basket order *#${order.orderNumber}* (₦${order.total.toLocaleString()}):`,
     '',
     `Status: Your foodstuffs are ${stageText}.`,
     `Delivery Confirmation PIN: *${pin}* (keep handy for handover).`,
@@ -143,7 +143,7 @@ export function buildCustomListWhatsAppMessage(req: CustomShoppingRequest): stri
   }
 
   return [
-    `Hello ${firstName}, we received your MarketBasket Abuja Custom Shopping List *#${req.requestNumber}* (${req.items.length} ${
+    `Hello ${firstName}, we received your Food Basket Custom Shopping List *#${req.requestNumber}* (${req.items.length} ${
       req.items.length === 1 ? 'item' : 'items'
     }) for ${req.district}.`,
     '',

@@ -118,7 +118,7 @@ export const Header: React.FC = () => {
               <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[15px] min-[360px]:text-base sm:text-lg font-extrabold tracking-tight text-[#0f3e2e] font-display whitespace-nowrap">
-                    MarketBasket
+                    Food Basket
                   </span>
                   <span className="hidden md:inline-block text-[10px] font-bold uppercase tracking-[0.12em] text-[#C85A17]">
                     Abuja

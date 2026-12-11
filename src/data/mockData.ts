@@ -493,7 +493,7 @@ export const INITIAL_ORDERS: Order[] = [
     paymentMethod: 'paystack_card',
     orderStatus: 'shopping_in_progress',
     statusHistory: [
-      { status: 'order_received', timestamp: '2026-10-23T07:45:00Z', note: 'Order placed via MarketBasket online checkout' },
+      { status: 'order_received', timestamp: '2026-10-23T07:45:00Z', note: 'Order placed via Food Basket online checkout' },
       { status: 'payment_confirmed', timestamp: '2026-10-23T07:46:20Z', note: 'Paystack payment verified (Ref: PST-992384-TX)' },
       { status: 'shopping_in_progress', timestamp: '2026-10-23T08:15:00Z', note: 'Shopper Ibrahim dispatched to Utako Market to inspect yams & tomatoes' },
     ],

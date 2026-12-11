@@ -43,7 +43,7 @@ export const Footer: React.FC = () => {
               </div>
               <div>
                 <span className="text-lg font-extrabold text-white font-display tracking-tight">
-                  MarketBasket
+                  Food Basket
                 </span>
                 <span className="block text-[10px] text-emerald-300/80 font-semibold uppercase tracking-[0.14em]">
                   Abuja, Nigeria

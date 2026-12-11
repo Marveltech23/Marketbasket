@@ -5,9 +5,9 @@
 //   SUPABASE_SERVICE_ROLE_KEY - Auto-provided by Supabase (server-side DB verification ONLY)
 //   RESEND_API_KEY            - API key from resend.com
 //   ADMIN_ALERT_EMAIL         - Operations desk inbox
-//   FROM_EMAIL                - Verified sender (e.g. "MarketBasket Abuja <orders@marketbasket.ng>")
-//   SITE_URL                  - Live site URL (e.g. "https://marketbasket.ng")
-//   ALLOWED_ORIGINS           - Comma-separated CORS origins (e.g. "https://marketbasket.ng,https://market-basket-abuja.vercel.app")
+//   FROM_EMAIL                - Verified sender (e.g. "Food Basket <orders@getfoodbasket.com>")
+//   SITE_URL                  - Live site URL (e.g. "https://getfoodbasket.com")
+//   ALLOWED_ORIGINS           - Comma-separated CORS origins (e.g. "https://getfoodbasket.com,https://getfoodbasket.com")
 //
 // SECURITY CONTROLS (Fixes C2):
 //   1. NEVER trusts customerEmail, totalNaira, or customerName from the HTTP body — looks up real records in Postgres.
@@ -41,7 +41,7 @@ const getAllowedOrigin = (req: Request): string | null => {
   const origin = req.headers.get('origin') || '';
   const configured = (
     Deno.env.get('ALLOWED_ORIGINS') ||
-    'https://market-basket-abuja.vercel.app,http://localhost:5173'
+    'https://getfoodbasket.com,http://localhost:5173'
   )
     .split(',')
     .map((s) => s.trim().replace(/\/$/, ''))
@@ -54,7 +54,7 @@ const getAllowedOrigin = (req: Request): string | null => {
 };
 
 const buildCorsHeaders = (allowedOrigin: string | null) => ({
-  'Access-Control-Allow-Origin': allowedOrigin || 'https://market-basket-abuja.vercel.app',
+  'Access-Control-Allow-Origin': allowedOrigin || 'https://getfoodbasket.com',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   Vary: 'Origin',
@@ -103,9 +103,9 @@ serve(async (req: Request) => {
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   const adminEmail = Deno.env.get('ADMIN_ALERT_EMAIL') || '';
   const fromEmail =
-    Deno.env.get('FROM_EMAIL') || 'MarketBasket Abuja <onboarding@resend.dev>';
+    Deno.env.get('FROM_EMAIL') || 'Food Basket <onboarding@resend.dev>';
   const siteUrl = (
-    Deno.env.get('SITE_URL') || 'https://market-basket-abuja.vercel.app'
+    Deno.env.get('SITE_URL') || 'https://getfoodbasket.com'
   ).replace(/\/$/, '');
 
   if (!resendApiKey || !supabaseUrl || !serviceRoleKey) {
@@ -218,11 +218,11 @@ serve(async (req: Request) => {
               apiKey: resendApiKey,
               from: fromEmail,
               to: [order.customer_email],
-              subject: `MarketBasket Abuja Order Received — #${safeRef}`,
+              subject: `Food Basket Order Received — #${safeRef}`,
               html: `
                 <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1c1917;">
                   <div style="background:#0f3e2e;color:#fff;padding:20px 24px;border-radius:12px 12px 0 0;">
-                    <h2 style="margin:0;font-size:18px;">MarketBasket Abuja</h2>
+                    <h2 style="margin:0;font-size:18px;">Food Basket</h2>
                     <p style="margin:4px 0 0;font-size:12px;color:#a7f3d0;">Your Market, Delivered.</p>
                   </div>
                   <div style="padding:24px;border:1px solid #e7e5e4;border-top:none;border-radius:0 0 12px 12px;">
@@ -255,7 +255,7 @@ serve(async (req: Request) => {
                 <p><strong>New Order Received:</strong> #${safeRef}</p>
                 <p><strong>Customer:</strong> ${safeName} (${escapeHtml(order.customer_phone)})</p>
                 <p><strong>District:</strong> ${safeDistrict} · <strong>Total:</strong> ${totalStr}</p>
-                <p><a href="${adminLink}">Open MarketBasket Operations Desk</a></p>
+                <p><a href="${adminLink}">Open Food Basket Operations Desk</a></p>
               `,
             })
           );
@@ -267,7 +267,7 @@ serve(async (req: Request) => {
             apiKey: resendApiKey,
             from: fromEmail,
             to: [order.customer_email],
-            subject: `Rider On The Way — MarketBasket Order #${safeRef}`,
+            subject: `Rider On The Way — Food Basket Order #${safeRef}`,
             html: `
               <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1c1917;">
                 <div style="background:#0f3e2e;color:#fff;padding:20px 24px;border-radius:12px 12px 0 0;">
@@ -275,7 +275,7 @@ serve(async (req: Request) => {
                 </div>
                 <div style="padding:24px;border:1px solid #e7e5e4;border-top:none;border-radius:0 0 12px 12px;">
                   <p>Hello ${safeName},</p>
-                  <p>Your MarketBasket Abuja order <strong>#${safeRef}</strong> is now out for delivery to <strong>${safeDistrict}</strong>.</p>
+                  <p>Your Food Basket order <strong>#${safeRef}</strong> is now out for delivery to <strong>${safeDistrict}</strong>.</p>
                   ${
                     rider?.name
                       ? `<p><strong>Rider:</strong> ${escapeHtml(rider.name)} (${escapeHtml(rider.phone || '')})${
@@ -346,7 +346,7 @@ serve(async (req: Request) => {
           apiKey: resendApiKey,
           from: fromEmail,
           to: [quot.email],
-          subject: `Your MarketBasket Quotation #${escapeHtml(quot.quotation_number)} is Ready (${totalStr})`,
+          subject: `Your Food Basket Quotation #${escapeHtml(quot.quotation_number)} is Ready (${totalStr})`,
           html: `
             <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1c1917;">
               <div style="background:#0f3e2e;color:#fff;padding:20px 24px;border-radius:12px 12px 0 0;">

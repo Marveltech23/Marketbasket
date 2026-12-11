@@ -8,7 +8,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-export const WhyMarketBasket: React.FC = () => {
+export const WhyFoodBasket: React.FC = () => {
   const benefits = [
     {
       title: 'Zero Market Stress',
@@ -50,7 +50,7 @@ export const WhyMarketBasket: React.FC = () => {
           {/* Sticky Left Thesis (4 cols) */}
           <div className="lg:col-span-4 lg:sticky lg:top-28 space-y-4">
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
-              Why MarketBasket
+              Why Food Basket
             </p>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f3e2e] font-display tracking-tight leading-[1.15]">
               The Thoughtful Way to Buy Foodstuffs in Abuja

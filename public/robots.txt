@@ -3,4 +3,4 @@ Allow: /
 Disallow: /admin
 Disallow: /ops
 
-Sitemap: https://market-basket-abuja.vercel.app/sitemap.xml
+Sitemap: https://getfoodbasket.com/sitemap.xml

@@ -211,7 +211,7 @@ export const reportAndMaskError = (
   };
 
   // 1. Private structured developer/server log
-  console.error(`[MarketBasket ${errorId}] [${context}]`, {
+  console.error(`[Food Basket ${errorId}] [${context}]`, {
     errorId,
     severity,
     context,

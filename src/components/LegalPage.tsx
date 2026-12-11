@@ -100,7 +100,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
               <section className="space-y-2">
                 <h2 className="text-base font-extrabold text-[#0f3e2e]">3. Data Protection &amp; Payment Security</h2>
                 <p>
-                  We do not sell, rent, or trade your personal details to third parties. Order records are stored in access-controlled encrypted databases with strict row-level security so customers only access their own orders. Online card, transfer, and USSD payments are handled securely via PCI-DSS compliant Nigerian payment processors — MarketBasket Abuja never stores your full card number or CVV.
+                  We do not sell, rent, or trade your personal details to third parties. Order records are stored in access-controlled encrypted databases with strict row-level security so customers only access their own orders. Online card, transfer, and USSD payments are handled securely via PCI-DSS compliant Nigerian payment processors — Food Basket never stores your full card number or CVV.
                 </p>
               </section>
 
@@ -116,7 +116,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
               <section className="space-y-2">
                 <h2 className="text-base font-extrabold text-[#0f3e2e]">1. Abuja Operating Hours &amp; Delivery Windows</h2>
                 <p>
-                  MarketBasket Abuja operates <strong>{BUSINESS_CONFIG.operatingHours}</strong> across Abuja FCT districts. Orders confirmed before <strong>4:30 PM WAT</strong> (Monday–Saturday) qualify for same-day fresh selection and doorstep dispatch. Orders placed after 4:30 PM or on Sundays are scheduled for the next morning&rsquo;s fresh dispatch window.
+                  Food Basket operates <strong>{BUSINESS_CONFIG.operatingHours}</strong> across Abuja FCT districts. Orders confirmed before <strong>4:30 PM WAT</strong> (Monday–Saturday) qualify for same-day fresh selection and doorstep dispatch. Orders placed after 4:30 PM or on Sundays are scheduled for the next morning&rsquo;s fresh dispatch window.
                 </p>
               </section>
 

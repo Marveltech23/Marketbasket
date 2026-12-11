@@ -22,11 +22,11 @@ To narrow that on busy days, run it by hand: GitHub → *Actions* → *Nightly B
 ## One-time setup (≈ 30 minutes)
 
 ### 1. Cloudflare R2 — a private backup bucket
-1. Cloudflare → **R2** → *Create bucket* → name `marketbasket-backups`. Leave public access **off**. No custom domain.
+1. Cloudflare → **R2** → *Create bucket* → name `foodbasket-backups`. Leave public access **off**. No custom domain.
 2. Bucket → *Settings* → **Object lifecycle rules** → *Add rule*:
    - Prefix `db/daily/` → **Delete objects after 35 days**.
    - (No rule for `db/monthly/` or `storage/` — those are kept.)
-3. R2 → **Manage API tokens** → *Create API token* → **Object Read & Write**, limited to `marketbasket-backups` → save the **Access Key ID**, **Secret Access Key**, and your **Account ID**.
+3. R2 → **Manage API tokens** → *Create API token* → **Object Read & Write**, limited to `foodbasket-backups` → save the **Access Key ID**, **Secret Access Key**, and your **Account ID**.
 
 ### 2. Supabase — two connection details
 1. **Database connection string:** Dashboard → **Connect** → *Session pooler* (port **5432**). Replace `[YOUR-PASSWORD]` with your DB password.
@@ -49,7 +49,7 @@ Repo → *Settings* → *Secrets and variables* → *Actions*.
 | `R2_ACCOUNT_ID` | step 1.3 |
 | `R2_ACCESS_KEY_ID` | step 1.3 |
 | `R2_SECRET_ACCESS_KEY` | step 1.3 |
-| `R2_BACKUP_BUCKET` | `marketbasket-backups` |
+| `R2_BACKUP_BUCKET` | `foodbasket-backups` |
 | `BACKUP_ENCRYPTION_PASSPHRASE` | a long random password (generate one in your password manager) |
 
 > 🔑 **Save `BACKUP_ENCRYPTION_PASSPHRASE` in your password manager AND on paper somewhere safe.**
@@ -59,7 +59,7 @@ Repo → *Settings* → *Secrets and variables* → *Actions*.
 
 ### 4. First run
 GitHub → *Actions* → **Nightly Backup** → *Run workflow*. When it's green:
-- R2 → `marketbasket-backups` → you should see `db/daily/marketbasket-db-….tar.gz.gpg` and `storage/…` folders.
+- R2 → `foodbasket-backups` → you should see `db/daily/foodbasket-db-….tar.gz.gpg` and `storage/…` folders.
 
 If a nightly run ever fails, GitHub emails you. Fix it the same day.
 
@@ -77,7 +77,7 @@ A backup you've never restored is a guess. Supabase Free allows 2 projects, so p
 3. Download the latest backup from R2 (`db/daily/…`) to `~/Downloads`.
 4. Run:
    ```bash
-   TARGET_DB_URL='postgresql://postgres.<test-ref>:<password>@<pooler-host>:5432/postgres' scripts/backup/restore-db.sh ~/Downloads/marketbasket-db-XXXX.tar.gz.gpg
+   TARGET_DB_URL='postgresql://postgres.<test-ref>:<password>@<pooler-host>:5432/postgres' scripts/backup/restore-db.sh ~/Downloads/foodbasket-db-XXXX.tar.gz.gpg
    ```
 5. Check the row counts it prints against your live project (*Table Editor*). Log in to the test project's app with a staff account if you like.
 6. Delete the `restore-test` project.
@@ -92,10 +92,10 @@ Repeat the drill every ~3 months.
 2. **Files:** create the buckets in the new project (run `supabase/schema.sql`'s storage section or create `catalog-images` (public) and `custom-list-photos` (private) in the dashboard), then copy files back.
    Set up rclone remotes once with `rclone config` (an `s3` remote named `r2` with provider *Cloudflare*, and one named `supa` with provider *Other* using the new project's S3 keys), then:
    ```bash
-   rclone copy r2:marketbasket-backups/storage/catalog-images supa:catalog-images --progress
+   rclone copy r2:foodbasket-backups/storage/catalog-images supa:catalog-images --progress
    ```
    ```bash
-   rclone copy r2:marketbasket-backups/storage/custom-list-photos supa:custom-list-photos --progress
+   rclone copy r2:foodbasket-backups/storage/custom-list-photos supa:custom-list-photos --progress
    ```
 3. Redeploy the Edge Functions and set their secrets again (see `docs/LAUNCH_SETUP.md`, Phase 6).
 4. If the project URL changed, update `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in Cloudflare Pages and redeploy; update `SUPABASE_DB_URL` and the S3 secrets in GitHub; update the Paystack webhook URL.

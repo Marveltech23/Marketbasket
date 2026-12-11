@@ -55,7 +55,7 @@ export const CartDrawer: React.FC = () => {
         {/* Header */}
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between bg-white">
           <div>
-            <h2 className="text-base font-extrabold text-[#0f3e2e]">Your Market Basket</h2>
+            <h2 className="text-base font-extrabold text-[#0f3e2e]">Your Food Basket</h2>
             <p className="text-[11px] text-stone-500 num">
               {cart.length} {cart.length === 1 ? 'item' : 'items'} selected
             </p>

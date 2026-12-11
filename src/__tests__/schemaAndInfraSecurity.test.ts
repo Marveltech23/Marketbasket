@@ -175,4 +175,20 @@ describe('Frontend, Session & Infrastructure Security Configuration (OWASP ASVS)
     expect(viteCfg).toContain('sourcemap: false');
     expect(viteCfg).toContain("deny: ['.env'");
   });
+
+  it('ships the same security headers & CSP to Cloudflare Pages via public/_headers', () => {
+    const headers = readText('public/_headers');
+    expect(headers).toContain('X-Frame-Options: DENY');
+    expect(headers).toContain('X-Content-Type-Options: nosniff');
+    expect(headers).toContain('Strict-Transport-Security:');
+    expect(headers).toMatch(/\/admin\/\*\n\s+X-Robots-Tag: noindex, nofollow/);
+    expect(headers).toContain("object-src 'none'");
+    expect(headers).toContain("frame-ancestors 'none'");
+    expect(headers).toContain('upgrade-insecure-requests');
+
+    // CSP must not drift between the two hosting configs during the move.
+    const cspOf = (text: string) => text.match(/default-src[^"\n]*upgrade-insecure-requests;/)?.[0];
+    expect(cspOf(headers)).toBeDefined();
+    expect(cspOf(headers)).toBe(cspOf(readText('vercel.json')));
+  });
 });

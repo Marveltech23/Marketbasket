@@ -109,7 +109,7 @@ export const AdminErrorLogPanel: React.FC = () => {
 
   const handleCopyDebugReport = async (log: SystemErrorLog) => {
     const report = [
-      `=== MarketBasket Abuja Error Report ===`,
+      `=== Food Basket Error Report ===`,
       `Error ID: ${log.errorId}`,
       `Severity: ${(log.severity || 'error').toUpperCase()}`,
       `Status: ${(log.status || 'open').toUpperCase()}`,
@@ -171,7 +171,7 @@ export const AdminErrorLogPanel: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `marketbasket-error-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `foodbasket-error-logs-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast(`Exported ${filteredLogs.length} error log(s) to CSV`, 'success');

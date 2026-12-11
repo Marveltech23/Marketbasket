@@ -1354,7 +1354,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
-      const channel = new BroadcastChannel('marketbasket-live-sync');
+      const channel = new BroadcastChannel('foodbasket-live-sync');
       broadcastRef.current = channel;
       channel.onmessage = (event) => {
         const msg = event.data;
@@ -1453,7 +1453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ];
       }
     });
-    showToast(`Added ${safeQty}x ${variant.name} to your MarketBasket`, 'success');
+    showToast(`Added ${safeQty}x ${variant.name} to your Food Basket`, 'success');
   };
 
   const updateCartQuantity = (productId: string, variantId: string, quantity: number) => {
@@ -1776,7 +1776,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       paymentMethod,
       orderStatus: 'payment_confirmed',
       statusHistory: [
-        { status: 'order_received', timestamp: new Date().toISOString(), note: 'Order submitted through MarketBasket Abuja' },
+        { status: 'order_received', timestamp: new Date().toISOString(), note: 'Order submitted through Food Basket' },
         { status: 'payment_confirmed', timestamp: new Date().toISOString(), note: `Payment verified via ${paymentMethod.replace('_', ' ').toUpperCase()}` },
       ],
       sourcing: {
@@ -2180,7 +2180,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ) => {
     const existing = customRequests.find((r) => r.id === requestId);
     const defaultNotes: Record<CustomListStatus, string> = {
-      submitted: 'Custom list received at MarketBasket Abuja desk.',
+      submitted: 'Custom list received at Food Basket desk.',
       under_review: 'Operations staff reviewing requested items, varieties, and quantities.',
       market_survey: 'Personal shopper verifying live availability and fresh daily pricing for your list.',
       quotation_ready: 'Itemized quotation prepared and awaiting customer approval.',
@@ -2494,7 +2494,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subtotal: item.itemSubtotal,
       instructions: item.staffComment,
       actualMarketCost: Math.round(item.itemSubtotal * 0.8),
-      sourcingNotes: 'Verified fresh by MarketBasket Abuja shopper team',
+      sourcingNotes: 'Verified fresh by Food Basket shopper team',
       substitutionStatus: 'original',
     }));
 

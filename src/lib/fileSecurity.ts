@@ -1,5 +1,5 @@
 /**
- * MarketBasket Abuja — Upload & Media Security Module
+ * Food Basket — Upload & Media Security Module
  * - Inspects actual binary file headers (magic bytes), never trusting file.name or file.type
  * - Blocks SVG/HTML/JS/PHP/PDF/EXE/polyglot uploads even if renamed to .jpg or .png
  * - Re-encodes verified pixels through an isolated <canvas> to strip EXIF & embedded payloads

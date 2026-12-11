@@ -91,7 +91,7 @@ export const ContactPage: React.FC = () => {
                 Email Support
               </p>
               <a
-                href={getSupportEmailHref('MarketBasket Abuja Inquiry')}
+                href={getSupportEmailHref('Food Basket Inquiry')}
                 className="text-sm font-bold text-stone-900 hover:text-[#0f3e2e] underline decoration-stone-300 underline-offset-2 mt-1 inline-block break-all"
               >
                 {BUSINESS_CONFIG.supportEmail}
@@ -106,7 +106,7 @@ export const ContactPage: React.FC = () => {
               <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
                 Operations Desk
               </p>
-              <p className="text-sm font-bold text-stone-900 mt-1">MarketBasket Dispatch Hub</p>
+              <p className="text-sm font-bold text-stone-900 mt-1">Food Basket Dispatch Hub</p>
               <p className="text-stone-500 mt-0.5">Abuja, FCT, Nigeria</p>
             </div>
           </div>
