@@ -35,7 +35,7 @@ import {
   getOrdersFromDb,
   createVerifiedOrderInDb,
   approveQuotationAndCreateOrderInDb,
-  saveOrder, 
+  verifyDeliveryPinAndCompleteInDb,
   updateOrderStatusInDb,
   updateOrderRefundInDb,
   assignRiderInDb,
@@ -58,6 +58,9 @@ import {
   saveContactMessageInDb,
   getContactMessagesFromDb,
   getErrorLogsFromDb,
+  updateErrorLogStatusInDb,
+  deleteErrorLogInDb,
+  clearErrorLogsInDb,
   triggerOperationalNotification,
   isSupabaseLive,
   authenticateStaffWithSupabase,
@@ -67,6 +70,15 @@ import {
 } from '../services/supabaseService';
 import { detectUserAbujaDistrict } from '../lib/abujaLocation';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
+import { generateSecureId } from '../lib/securityUtils';
+import {
+  getLocalErrorLogs,
+  getLocalResolvedStates,
+  saveLocalResolvedState,
+  removeLocalErrorLog,
+  clearLocalErrorLogs,
+  reportAndMaskError,
+} from '../lib/errorHandler';
 
 const checkIsAdminUrl = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -166,6 +178,11 @@ interface AppContextType {
     marketingOptIn?: boolean
   ) => Promise<{ ok: boolean; order?: Order; error?: string }>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note: string) => void;
+  verifyDeliveryPinAndDeliver: (
+    orderId: string,
+    pin?: string,
+    overrideReason?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   processOrderRefund: (
     orderId: string,
     refundAmount: number,
@@ -197,6 +214,10 @@ interface AppContextType {
   contactInquiries: ContactInquiry[];
   errorLogs: SystemErrorLog[];
   refreshErrorLogs: () => Promise<void>;
+  resolveErrorLog: (errorId: string, status: 'open' | 'resolved', resolutionNote?: string) => Promise<void>;
+  deleteErrorLog: (errorId: string) => Promise<void>;
+  clearErrorLogs: (mode: 'resolved' | 'all') => Promise<void>;
+  logDiagnosticTestError: () => Promise<string>;
   subscribeNewsletter: (email: string, phone?: string) => Promise<void>;
   submitContactInquiry: (inquiry: { name: string; email: string; phone?: string; subject: string; message: string }) => Promise<void>;
 
@@ -372,10 +393,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logoutAdmin = async () => {
     await signOutSupabaseStaff();
     sessionStorage.removeItem('mb_admin_session');
+    // M2: Wipe all cached admin PII & operational data from browser memory and localStorage on sign-out
+    try {
+      localStorage.removeItem('mb_admin_customers');
+      localStorage.removeItem('mb_orders');
+      localStorage.removeItem('mb_custom_requests');
+    } catch { /* ignore */ }
     setAdminUser(null);
+    setCustomers([]);
+    setOrders([]);
+    setCustomRequests([]);
+    setNewsletterSubscribers([]);
+    setContactInquiries([]);
+    setErrorLogs([]);
     window.history.pushState({}, '', '/');
     setIsAdminRoute(false);
-    showToast('Signed out of Operations Desk', 'info');
+    showToast('Signed out of Operations Desk — local session data cleared', 'info');
   };
 
   // Products & Categories
@@ -526,23 +559,136 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
-  // Admin CRM Customers, Subscribers & Contact Leads
+  // Admin CRM Customers, Subscribers & Contact Leads (kept strictly in memory — NEVER persisted to localStorage)
   const [customers, setCustomers] = useState<CustomerRecord[]>(() => {
     try {
-      const saved = localStorage.getItem('mb_admin_customers');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+      // Remove any legacy persisted CRM PII from earlier versions
+      localStorage.removeItem('mb_admin_customers');
+    } catch { /* ignore */ }
+    return [];
   });
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [contactInquiries, setContactInquiries] = useState<ContactInquiry[]>([]);
-  const [errorLogs, setErrorLogs] = useState<SystemErrorLog[]>([]);
+  const mergeErrorLogsWithLocal = (dbLogs: SystemErrorLog[] | null): SystemErrorLog[] => {
+    const localLogs = getLocalErrorLogs();
+    const resolvedStates = getLocalResolvedStates();
+    const byId = new Map<string, SystemErrorLog>();
+
+    for (const log of dbLogs || []) {
+      const localOverride = resolvedStates[log.errorId];
+      byId.set(log.errorId, {
+        ...log,
+        status: log.status === 'resolved' ? 'resolved' : localOverride?.status || 'open',
+        resolvedAt: log.resolvedAt || localOverride?.resolvedAt,
+        resolutionNote: log.resolutionNote || localOverride?.resolutionNote,
+        source: 'supabase',
+      });
+    }
+
+    for (const local of localLogs) {
+      if (!byId.has(local.errorId)) {
+        const localOverride = resolvedStates[local.errorId];
+        byId.set(local.errorId, {
+          ...local,
+          status: localOverride?.status || local.status || 'open',
+          resolvedAt: localOverride?.resolvedAt || local.resolvedAt,
+          resolutionNote: localOverride?.resolutionNote || local.resolutionNote,
+          source: 'local',
+        });
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  };
+
+  const [errorLogs, setErrorLogs] = useState<SystemErrorLog[]>(() => mergeErrorLogsWithLocal(null));
 
   const refreshErrorLogs = async () => {
-    if (!isSupabaseLive()) return;
+    if (!isSupabaseLive()) {
+      setErrorLogs(mergeErrorLogsWithLocal(null));
+      return;
+    }
     const logs = await getErrorLogsFromDb();
-    if (logs !== null) setErrorLogs(logs);
+    setErrorLogs(mergeErrorLogsWithLocal(logs));
+  };
+
+  const resolveErrorLog = async (
+    errorId: string,
+    status: 'open' | 'resolved',
+    resolutionNote?: string
+  ) => {
+    saveLocalResolvedState(errorId, status, resolutionNote);
+    const resolvedAt = status === 'resolved' ? new Date().toISOString() : undefined;
+    setErrorLogs((prev) =>
+      prev.map((log) =>
+        log.errorId === errorId
+          ? { ...log, status, resolvedAt, resolutionNote: resolutionNote?.trim() || undefined }
+          : log
+      )
+    );
+    if (isSupabaseLive()) {
+      await updateErrorLogStatusInDb(errorId, status, resolutionNote);
+    }
+    showToast(
+      status === 'resolved' ? `Marked ${errorId} as resolved` : `Reopened ${errorId}`,
+      'success'
+    );
+  };
+
+  const deleteErrorLog = async (errorId: string) => {
+    removeLocalErrorLog(errorId);
+    setErrorLogs((prev) => prev.filter((l) => l.errorId !== errorId));
+    if (isSupabaseLive()) {
+      const res = await deleteErrorLogInDb(errorId);
+      if (!res.ok && res.error) {
+        showToast(
+          `Removed locally. Run the latest error_logs policies in schema.sql to delete from Supabase too.`,
+          'warning'
+        );
+        return;
+      }
+    }
+    showToast(`Deleted error log ${errorId}`, 'info');
+  };
+
+  const clearErrorLogs = async (mode: 'resolved' | 'all') => {
+    clearLocalErrorLogs(mode);
+    setErrorLogs((prev) =>
+      mode === 'all' ? [] : prev.filter((l) => (l.status || 'open') !== 'resolved')
+    );
+    if (isSupabaseLive()) {
+      const res = await clearErrorLogsInDb(mode);
+      if (!res.ok && res.error) {
+        showToast(
+          `Cleared locally. Run the latest error_logs policies in schema.sql to clear Supabase records too.`,
+          'warning'
+        );
+        return;
+      }
+    }
+    showToast(mode === 'all' ? 'Cleared all error logs' : 'Cleared resolved error logs', 'success');
+  };
+
+  const logDiagnosticTestError = async (): Promise<string> => {
+    const { errorId, entry } = reportAndMaskError(
+      'admin.diagnostic.test',
+      'Diagnostic test event triggered from Operations Desk — error logging pipeline is healthy.',
+      'Diagnostic test error recorded.',
+      {
+        triggeredBy: adminUserRef.current?.email || 'owner',
+        databaseMode: isSupabaseLive() ? 'supabase_live' : 'local_only',
+      },
+      'warning'
+    );
+    setErrorLogs((prev) => [entry, ...prev.filter((l) => l.errorId !== errorId)]);
+    // Allow brief async write to Supabase before refreshing
+    setTimeout(() => {
+      refreshErrorLogs();
+    }, 650);
+    showToast(`Test error ${errorId} logged cleanly`, 'info');
+    return errorId;
   };
 
   const normalizePhoneClient = (phone: string): string => {
@@ -991,10 +1137,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem('mb_customer_profile');
     }
   }, [customerProfile]);
-
-  useEffect(() => {
-    localStorage.setItem('mb_admin_customers', JSON.stringify(customers));
-  }, [customers]);
 
   // If running locally (offline), keep Admin CRM list derived automatically from orders/lists
   useEffect(() => {
@@ -1692,6 +1834,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Order status updated to "${status.replace(/_/g, ' ').toUpperCase()}"`, 'info');
   };
 
+  const verifyDeliveryPinAndDeliver = async (
+    orderId: string,
+    pin?: string,
+    overrideReason?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const existing = orders.find((o) => o.id === orderId);
+    if (!existing) {
+      return { ok: false, error: 'Order not found.' };
+    }
+
+    // 1. Authoritative Server-Side PIN Verification RPC (H2)
+    if (isSupabaseLive()) {
+      const serverRes = await verifyDeliveryPinAndCompleteInDb(orderId, pin, overrideReason);
+      if (serverRes.ok) {
+        const note =
+          serverRes.note ||
+          (overrideReason
+            ? `Delivered via Lead Manager override (${overrideReason})`
+            : `Delivery PIN verified on server & handed over safely by ${existing.assignedRider?.name || 'Dispatch Rider'}.`);
+        const nextHistory = [
+          ...(existing.statusHistory || []),
+          { status: 'delivered' as OrderStatus, timestamp: new Date().toISOString(), note },
+        ];
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId ? { ...o, orderStatus: 'delivered', statusHistory: nextHistory } : o
+          )
+        );
+        showToast(`Order #${existing.orderNumber} verified & marked Delivered`, 'success');
+        return { ok: true };
+      }
+
+      // If Migration 001 RPC is live and explicitly rejected the PIN/permission, NEVER fall back client-side!
+      if (!serverRes.rpcUnavailable) {
+        return { ok: false, error: serverRes.error || 'Delivery PIN verification rejected by server.' };
+      }
+    }
+
+    // 2. Pre-migration / offline fallback ONLY when server RPC has not been installed yet
+    if (overrideReason) {
+      updateOrderStatus(
+        orderId,
+        'delivered',
+        `Order delivered safely to ${existing.customer.name} in ${existing.customer.district} (Confirmed by Lead Manager: ${overrideReason}).`
+      );
+      return { ok: true };
+    }
+
+    const expectedPin = getOrderDeliveryPin(existing);
+    if ((pin || '').trim() !== expectedPin) {
+      return {
+        ok: false,
+        error: 'Incorrect 4-digit PIN. Ask the customer for the Delivery Confirmation PIN shown on their order tracker.',
+      };
+    }
+
+    updateOrderStatus(
+      orderId,
+      'delivered',
+      `Delivery PIN verified & handed over safely to ${existing.customer.name} in ${existing.customer.district} by ${existing.assignedRider?.name || 'Dispatch Rider'}.`
+    );
+    return { ok: true };
+  };
+
   const processOrderRefund = (
     orderId: string,
     refundAmount: number,
@@ -2135,8 +2341,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
     const quotation: CustomQuotation = {
-      id: `quot-${Date.now()}`,
-      quotationNumber: `QT-ABJ-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: generateSecureId('quot', 8),
+      quotationNumber: `QT-ABJ-${generateSecureId('', 3).toUpperCase()}`,
       requestId,
       createdAt: new Date().toISOString(),
       expiresAt,
@@ -2217,9 +2423,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Quotation not found' };
     }
 
-    // 1. Live Supabase Mode: Server creates order strictly from DB-stored quotation prices
+    // 1. Live Supabase Mode: Server creates order strictly from DB-stored quotation prices + owner verification
     if (isSupabaseLive()) {
-      const serverRes = await approveQuotationAndCreateOrderInDb(quotationId, paymentMethod);
+      const serverRes = await approveQuotationAndCreateOrderInDb(
+        quotationId,
+        paymentMethod,
+        targetQuot.customer.phone,
+        targetQuot.customer.email
+      );
       if (!serverRes.ok || !serverRes.order) {
         const errMsg = serverRes.error || 'Could not approve quotation on server.';
         showToast(errMsg, 'error');
@@ -2357,7 +2568,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return req;
     }));
     if (matchedReq) {
-      updateQuotationDecisionInDb(matchedReq.id, quotationId, 'declined', 'declined').catch(() => {});
+      updateQuotationDecisionInDb(
+        matchedReq.id,
+        quotationId,
+        'declined',
+        'declined',
+        undefined,
+        matchedReq.phone,
+        matchedReq.email
+      ).catch(() => {});
     }
     setActiveQuotationForModal(null);
     showToast('Quotation declined. You can contact support or submit an adjusted list.', 'info');
@@ -2422,6 +2641,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         orders,
         createOrderFromCart,
         updateOrderStatus,
+        verifyDeliveryPinAndDeliver,
         processOrderRefund,
         updateOrderSourcing,
         assignRider,
@@ -2439,6 +2659,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         contactInquiries,
         errorLogs,
         refreshErrorLogs,
+        resolveErrorLog,
+        deleteErrorLog,
+        clearErrorLogs,
+        logDiagnosticTestError,
         subscribeNewsletter,
         submitContactInquiry,
 

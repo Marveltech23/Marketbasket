@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { inspectAndSanitizeImageFile, sanitizeImageUrl } from '../lib/fileSecurity';
-import { reportAndMaskError } from '../lib/errorHandler';
+import { reportAndMaskError, inferErrorSeverity } from '../lib/errorHandler';
+import { isSafeCustomListPhotoUrl } from '../lib/securityUtils';
 import {
   Product,
   Category,
@@ -72,6 +73,8 @@ const mapDbOrderToAppOrder = (row: any): Order => {
     orderStatus: row.order_status as OrderStatus,
     statusHistory: Array.isArray(row.status_history) ? row.status_history : [],
     assignedRider: row.assigned_rider || undefined,
+    deliveryPin: row.delivery_pin || undefined,
+    paymentReference: row.payment_reference || undefined,
     isCustomListOrder: Boolean(row.is_custom_list_order),
     quotationId: row.quotation_id || undefined,
     sourcing: sourcingRow
@@ -465,8 +468,9 @@ export const supabaseService = {
         return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
       }
 
-      // Upload sanitized JPEG under a cryptographically random filename to Supabase Storage CDN
-      if (this.isConnected() && supabase) {
+      // Staff catalogue uploads go to public CDN `catalog-images` bucket.
+      // Customer handwritten list photos NEVER upload to public buckets (prevents public listing/PII leaks).
+      if (folder !== 'custom-lists' && this.isConnected() && supabase) {
         try {
           const randomPath = `${folder}/${inspected.randomFilename}`;
           const { error: uploadErr } = await supabase.storage
@@ -584,10 +588,12 @@ export const supabaseService = {
     }
   },
 
-  // 5b. Server-Verified Quotation Approval -> Order Creation (uses ONLY DB quotation prices)
+  // 5b. Server-Verified Quotation Approval -> Order Creation (uses ONLY DB quotation prices + owner check)
   async approveQuotationAndCreateOrder(
     quotationId: string,
-    paymentMethod: Order['paymentMethod']
+    paymentMethod: Order['paymentMethod'],
+    ownerPhone?: string,
+    ownerEmail?: string
   ): Promise<{ ok: boolean; order?: Order; error?: string }> {
     if (!this.isConnected() || !supabase) {
       return { ok: false, error: 'Service is temporarily unavailable. Please try again shortly.' };
@@ -597,6 +603,8 @@ export const supabaseService = {
       const { data, error } = await supabase.rpc('approve_quotation_and_create_order', {
         p_quotation_id: quotationId,
         p_payment_method: paymentMethod,
+        p_phone: ownerPhone?.trim() || null,
+        p_email: ownerEmail?.trim().toLowerCase() || null,
       });
 
       if (error || !data) {
@@ -619,71 +627,39 @@ export const supabaseService = {
     }
   },
 
-  // Legacy helper kept for offline/staff compatibility
-  async saveOrder(order: Order): Promise<boolean> {
+  // 5c. Server-Side 4-Digit Proof-of-Delivery PIN Verification RPC (H2)
+  async verifyDeliveryPinAndComplete(
+    orderId: string,
+    pin?: string,
+    overrideReason?: string
+  ): Promise<{ ok: boolean; note?: string; error?: string; rpcUnavailable?: boolean }> {
     if (!this.isConnected() || !supabase) {
-      return false;
+      return { ok: false, rpcUnavailable: true, error: 'Database offline' };
     }
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const customerId = sessionData.session?.user?.id || null;
-
-      const { error: orderErr } = await supabase.from('orders').insert({
-        id: order.id,
-        order_number: order.orderNumber,
-        customer_id: customerId,
-        customer_name: order.customer.name,
-        customer_phone: order.customer.phone,
-        customer_email: order.customer.email,
-        delivery_address: order.customer.address,
-        district: order.customer.district,
-        landmark: order.customer.landmark || null,
-        delivery_instructions: order.customer.deliveryInstructions || null,
-        subtotal: order.subtotal,
-        delivery_fee: order.deliveryFee,
-        total: order.total,
-        payment_status: order.paymentStatus,
-        payment_method: order.paymentMethod,
-        order_status: order.orderStatus,
-        status_history: order.statusHistory,
-        assigned_rider: order.assignedRider || null,
-        is_custom_list_order: Boolean(order.isCustomListOrder),
-        quotation_id: order.quotationId || null,
+      const { data, error } = await supabase.rpc('verify_delivery_pin_and_complete', {
+        p_order_id: orderId,
+        p_pin: pin?.trim() || null,
+        p_override_reason: overrideReason?.trim() || null,
       });
 
-      if (orderErr) {
-        console.error('Error inserting order in Supabase:', orderErr);
-        return false;
-      }
-
-      if (order.items && order.items.length > 0) {
-        const itemsPayload = order.items.map((it) => ({
-          id: it.id,
-          order_id: order.id,
-          product_id: it.productId || null,
-          product_name: it.productName,
-          variant_name: it.variantName,
-          unit: it.unit,
-          unit_price: it.unitPrice,
-          quantity: it.quantity,
-          subtotal: it.subtotal,
-          instructions: it.instructions || null,
-          actual_market_cost: it.actualMarketCost ?? null,
-          sourcing_notes: it.sourcingNotes || null,
-          substitution_status: it.substitutionStatus || 'original',
-        }));
-
-        const { error: itemsErr } = await supabase.from('order_items').insert(itemsPayload);
-        if (itemsErr) {
-          console.error('Error inserting order items in Supabase:', itemsErr);
+      if (error) {
+        const msg = String(error.message || '');
+        if (error.code === '42883' || msg.includes('Could not find the function')) {
+          return { ok: false, rpcUnavailable: true, error: msg };
         }
+        return { ok: false, error: msg };
       }
 
-      return true;
-    } catch (err) {
-      console.error('Error saving order to Supabase:', err);
-      return false;
+      if (data && typeof data === 'object' && 'ok' in data) {
+        const payload = data as { ok: boolean; note?: string; error?: string };
+        return payload;
+      }
+
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'PIN verification failed' };
     }
   },
 
@@ -850,9 +826,11 @@ export const supabaseService = {
       const { data: sessionData } = await supabase.auth.getSession();
       const customerId = sessionData.session?.user?.id || null;
 
-      const safeAttachedPhoto = request.attachedPhotoUrl
-        ? sanitizeImageUrl(request.attachedPhotoUrl) || null
-        : null;
+      // M1: Enforce strict attached_photo_url allowlist (blocks external tracking pixels)
+      const safeAttachedPhoto =
+        request.attachedPhotoUrl && isSafeCustomListPhotoUrl(request.attachedPhotoUrl)
+          ? request.attachedPhotoUrl.trim()
+          : null;
 
       const { error } = await supabase.from('custom_shopping_requests').insert({
         id: request.id,
@@ -1026,13 +1004,15 @@ export const supabaseService = {
     }
   },
 
-  // 12. Update Quotation Status (Approved / Declined by Customer)
+  // 12. Update Quotation Status (Approved / Declined by Customer — owner-verified)
   async updateQuotationDecision(
     requestId: string,
     quotationId: string,
     requestStatus: 'approved' | 'declined',
     quotationStatus: 'approved_and_paid' | 'declined',
-    linkedOrderNumber?: string
+    linkedOrderNumber?: string,
+    ownerPhone?: string,
+    ownerEmail?: string
   ): Promise<boolean> {
     if (!this.isConnected() || !supabase) return false;
 
@@ -1042,15 +1022,19 @@ export const supabaseService = {
         p_quotation_id: quotationId,
         p_decision: requestStatus,
         p_linked_order_number: linkedOrderNumber || null,
+        p_phone: ownerPhone?.trim() || null,
+        p_email: ownerEmail?.trim().toLowerCase() || null,
       });
 
       if (!rpcErr && rpcOk) return true;
 
-      // Fallback direct update (when executed by staff session)
-      await supabase
+      // Fallback direct update (only succeeds when executed by authenticated staff session via RLS)
+      const { error: qErr } = await supabase
         .from('custom_quotations')
         .update({ status: quotationStatus })
         .eq('id', quotationId);
+
+      if (qErr) return false;
 
       await supabase
         .from('custom_shopping_requests')
@@ -1371,17 +1355,80 @@ export const supabaseService = {
         .from('error_logs')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(150);
       if (error) return null;
-      return (data || []).map((row: any) => ({
-        errorId: row.error_id,
-        context: row.context || 'unknown',
-        rawMessage: row.raw_message || '',
-        details: row.details || {},
-        createdAt: row.created_at,
-      }));
+      return (data || []).map((row: any) => {
+        const details = row.details && typeof row.details === 'object' ? row.details : {};
+        const context = row.context || 'unknown';
+        const rawMessage = row.raw_message || '';
+        const rawSev = details.severity;
+        const severity =
+          rawSev === 'critical' || rawSev === 'error' || rawSev === 'warning'
+            ? rawSev
+            : inferErrorSeverity(context, rawMessage);
+        const status = row.status === 'resolved' ? 'resolved' : 'open';
+
+        return {
+          errorId: row.error_id,
+          context,
+          rawMessage,
+          details,
+          createdAt: row.created_at,
+          severity,
+          status,
+          resolvedAt: row.resolved_at || undefined,
+          resolutionNote: row.resolution_note || undefined,
+          source: 'supabase' as const,
+        };
+      });
     } catch {
       return null;
+    }
+  },
+
+  async updateErrorLogStatus(
+    errorId: string,
+    status: 'open' | 'resolved',
+    resolutionNote?: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isConnected() || !supabase) return { ok: false, error: 'Database offline' };
+    try {
+      const { error } = await supabase
+        .from('error_logs')
+        .update({
+          status,
+          resolved_at: status === 'resolved' ? new Date().toISOString() : null,
+          resolution_note: resolutionNote?.trim() || null,
+        })
+        .eq('error_id', errorId);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Could not update error status' };
+    }
+  },
+
+  async deleteErrorLog(errorId: string): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isConnected() || !supabase) return { ok: false, error: 'Database offline' };
+    try {
+      const { error } = await supabase.from('error_logs').delete().eq('error_id', errorId);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Could not delete error log' };
+    }
+  },
+
+  async clearErrorLogs(mode: 'resolved' | 'all'): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isConnected() || !supabase) return { ok: false, error: 'Database offline' };
+    try {
+      const query = supabase.from('error_logs').delete();
+      const { error } =
+        mode === 'resolved' ? await query.eq('status', 'resolved') : await query.neq('error_id', '');
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Could not clear error logs' };
     }
   },
 };
@@ -1403,9 +1450,21 @@ export const createVerifiedOrderInDb = (
 ) => supabaseService.createVerifiedOrder(params);
 export const approveQuotationAndCreateOrderInDb = (
   quotationId: string,
-  paymentMethod: Order['paymentMethod']
-) => supabaseService.approveQuotationAndCreateOrder(quotationId, paymentMethod);
-export const saveOrder = (order: Order) => supabaseService.saveOrder(order);
+  paymentMethod: Order['paymentMethod'],
+  ownerPhone?: string,
+  ownerEmail?: string
+) =>
+  supabaseService.approveQuotationAndCreateOrder(
+    quotationId,
+    paymentMethod,
+    ownerPhone,
+    ownerEmail
+  );
+export const verifyDeliveryPinAndCompleteInDb = (
+  orderId: string,
+  pin?: string,
+  overrideReason?: string
+) => supabaseService.verifyDeliveryPinAndComplete(orderId, pin, overrideReason);
 export const updateOrderStatusInDb = (
   orderId: string,
   status: OrderStatus,
@@ -1449,14 +1508,18 @@ export const updateQuotationDecisionInDb = (
   quotationId: string,
   requestStatus: 'approved' | 'declined',
   quotationStatus: 'approved_and_paid' | 'declined',
-  linkedOrderNumber?: string
+  linkedOrderNumber?: string,
+  ownerPhone?: string,
+  ownerEmail?: string
 ) =>
   supabaseService.updateQuotationDecision(
     requestId,
     quotationId,
     requestStatus,
     quotationStatus,
-    linkedOrderNumber
+    linkedOrderNumber,
+    ownerPhone,
+    ownerEmail
   );
 export const getTrackedOrdersFromDb = (identifiers: string[]) =>
   supabaseService.getTrackedOrders(identifiers);
@@ -1477,6 +1540,13 @@ export const saveContactMessageInDb = (msg: Parameters<typeof supabaseService.sa
   supabaseService.saveContactMessage(msg);
 export const getContactMessagesFromDb = () => supabaseService.getContactMessages();
 export const getErrorLogsFromDb = () => supabaseService.getErrorLogs();
+export const updateErrorLogStatusInDb = (
+  errorId: string,
+  status: 'open' | 'resolved',
+  resolutionNote?: string
+) => supabaseService.updateErrorLogStatus(errorId, status, resolutionNote);
+export const deleteErrorLogInDb = (errorId: string) => supabaseService.deleteErrorLog(errorId);
+export const clearErrorLogsInDb = (mode: 'resolved' | 'all') => supabaseService.clearErrorLogs(mode);
 
 export interface OperationalNotificationPayload {
   event: 'new_order' | 'new_custom_list' | 'quotation_ready' | 'rider_dispatched';
@@ -1503,8 +1573,12 @@ export const triggerOperationalNotification = async (
 ): Promise<void> => {
   if (!supabaseService.isConnected() || !supabase) return;
   try {
+    // Hardened C2: Send ONLY event + referenceNumber; Edge Function looks up authoritative recipient & totals in DB
     await supabase.functions.invoke('send-notification', {
-      body: payload,
+      body: {
+        event: payload.event,
+        referenceNumber: payload.referenceNumber,
+      },
     });
   } catch {
     // Non-blocking: email provider may not be enabled yet

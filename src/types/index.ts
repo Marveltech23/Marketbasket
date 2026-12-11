@@ -149,6 +149,8 @@ export interface Order {
     dispatchNote?: string;
     assignedAt?: string;
   };
+  deliveryPin?: string;
+  paymentReference?: string;
   isCustomListOrder?: boolean;
   quotationId?: string;
 }
@@ -280,10 +282,18 @@ export interface ContactInquiry {
   createdAt: string;
 }
 
+export type ErrorLogSeverity = 'critical' | 'error' | 'warning';
+export type ErrorLogStatus = 'open' | 'resolved';
+
 export interface SystemErrorLog {
   errorId: string;
   context: string;
   rawMessage: string;
   details?: Record<string, unknown>;
   createdAt: string;
+  severity?: ErrorLogSeverity;
+  status?: ErrorLogStatus;
+  resolvedAt?: string;
+  resolutionNote?: string;
+  source?: 'supabase' | 'local';
 }

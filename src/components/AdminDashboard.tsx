@@ -2,11 +2,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { uploadCatalogImage } from '../services/supabaseService';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
+import { AdminErrorLogPanel } from './AdminErrorLogPanel';
 import {
   getCustomerWhatsAppHref,
   buildOrderWhatsAppMessage,
   buildCustomListWhatsAppMessage,
 } from '../lib/businessConfig';
+import { sanitizeCsvCell, isSafeCustomListPhotoUrl } from '../lib/securityUtils';
 import {
   Product,
   ProductVariant,
@@ -74,10 +76,7 @@ const MEASUREMENT_UNITS: MeasurementUnit[] = [
   'pack',
 ];
 
-const hasAttachedPhoto = (url?: string): boolean => {
-  const clean = (url || '').trim();
-  return clean.startsWith('data:image/') || clean.startsWith('https://');
-};
+const hasAttachedPhoto = (url?: string): boolean => isSafeCustomListPhotoUrl(url);
 
 const CUSTOM_LIST_STAGES: { key: CustomListStatus; label: string; desc: string }[] = [
   { key: 'submitted', label: 'List Received', desc: 'Customer request logged in Abuja queue' },
@@ -100,6 +99,7 @@ export const AdminDashboard: React.FC = () => {
     deleteCategory,
     orders, 
     updateOrderStatus, 
+    verifyDeliveryPinAndDeliver,
     processOrderRefund,
     updateOrderSourcing, 
     assignRider, 
@@ -268,8 +268,7 @@ export const AdminDashboard: React.FC = () => {
       'Marketing Opt-In',
       'Last Active',
     ];
-    const escapeCell = (val: string | number | boolean | undefined) =>
-      `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const escapeCell = (val: string | number | boolean | undefined) => sanitizeCsvCell(val);
 
     const rows = filteredCustomers.map((c) => [
       c.name,
@@ -318,11 +317,7 @@ export const AdminDashboard: React.FC = () => {
   const [pinOverrideMode, setPinOverrideMode] = useState(false);
   const [pinOverrideReason, setPinOverrideReason] = useState('');
 
-  // Lead-Only System Error Logs Search state
-  const [errorLogSearch, setErrorLogSearch] = useState('');
-  const [isRefreshingLogs, setIsRefreshingLogs] = useState(false);
-
-  // Lazy-load System Error Logs ONLY when Lead Admin opens the System Logs tab (saves Supabase egress)
+  // Lazy-load Error Logs ONLY when Lead Admin opens the Error Logs tab (saves Supabase egress)
   useEffect(() => {
     if (activeSection === 'error-logs' && staffRole === 'lead' && isOwnerAdmin) {
       refreshErrorLogs();
@@ -463,10 +458,9 @@ export const AdminDashboard: React.FC = () => {
     setPinOverrideReason('');
   };
 
-  const handleConfirmPinDelivery = (e: React.FormEvent) => {
+  const handleConfirmPinDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderForPinDelivery) return;
-    const expectedPin = getOrderDeliveryPin(orderForPinDelivery);
     const entered = pinInput.trim();
 
     if (pinOverrideMode && isOwnerAdmin) {
@@ -474,25 +468,32 @@ export const AdminDashboard: React.FC = () => {
         setPinError('Please enter a brief confirmation note for manual override.');
         return;
       }
-      updateOrderStatus(
+      const res = await verifyDeliveryPinAndDeliver(
         orderForPinDelivery.id,
-        'delivered',
-        `Order delivered safely to ${orderForPinDelivery.customer.name} in ${orderForPinDelivery.customer.district} (Confirmed by Lead Manager: ${pinOverrideReason.trim()}).`
+        undefined,
+        pinOverrideReason.trim()
       );
+      if (!res.ok) {
+        setPinError(res.error || 'Unable to verify delivery override.');
+        return;
+      }
       setOrderForPinDelivery(null);
       return;
     }
 
-    if (entered !== expectedPin) {
-      setPinError('Incorrect 4-digit PIN. Ask the customer for the Delivery Confirmation PIN shown on their order tracker.');
+    if (!/^\d{4}$/.test(entered)) {
+      setPinError('Enter the 4-digit Delivery Confirmation PIN shown on the customer tracker.');
       return;
     }
 
-    updateOrderStatus(
-      orderForPinDelivery.id,
-      'delivered',
-      `Delivery PIN verified & handed over safely to ${orderForPinDelivery.customer.name} in ${orderForPinDelivery.customer.district} by ${orderForPinDelivery.assignedRider?.name || 'Dispatch Rider'}.`
-    );
+    const res = await verifyDeliveryPinAndDeliver(orderForPinDelivery.id, entered);
+    if (!res.ok) {
+      setPinError(
+        res.error ||
+          'Incorrect 4-digit PIN. Ask the customer for the Delivery Confirmation PIN shown on their order tracker.'
+      );
+      return;
+    }
     setOrderForPinDelivery(null);
   };
 
@@ -805,6 +806,8 @@ export const AdminDashboard: React.FC = () => {
     setOrderForSubstitution(null);
   };
 
+  const openErrorLogsCount = errorLogs.filter((l) => (l.status || 'open') !== 'resolved').length;
+
   const allNavItems: {
     id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'sourcing-margins' | 'error-logs';
     label: string;
@@ -819,7 +822,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'customers', label: 'Customers CRM', count: customers.length, roles: ['lead'], icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: 'Catalogue & Categories', count: products.length, roles: ['lead', 'shopper'], icon: <ShoppingBag className="w-4 h-4" /> },
     { id: 'sourcing-margins', label: 'Margins & Costs', roles: ['lead'], icon: <DollarSign className="w-4 h-4" /> },
-    { id: 'error-logs', label: 'System Logs', count: errorLogs.length, roles: ['lead'], icon: <Database className="w-4 h-4" /> },
+    { id: 'error-logs', label: 'Error Logs', count: openErrorLogsCount, roles: ['lead'], icon: <BadgeAlert className="w-4 h-4" /> },
   ];
 
   const navItems = allNavItems.filter((item) => item.roles.includes(staffRole));
@@ -923,7 +926,11 @@ export const AdminDashboard: React.FC = () => {
                     )}
                     <span
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded num ${
-                        isActive ? 'bg-[#EBF4EE] text-[#0f3e2e]' : 'bg-white/10 text-emerald-200'
+                        item.id === 'error-logs' && item.count > 0
+                          ? 'bg-rose-600 text-white'
+                          : isActive
+                          ? 'bg-[#EBF4EE] text-[#0f3e2e]'
+                          : 'bg-white/10 text-emerald-200'
                       }`}
                     >
                       {item.count}
@@ -1080,7 +1087,8 @@ export const AdminDashboard: React.FC = () => {
           <div className="space-y-6">
             {/* Architectural Hairline-Divided 4-Metric KPI Strip */}
             {staffRole === 'lead' && (
-              <div className="bg-white rounded-xl border border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200">
+              <>
+                <div className="bg-white rounded-xl border border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200">
                 <button
                   type="button"
                   onClick={() => setActiveSection('sourcing-margins')}
@@ -1140,11 +1148,30 @@ export const AdminDashboard: React.FC = () => {
                   <span className="text-2xl font-extrabold text-stone-900 mt-1.5 block num">
                     {customRequestsPendingQuote}
                   </span>
-                  <span className="text-[11px] text-stone-500 mt-1 block num">
-                    {customRequestsAwaitingApproval} quoted &middot; {customRequestsApprovedCount} approved ({customRequests.length} total)
-                  </span>
-                </button>
-              </div>
+                    <span className="text-[11px] text-stone-500 mt-1 block num">
+                      {customRequestsAwaitingApproval} quoted &middot; {customRequestsApprovedCount} approved ({customRequests.length} total)
+                    </span>
+                  </button>
+                </div>
+
+                {openErrorLogsCount > 0 && (
+                  <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-rose-900">
+                      <BadgeAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        <strong>{openErrorLogsCount} open system {openErrorLogsCount === 1 ? 'error' : 'errors'}</strong> logged in your diagnostics queue.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('error-logs')}
+                      className="bg-rose-700 hover:bg-rose-800 text-white font-bold px-3 py-1.5 rounded-lg text-[11px] self-start sm:self-auto transition-colors"
+                    >
+                      Open Error Logs &rarr;
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             {staffRole === 'shopper' && (
@@ -4755,100 +4782,8 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* SECTION 8: LEAD-ONLY SYSTEM ERROR LOGS LOOKUP (Paste any ERR-XXXXXXXX ID!) */}
-        {activeSection === 'error-logs' && staffRole === 'lead' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-bold text-stone-900">System Error Logs (Owner Only)</h2>
-                  <p className="text-xs text-stone-500">
-                    Paste any masked customer Error ID (e.g. <span className="font-mono font-bold">ERR-80351BD7</span>) to inspect the exact backend error privately.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="relative w-full sm:w-auto">
-                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={errorLogSearch}
-                      onChange={(e) => setErrorLogSearch(e.target.value)}
-                      placeholder="Search ERR-ID or context..."
-                      className="pl-8 pr-3 py-2 rounded-lg border border-stone-300 text-xs w-full sm:w-56 focus:outline-none focus:border-[#0f3e2e]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isRefreshingLogs}
-                    onClick={async () => {
-                      setIsRefreshingLogs(true);
-                      await refreshErrorLogs();
-                      setIsRefreshingLogs(false);
-                      showToast('System error logs refreshed', 'info');
-                    }}
-                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60"
-                  >
-                    <RotateCcw className={`w-3.5 h-3.5 ${isRefreshingLogs ? 'animate-spin' : ''}`} />
-                    <span>Refresh</span>
-                  </button>
-                </div>
-              </div>
-
-              {(() => {
-                const q = errorLogSearch.trim().toLowerCase();
-                const filteredLogs = errorLogs.filter(
-                  (l) =>
-                    !q ||
-                    l.errorId.toLowerCase().includes(q) ||
-                    l.context.toLowerCase().includes(q) ||
-                    l.rawMessage.toLowerCase().includes(q)
-                );
-
-                if (filteredLogs.length === 0) {
-                  return (
-                    <div className="p-8 rounded-xl bg-[#FAF8F4] border border-stone-200 text-center text-xs text-stone-500">
-                      {errorLogs.length === 0
-                        ? 'No system errors logged — all operations running cleanly.'
-                        : `No error logs matching "${errorLogSearch}".`}
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="space-y-3">
-                    {filteredLogs.map((log) => (
-                      <div
-                        key={log.errorId}
-                        className="p-4 rounded-xl border border-stone-200 bg-[#FAF8F4] space-y-2 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-extrabold text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded">
-                              {log.errorId}
-                            </span>
-                            <span className="font-mono text-[11px] font-semibold text-[#0f3e2e] bg-[#EBF4EE] px-2 py-0.5 rounded">
-                              {log.context}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-stone-400 num">
-                            {new Date(log.createdAt).toLocaleString()}
-                          </span>
-                        </div>
-                        <p className="font-semibold text-stone-900 break-words">{log.rawMessage}</p>
-                        {log.details && Object.keys(log.details).length > 0 && (
-                          <pre className="p-2.5 rounded-lg bg-white border border-stone-200 text-[10px] text-stone-600 overflow-x-auto font-mono">
-                            {JSON.stringify(log.details, null, 2)}
-                          </pre>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-        )}
+        {/* SECTION 8: LEAD-ONLY ERROR LOGS & DIAGNOSTICS DESK */}
+        {activeSection === 'error-logs' && staffRole === 'lead' && <AdminErrorLogPanel />}
 
         {/* GLOBAL MODAL 4: 4-DIGIT DELIVERY CONFIRMATION PIN VERIFICATION */}
         {orderForPinDelivery && (

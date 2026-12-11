@@ -1,11 +1,17 @@
 import { Order } from '../types';
 
 /**
- * Generates a consistent, unpredictable-looking 4-digit Delivery Confirmation PIN
- * tied to an order's immutable identity (orderNumber + id + customer phone digits).
- * Customers share this code with the dispatch rider ONLY upon physical doorstep handover.
+ * Returns the order's 4-digit Proof-of-Delivery Confirmation PIN.
+ * - Authoritative mode (live DB after Migration 001): returns the server-generated CSPRNG PIN
+ *   stored privately in `public.order_delivery_pins` (invisible to dispatchers, verified via RPC).
+ * - Legacy / offline fallback: deterministic 4-digit fallback only for pre-migration/local rows.
  */
-export const getOrderDeliveryPin = (order: Pick<Order, 'id' | 'orderNumber' | 'customer'>): string => {
+export const getOrderDeliveryPin = (
+  order: Pick<Order, 'id' | 'orderNumber' | 'customer' | 'deliveryPin'>
+): string => {
+  if (order.deliveryPin && /^\d{4}$/.test(order.deliveryPin)) {
+    return order.deliveryPin;
+  }
   const phoneTail = (order.customer?.phone || '').replace(/\D/g, '').slice(-4);
   const seed = `MB-ABJ-POD-v2:${order.orderNumber}:${order.id}:${phoneTail}`;
   let hash = 2166136261;

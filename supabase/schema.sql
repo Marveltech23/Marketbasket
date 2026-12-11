@@ -1413,14 +1413,33 @@ CREATE TABLE IF NOT EXISTS public.error_logs (
   context TEXT NOT NULL,
   raw_message TEXT NOT NULL,
   details JSONB DEFAULT '{}'::jsonb,
+  status TEXT DEFAULT 'open' NOT NULL,
+  resolved_at TIMESTAMP WITH TIME ZONE,
+  resolution_note TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+ALTER TABLE public.error_logs
+  ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'open' NOT NULL;
+ALTER TABLE public.error_logs
+  ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.error_logs
+  ADD COLUMN IF NOT EXISTS resolution_note TEXT;
+
 ALTER TABLE public.error_logs ENABLE ROW LEVEL SECURITY;
 
--- Strictly Lead-admin read — customers and non-admin staff can NEVER view internal error logs
+-- Strictly Lead-admin read/manage — customers and non-admin staff can NEVER view or edit internal error logs
 DROP POLICY IF EXISTS "Staff Read Error Logs" ON public.error_logs;
 CREATE POLICY "Staff Read Error Logs" ON public.error_logs FOR SELECT
+  USING (public.is_admin());
+
+DROP POLICY IF EXISTS "Admin Update Error Logs" ON public.error_logs;
+CREATE POLICY "Admin Update Error Logs" ON public.error_logs FOR UPDATE
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "Admin Delete Error Logs" ON public.error_logs;
+CREATE POLICY "Admin Delete Error Logs" ON public.error_logs FOR DELETE
   USING (public.is_admin());
 
 CREATE OR REPLACE FUNCTION public.log_app_error(

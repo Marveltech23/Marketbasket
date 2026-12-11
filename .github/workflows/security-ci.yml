@@ -1,0 +1,87 @@
+name: MarketBasket Abuja — Security & Release Gate CI
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+  schedule:
+    # Weekly scheduled dependency & SAST scan (Mondays 05:00 UTC / 06:00 WAT)
+    - cron: '0 5 * * 1'
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: security-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-audit-and-tests:
+    name: Dependency Audit, Security Tests & Build Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+
+      - name: Block Critical & High npm vulnerabilities
+        run: npm audit --audit-level=high
+
+      - name: TypeScript strict type check
+        run: npx tsc --noEmit
+
+      - name: Run automated security, RBAC & negative test suite
+        run: npm run test:security
+
+      - name: Verify production build & enforce zero source maps
+        run: |
+          npm run build
+          MAP_COUNT=$(find dist -name '*.map' | wc -l)
+          if [ "$MAP_COUNT" -ne 0 ]; then
+            echo "FAIL: Production source maps found in dist/ ($MAP_COUNT files)"
+            exit 1
+          fi
+          echo "PASS: Clean production build with 0 exposed source maps."
+
+  secret-scanning:
+    name: Secret Detection (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full git history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks secret scanner
+        uses: gitleaks/gitleaks-action@83373cf2f8c4db6e24b41c1a9b086bb9619e9cd3 # v2.3.7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast-semgrep:
+    name: Static Application Security Testing (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run Semgrep OWASP / TypeScript / React security rules
+        run: |
+          semgrep scan \
+            --config p/owasp-top-ten \
+            --config p/typescript \
+            --config p/react \
+            --severity ERROR \
+            --error \
+            src/ supabase/functions/

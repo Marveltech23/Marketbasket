@@ -1,0 +1,160 @@
+name: Nightly Backup (Supabase → Cloudflare R2)
+
+# Backs up, every night:
+#   1. The database: the public schema (tables, data, functions, policies, grants)
+#      plus the staff/customer login accounts (auth.users, auth.identities).
+#      Bundled, ENCRYPTED with BACKUP_ENCRYPTION_PASSPHRASE, uploaded to R2.
+#   2. Uploaded files: Supabase Storage buckets mirrored into R2.
+#      Copy-only: a file deleted in Supabase is KEPT in the backup.
+#
+# Turn on: repo Settings → Secrets and variables → Actions →
+#   Variables tab: BACKUPS_ENABLED = true
+#   Secrets tab:   see docs/BACKUP_AND_RESTORE.md (step 3)
+#
+# GitHub emails you automatically if a run fails.
+
+on:
+  schedule:
+    # 01:30 UTC = 02:30 WAT (quiet hours in Abuja)
+    - cron: '30 1 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+
+env:
+  # Must be >= your Supabase Postgres major version
+  # (Supabase Dashboard → Project Settings → Infrastructure).
+  PG_MAJOR: '17'
+  STORAGE_BUCKETS: 'catalog-images custom-list-photos'
+
+jobs:
+  backup:
+    name: Back up database + files
+    if: vars.BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+      R2_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+      # rclone remote "r2" (Cloudflare R2, private backup bucket)
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      RCLONE_CONFIG_R2_REGION: auto
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+      # rclone remote "supa" (Supabase Storage S3 endpoint)
+      RCLONE_CONFIG_SUPA_TYPE: s3
+      RCLONE_CONFIG_SUPA_PROVIDER: Other
+      RCLONE_CONFIG_SUPA_ACCESS_KEY_ID: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_SUPA_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_SUPA_ENDPOINT: ${{ secrets.SUPABASE_S3_ENDPOINT }}
+      RCLONE_CONFIG_SUPA_REGION: ${{ secrets.SUPABASE_S3_REGION }}
+      RCLONE_CONFIG_SUPA_FORCE_PATH_STYLE: 'true'
+    steps:
+      - name: Check all secrets are set
+        run: |
+          missing=0
+          for v in SUPABASE_DB_URL BACKUP_ENCRYPTION_PASSPHRASE R2_BUCKET \
+                   RCLONE_CONFIG_R2_ACCESS_KEY_ID RCLONE_CONFIG_R2_SECRET_ACCESS_KEY \
+                   RCLONE_CONFIG_SUPA_ACCESS_KEY_ID RCLONE_CONFIG_SUPA_SECRET_ACCESS_KEY \
+                   RCLONE_CONFIG_SUPA_ENDPOINT RCLONE_CONFIG_SUPA_REGION; do
+            if [ -z "${!v}" ]; then echo "::error::Missing secret for $v"; missing=1; fi
+          done
+          if [ "$RCLONE_CONFIG_R2_ENDPOINT" = "https://.r2.cloudflarestorage.com" ]; then
+            echo "::error::Missing secret R2_ACCOUNT_ID"; missing=1
+          fi
+          exit $missing
+
+      - name: Install PostgreSQL ${{ env.PG_MAJOR }} client, rclone, gnupg
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}" rclone gnupg
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+
+      - name: Dump database
+        run: |
+          set -euo pipefail
+          pg_dump --version
+          mkdir -p work
+          # 1) App schema + data (tables, functions, RLS policies, grants).
+          #    rate_limit_events is throwaway data: keep the table, skip its rows.
+          pg_dump "$SUPABASE_DB_URL" \
+            --format=custom --no-owner --schema=public \
+            --exclude-table-data=public.rate_limit_events \
+            --file=work/public.dump
+          # 2) Login accounts (data only; Supabase creates the auth tables itself).
+          pg_dump "$SUPABASE_DB_URL" \
+            --format=custom --no-owner --data-only \
+            --table=auth.users --table=auth.identities \
+            --file=work/auth.dump
+          # Prove both dumps are readable before trusting them.
+          pg_restore --list work/public.dump > /dev/null
+          pg_restore --list work/auth.dump > /dev/null
+          {
+            echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "pg_dump=$(pg_dump --version)"
+            echo "git_commit=$GITHUB_SHA"
+          } > work/MANIFEST.txt
+          ls -lh work
+
+      - name: Encrypt
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y-%m-%dT%H%MZ)
+          NAME="marketbasket-db-${STAMP}.tar.gz.gpg"
+          tar -C work -czf backup.tar.gz public.dump auth.dump MANIFEST.txt
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file <(printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE") \
+            --symmetric --cipher-algo AES256 \
+            --output "$NAME" backup.tar.gz
+          # Prove we can decrypt what we are about to upload.
+          gpg --batch --quiet --pinentry-mode loopback \
+            --passphrase-file <(printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE") \
+            --decrypt "$NAME" | tar -tzf - > /dev/null
+          rm -rf work backup.tar.gz
+          echo "BACKUP_FILE=$NAME" >> "$GITHUB_ENV"
+          ls -lh "$NAME"
+
+      - name: Upload database backup to R2
+        run: |
+          set -euo pipefail
+          # Daily copies (delete after ~35 days with an R2 lifecycle rule on "db/daily/").
+          rclone copyto "$BACKUP_FILE" "r2:${R2_BUCKET}/db/daily/${BACKUP_FILE}"
+          # On the 1st of each month, also keep a permanent monthly copy.
+          if [ "$(date -u +%d)" = "01" ]; then
+            rclone copyto "$BACKUP_FILE" "r2:${R2_BUCKET}/db/monthly/${BACKUP_FILE}"
+          fi
+          rclone lsl "r2:${R2_BUCKET}/db/" --max-depth 2 | tail -5
+
+      - name: Mirror Storage files to R2 (copy-only, never deletes)
+        run: |
+          set -euo pipefail
+          for b in $STORAGE_BUCKETS; do
+            echo "── $b"
+            rclone copy "supa:${b}" "r2:${R2_BUCKET}/storage/${b}" \
+              --fast-list --transfers 8 --stats-one-line --stats 30s
+            echo "   files in backup: $(rclone size "r2:${R2_BUCKET}/storage/${b}" --json | grep -o '"count":[0-9]*')"
+          done
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Nightly backup"
+            echo "- Database file: \`${BACKUP_FILE:-not created}\`"
+            echo "- Buckets mirrored: \`$STORAGE_BUCKETS\`"
+            echo "- Job status: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
