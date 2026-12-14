@@ -26,6 +26,8 @@ import {
   X,
   RefreshCw,
   HelpCircle,
+  Bell,
+  BellOff,
 } from 'lucide-react';
 
 const ORDER_STEPS: { key: OrderStatus; label: string; shortLabel: string; desc: string }[] = [
@@ -81,6 +83,8 @@ export const AccountPage: React.FC = () => {
     setActiveTab,
     accountInitialTab,
     setAccountInitialTab,
+    storefrontAlertsEnabled,
+    toggleStorefrontAlerts,
   } = useApp();
 
   // Decide which tab is primary (appears FIRST on the switch & opens first) based on user's latest activity:
@@ -561,7 +565,7 @@ export const AccountPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-stone-500 mt-0.5">
+                    <p className="text-[11px] text-stone-600 mt-0.5 leading-relaxed whitespace-pre-wrap break-words">
                       {stepEvent ? stepEvent.note : s.desc}
                     </p>
                   </div>
@@ -585,7 +589,9 @@ export const AccountPage: React.FC = () => {
                     {item.variantName} &times; {item.quantity}
                   </p>
                   {item.instructions && (
-                    <p className="text-[10px] text-stone-500 italic mt-0.5">Note: {item.instructions}</p>
+                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1 whitespace-pre-wrap break-words leading-relaxed">
+                      Shopper Note: {item.instructions}
+                    </p>
                   )}
                 </div>
                 <span className="font-bold text-[#0f3e2e] num shrink-0">
@@ -918,27 +924,38 @@ export const AccountPage: React.FC = () => {
               </div>
             )}
 
+            {/* Full Shopper Instructions (Unclipped) */}
+            {req.additionalInstructions && (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#C85A17]">
+                  Shopper Instructions
+                </p>
+                <div className="bg-amber-50 rounded-lg border border-amber-200 p-3 text-xs text-amber-950 leading-relaxed whitespace-pre-wrap break-words">
+                  {req.additionalInstructions}
+                </div>
+              </div>
+            )}
+
             {/* Live Order Desk Updates */}
             {req.statusHistory && req.statusHistory.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                  Live Updates
+                  Live Activity Updates ({req.statusHistory.length})
                 </p>
                 <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100 text-xs">
                   {[...req.statusHistory].reverse().map((update, idx) => (
-                    <div key={idx} className="px-3 py-2.5 flex items-start justify-between gap-3">
-                      <p className="text-stone-700 leading-relaxed">
-                        <span className="font-bold text-[#0f3e2e] mr-1.5">
-                          {formatCustomStatus(update.status)}:
+                    <div key={idx} className="px-3 py-2.5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#0f3e2e]">
+                          {formatCustomStatus(update.status)}
                         </span>
+                        <span className="text-[10px] text-stone-400 shrink-0 num">
+                          {new Date(update.timestamp).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-stone-700 leading-relaxed whitespace-pre-wrap break-words">
                         {update.note}
                       </p>
-                      <span className="text-[10px] text-stone-400 shrink-0 num">
-                        {new Date(update.timestamp).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
                     </div>
                   ))}
                 </div>
@@ -964,7 +981,28 @@ export const AccountPage: React.FC = () => {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleStorefrontAlerts}
+              title={
+                storefrontAlertsEnabled
+                  ? 'Live sound & vibration alerts are ON for updates from Food Basket'
+                  : 'Live sound & vibration alerts are muted'
+              }
+              className={`text-xs font-bold px-3 py-2.5 rounded-lg border transition-colors inline-flex items-center justify-center gap-1.5 ${
+                storefrontAlertsEnabled
+                  ? 'bg-[#EBF4EE] text-[#0f3e2e] border-emerald-200 hover:bg-[#dceee2]'
+                  : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
+              }`}
+            >
+              {storefrontAlertsEnabled ? (
+                <Bell className="w-3.5 h-3.5 text-[#0f3e2e]" />
+              ) : (
+                <BellOff className="w-3.5 h-3.5 text-stone-500" />
+              )}
+              <span>{storefrontAlertsEnabled ? 'Live Alerts On' : 'Alerts Muted'}</span>
+            </button>
             <button
               onClick={() => setActiveTab('custom-list')}
               className="flex-1 sm:flex-none bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5"

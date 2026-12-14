@@ -50,6 +50,9 @@ import {
   getTrackedOrdersFromDb,
   getTrackedCustomRequestsFromDb,
   subscribeToLiveChanges,
+  broadcastStorefrontUpdate,
+  subscribeToStorefrontLiveUpdates,
+  StorefrontBroadcastEvent,
   recordCustomerActivityInDb,
   restoreCustomerHistoryFromDb,
   getCustomersFromDb,
@@ -71,6 +74,18 @@ import {
 import { detectUserAbujaDistrict } from '../lib/abujaLocation';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { generateSecureId } from '../lib/securityUtils';
+import {
+  initLiveAlertAudioUnlock,
+  isStorefrontAlertsEnabled,
+  setStorefrontAlertsEnabled,
+  playLiveAlertFeedback,
+  LiveAlertKind,
+} from '../lib/liveAlerts';
+import {
+  buildCustomRequestEditDiff,
+  buildQuotationActivityNote,
+  formatOrderStatusLabel,
+} from '../lib/editDiff';
 import {
   getLocalErrorLogs,
   getLocalResolvedStates,
@@ -257,9 +272,11 @@ interface AppContextType {
   activeQuotationForModal: CustomQuotation | null;
   setActiveQuotationForModal: (quotation: CustomQuotation | null) => void;
 
-  // Notifications
+  // Notifications & Storefront Live Alerts (Sound + Device Vibration)
   toast: { message: string; type: 'success' | 'info' | 'warning' | 'error' } | null;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  storefrontAlertsEnabled: boolean;
+  toggleStorefrontAlerts: () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -778,14 +795,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  // Toast
+  // Toast & Storefront Live Sound + Vibration Alerts
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' | 'warning' | 'error' } | null>(null);
+  const [storefrontAlertsEnabled, setStorefrontAlertsEnabledState] = useState<boolean>(() =>
+    isStorefrontAlertsEnabled()
+  );
+  const recentAlertDedupeRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    initLiveAlertAudioUnlock();
+  }, []);
 
   const showToast = (message: string, type: 'success' | 'info' | 'warning' | 'error' = 'info') => {
     setToast({ message, type });
     setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
-    }, 4500);
+    }, 5500);
+  };
+
+  const toggleStorefrontAlerts = () => {
+    const next = !storefrontAlertsEnabled;
+    setStorefrontAlertsEnabledState(next);
+    setStorefrontAlertsEnabled(next);
+    if (next) {
+      playLiveAlertFeedback('admin_update', { force: true });
+      showToast('Live sound & vibration alerts enabled', 'success');
+    } else {
+      showToast('Live sound & vibration alerts muted', 'info');
+    }
+  };
+
+  const notifyCustomerLiveUpdate = (
+    dedupeKey: string,
+    kind: LiveAlertKind,
+    message: string
+  ) => {
+    if (isAdminRouteRef.current) return;
+    const now = Date.now();
+    const lastFired = recentAlertDedupeRef.current.get(dedupeKey) || 0;
+    if (now - lastFired < 5000) return;
+    recentAlertDedupeRef.current.set(dedupeKey, now);
+    if (recentAlertDedupeRef.current.size > 50) {
+      for (const [k, ts] of recentAlertDedupeRef.current.entries()) {
+        if (now - ts > 60_000) recentAlertDedupeRef.current.delete(k);
+      }
+    }
+    playLiveAlertFeedback(kind);
+    showToast(message, 'info');
   };
 
   // Tracked Order & Request IDs for Automatic Storefront Live Updates
@@ -937,6 +993,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ]);
 
           if (trackedOrders && trackedOrders.length > 0) {
+            const prevById = new Map(ordersRef.current.map((o) => [o.id, o]));
+            let detectedOrderAlert: { key: string; msg: string } | null = null;
+            for (const fresh of trackedOrders) {
+              const prev = prevById.get(fresh.id);
+              if (!prev) continue;
+              const prevHistLen = prev.statusHistory?.length || 0;
+              const freshHistLen = fresh.statusHistory?.length || 0;
+              const statusChanged = prev.orderStatus !== fresh.orderStatus;
+              const riderChanged =
+                (prev.assignedRider?.name || '') !== (fresh.assignedRider?.name || '') ||
+                (prev.assignedRider?.eta || '') !== (fresh.assignedRider?.eta || '');
+              if (statusChanged || riderChanged || freshHistLen > prevHistLen) {
+                const latestNote = fresh.statusHistory?.[freshHistLen - 1]?.note;
+                detectedOrderAlert = {
+                  key: `ord:${fresh.id}:${fresh.orderStatus}:${freshHistLen}`,
+                  msg: `Live Update · Order #${fresh.orderNumber}: ${formatOrderStatusLabel(fresh.orderStatus)}${latestNote ? ` — ${latestNote}` : ''}`,
+                };
+                break;
+              }
+            }
+
             setOrders((prev) => {
               const byId = new Map(trackedOrders.map((o) => [o.id, o]));
               const merged = [...trackedOrders];
@@ -949,9 +1026,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
               );
             });
+
+            if (detectedOrderAlert) {
+              notifyCustomerLiveUpdate(detectedOrderAlert.key, 'admin_update', detectedOrderAlert.msg);
+            }
           }
 
           if (trackedRequests && trackedRequests.length > 0) {
+            const prevReqById = new Map(customRequestsRef.current.map((r) => [r.id, r]));
+            let detectedReqAlert: { key: string; msg: string } | null = null;
+            for (const fresh of trackedRequests) {
+              const prev = prevReqById.get(fresh.id);
+              if (!prev) continue;
+              const prevHistLen = prev.statusHistory?.length || 0;
+              const freshHistLen = fresh.statusHistory?.length || 0;
+              const statusChanged = prev.status !== fresh.status;
+              const quoteArrived =
+                Boolean(fresh.quotation) &&
+                (prev.quotation?.id !== fresh.quotation?.id ||
+                  prev.quotation?.totalPayable !== fresh.quotation?.totalPayable);
+              if (statusChanged || quoteArrived || freshHistLen > prevHistLen) {
+                const summary = quoteArrived && fresh.quotation
+                  ? `Quotation ${fresh.quotation.quotationNumber} ready (₦${fresh.quotation.totalPayable.toLocaleString()})`
+                  : fresh.status.replace(/_/g, ' ');
+                detectedReqAlert = {
+                  key: `req:${fresh.id}:${fresh.status}:${freshHistLen}:${fresh.quotation?.id || ''}`,
+                  msg: `Live Update · Custom List #${fresh.requestNumber}: ${summary}`,
+                };
+                break;
+              }
+            }
+
             setCustomRequests((prev) => {
               const byId = new Map(trackedRequests.map((r) => [r.id, r]));
               const merged = [...trackedRequests];
@@ -964,6 +1069,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
               );
             });
+
+            if (detectedReqAlert) {
+              notifyCustomerLiveUpdate(detectedReqAlert.key, 'admin_update', detectedReqAlert.msg);
+            }
           }
           lastTrackedSyncAtRef.current = Date.now();
         }
@@ -1008,6 +1117,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           syncFromSupabase(true, new Set<SyncScope>(['orders', 'requests']));
         }
       }, 180_000);
+    } else if (!isAdminRoute) {
+      // Storefront Live Push: 0 idle HTTP polling egress; wakes up instantly ONLY when Admin sends an update!
+      unsubscribeRealtime = subscribeToStorefrontLiveUpdates({
+        onBroadcast: (evt: StorefrontBroadcastEvent) => {
+          if (evt.kind === 'catalog_update') {
+            syncFromSupabase(true, new Set<SyncScope>(['catalog']), true);
+            notifyCustomerLiveUpdate(
+              `catalog:${evt.summary}`,
+              'catalog_update',
+              `Live Store Update: ${evt.summary}`
+            );
+            return;
+          }
+
+          if (evt.kind === 'order_update') {
+            const trackedOrderKeys = new Set([
+              ...readTrackedIds('mb_tracked_order_ids'),
+              ...ordersRef.current.flatMap((o) => [o.id, o.orderNumber]),
+            ]);
+            const matchesCustomer =
+              (evt.refId && trackedOrderKeys.has(evt.refId)) ||
+              (evt.refNumber && trackedOrderKeys.has(evt.refNumber));
+            if (matchesCustomer) {
+              syncFromSupabase(true, new Set<SyncScope>(['tracked']));
+              notifyCustomerLiveUpdate(
+                `broadcast:ord:${evt.refId || evt.refNumber}:${evt.summary}`,
+                'admin_update',
+                `Live Update from Food Basket: ${evt.summary}`
+              );
+            }
+            return;
+          }
+
+          if (evt.kind === 'custom_list_update') {
+            const trackedReqKeys = new Set([
+              ...readTrackedIds('mb_tracked_request_ids'),
+              ...customRequestsRef.current.flatMap((r) => [r.id, r.requestNumber]),
+            ]);
+            const matchesCustomer =
+              (evt.refId && trackedReqKeys.has(evt.refId)) ||
+              (evt.refNumber && trackedReqKeys.has(evt.refNumber));
+            if (matchesCustomer) {
+              syncFromSupabase(true, new Set<SyncScope>(['tracked']));
+              notifyCustomerLiveUpdate(
+                `broadcast:req:${evt.refId || evt.refNumber}:${evt.summary}`,
+                'admin_update',
+                `Live Update from Food Basket: ${evt.summary}`
+              );
+            }
+          }
+        },
+        onCatalogDbChange: () => {
+          syncFromSupabase(true, new Set<SyncScope>(['catalog']), true);
+          notifyCustomerLiveUpdate(
+            'catalog:db_change',
+            'catalog_update',
+            'Live Store Update: Fresh product prices & availability updated'
+          );
+        },
+      });
     }
 
     const handleVisibilityOrFocus = () => {
@@ -1361,8 +1530,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'PRODUCTS_UPDATED' && Array.isArray(msg.payload)) {
           setProducts(msg.payload);
+          if (!isAdminRouteRef.current) {
+            notifyCustomerLiveUpdate(
+              `tab:products:${msg.summary || 'updated'}`,
+              'catalog_update',
+              `Live Store Update: ${msg.summary || 'Product prices & catalog updated'}`
+            );
+          }
         } else if (msg.type === 'CATEGORIES_UPDATED' && Array.isArray(msg.payload)) {
           setCategories(msg.payload);
+          if (!isAdminRouteRef.current) {
+            notifyCustomerLiveUpdate(
+              `tab:categories:${msg.summary || 'updated'}`,
+              'catalog_update',
+              `Live Store Update: ${msg.summary || 'Store categories updated'}`
+            );
+          }
+        } else if (msg.type === 'ORDER_ADMIN_UPDATED' && msg.payload) {
+          const updatedOrd = msg.payload as Order;
+          const trackedOrderKeys = new Set([
+            ...readTrackedIds('mb_tracked_order_ids'),
+            ...ordersRef.current.flatMap((o) => [o.id, o.orderNumber]),
+          ]);
+          if (trackedOrderKeys.has(updatedOrd.id) || trackedOrderKeys.has(updatedOrd.orderNumber)) {
+            setOrders((prev) =>
+              prev.some((o) => o.id === updatedOrd.id)
+                ? prev.map((o) => (o.id === updatedOrd.id ? updatedOrd : o))
+                : [updatedOrd, ...prev]
+            );
+            if (!isAdminRouteRef.current) {
+              notifyCustomerLiveUpdate(
+                `tab:ord:${updatedOrd.id}:${updatedOrd.orderStatus}:${updatedOrd.statusHistory?.length || 0}`,
+                'admin_update',
+                `Live Update from Food Basket: ${msg.summary || `Order #${updatedOrd.orderNumber} updated`}`
+              );
+            }
+          }
+        } else if (msg.type === 'CUSTOM_LIST_ADMIN_UPDATED' && msg.payload) {
+          const updatedReq = msg.payload as CustomShoppingRequest;
+          const trackedReqKeys = new Set([
+            ...readTrackedIds('mb_tracked_request_ids'),
+            ...customRequestsRef.current.flatMap((r) => [r.id, r.requestNumber]),
+          ]);
+          if (trackedReqKeys.has(updatedReq.id) || trackedReqKeys.has(updatedReq.requestNumber)) {
+            setCustomRequests((prev) =>
+              prev.some((r) => r.id === updatedReq.id)
+                ? prev.map((r) => (r.id === updatedReq.id ? updatedReq : r))
+                : [updatedReq, ...prev]
+            );
+            if (!isAdminRouteRef.current) {
+              notifyCustomerLiveUpdate(
+                `tab:req:${updatedReq.id}:${updatedReq.status}:${updatedReq.statusHistory?.length || 0}`,
+                'admin_update',
+                `Live Update from Food Basket: ${msg.summary || `Custom List #${updatedReq.requestNumber} updated`}`
+              );
+            }
+          }
         } else if (msg.type === 'CUSTOM_REQUEST_EDITED' && msg.payload) {
           const editedReq = msg.payload as CustomShoppingRequest;
           setCustomRequests((prev) =>
@@ -1397,7 +1620,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
-  // Keep cart item names & images synced when Admin updates product titles or photos
+  // Keep cart item names, images & variant prices synced live when Admin updates catalog
   useEffect(() => {
     if (products.length === 0) return;
     setCart((prev) => {
@@ -1405,13 +1628,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const next = prev.map((item) => {
         const liveProd = products.find((p) => p.id === item.productId);
         if (!liveProd) return item;
-        if (liveProd.name !== item.productName || liveProd.image !== item.image) {
+        const liveVariant = liveProd.variants.find((v) => v.id === item.variantId);
+        const nextPrice = liveVariant ? liveVariant.price : item.unitPrice;
+        const nextVariantName = liveVariant ? liveVariant.name : item.variantName;
+        if (
+          liveProd.name !== item.productName ||
+          liveProd.image !== item.image ||
+          nextPrice !== item.unitPrice ||
+          nextVariantName !== item.variantName
+        ) {
           changed = true;
           return {
             ...item,
             productName: liveProd.name,
             localName: liveProd.localName,
             image: liveProd.image,
+            variantName: nextVariantName,
+            unitPrice: nextPrice,
           };
         }
         return item;
@@ -1510,7 +1743,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
-      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts });
+      const summary = `${stampedProduct.name} price & details updated`;
+      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts, summary });
+      void broadcastStorefrontUpdate({ kind: 'catalog_update', refId: stampedProduct.id, summary });
       showToast(`Saved "${stampedProduct.name}" live to storefront!`, 'success');
       return { ok: true };
     } finally {
@@ -1541,7 +1776,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
-      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts });
+      const summary = `New foodstuff added: ${newProduct.name}`;
+      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts, summary });
+      void broadcastStorefrontUpdate({ kind: 'catalog_update', refId: newProduct.id, summary });
       showToast(`Published "${newProduct.name}" live to storefront!`, 'success');
       return { ok: true };
     } finally {
@@ -1566,7 +1803,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
-      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts });
+      const summary = `${target?.name || 'Catalog item'} removed from store`;
+      broadcastRef.current?.postMessage({ type: 'PRODUCTS_UPDATED', payload: nextProducts, summary });
+      void broadcastStorefrontUpdate({ kind: 'catalog_update', refId: productId, summary });
       showToast(`Deleted "${target?.name || 'foodstuff'}" from storefront`, 'info');
       return { ok: true };
     } finally {
@@ -1613,7 +1852,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
-      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories });
+      const summary = `New category added: ${newCategory.name}`;
+      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories, summary });
+      void broadcastStorefrontUpdate({ kind: 'catalog_update', refId: newCategory.id, summary });
       showToast(`Created category "${newCategory.name}" live on storefront!`, 'success');
       return { ok: true, category: newCategory };
     } finally {
@@ -1637,7 +1878,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
-      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories });
+      const summary = `Category "${updatedCat.name}" updated`;
+      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories, summary });
+      void broadcastStorefrontUpdate({ kind: 'catalog_update', refId: updatedCat.id, summary });
       showToast(`Saved category "${updatedCat.name}" live to storefront!`, 'success');
       return { ok: true };
     } finally {
@@ -1662,7 +1905,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: res.error };
         }
       }
-      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories });
+      const summary = `Category "${target?.name || categoryId}" updated`;
+      broadcastRef.current?.postMessage({ type: 'CATEGORIES_UPDATED', payload: nextCategories, summary });
+      void broadcastStorefrontUpdate({ kind: 'catalog_update', refId: categoryId, summary });
       showToast(`Deleted category "${target?.name || categoryId}"`, 'info');
       return { ok: true };
     } finally {
@@ -1810,10 +2055,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateOrderStatus = (orderId: string, status: OrderStatus, note: string) => {
     const existing = orders.find(o => o.id === orderId);
+    const prevLabel = existing ? formatOrderStatusLabel(existing.orderStatus) : '';
+    const nextLabel = formatOrderStatusLabel(status);
+    const detailedNote =
+      existing && existing.orderStatus !== status
+        ? `Status changed: "${prevLabel}" → "${nextLabel}"\n~ ${note}`
+        : note;
     const nextHistory = [
       ...(existing?.statusHistory || []),
-      { status, timestamp: new Date().toISOString(), note }
+      { status, timestamp: new Date().toISOString(), note: detailedNote }
     ];
+
+    const updatedOrder = existing
+      ? { ...existing, orderStatus: status, statusHistory: nextHistory }
+      : null;
 
     setOrders(prev => prev.map(o => {
       if (o.id === orderId) {
@@ -1830,6 +2085,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isSupabaseLive() && !res.ok && res.error) {
         showToast(`Status updated locally, Supabase sync warning: ${res.error}`, 'warning');
       }
+    });
+    const summary = existing
+      ? `Order #${existing.orderNumber} is now ${nextLabel}`
+      : `Order updated to ${nextLabel}`;
+    if (updatedOrder) {
+      broadcastRef.current?.postMessage({ type: 'ORDER_ADMIN_UPDATED', payload: updatedOrder, summary });
+    }
+    void broadcastStorefrontUpdate({
+      kind: 'order_update',
+      refId: orderId,
+      refNumber: existing?.orderNumber,
+      summary,
     });
     showToast(`Order status updated to "${status.replace(/_/g, ' ').toUpperCase()}"`, 'info');
   };
@@ -1857,11 +2124,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(existing.statusHistory || []),
           { status: 'delivered' as OrderStatus, timestamp: new Date().toISOString(), note },
         ];
+        const updatedOrder = { ...existing, orderStatus: 'delivered' as OrderStatus, statusHistory: nextHistory };
         setOrders((prev) =>
           prev.map((o) =>
-            o.id === orderId ? { ...o, orderStatus: 'delivered', statusHistory: nextHistory } : o
+            o.id === orderId ? updatedOrder : o
           )
         );
+        const summary = `Order #${existing.orderNumber} delivered safely!`;
+        broadcastRef.current?.postMessage({ type: 'ORDER_ADMIN_UPDATED', payload: updatedOrder, summary });
+        void broadcastStorefrontUpdate({
+          kind: 'order_update',
+          refId: existing.id,
+          refNumber: existing.orderNumber,
+          summary,
+        });
         showToast(`Order #${existing.orderNumber} verified & marked Delivered`, 'success');
         return { ok: true };
       }
@@ -1944,18 +2220,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })()
       : undefined;
 
+    const updatedOrder: Order = {
+      ...existing,
+      paymentStatus: nextPaymentStatus,
+      orderStatus: nextOrderStatus,
+      statusHistory: nextHistory,
+      sourcing: updatedSourcing || existing.sourcing,
+    };
+
     setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              paymentStatus: nextPaymentStatus,
-              orderStatus: nextOrderStatus,
-              statusHistory: nextHistory,
-              sourcing: updatedSourcing || o.sourcing,
-            }
-          : o
-      )
+      prev.map((o) => (o.id === orderId ? updatedOrder : o))
     );
 
     updateOrderRefundInDb(
@@ -1968,6 +2242,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isSupabaseLive() && !res.ok && res.error) {
         showToast(`Refund recorded locally, sync warning: ${res.error}`, 'warning');
       }
+    });
+
+    const summary = fullRefund
+      ? `Order #${existing.orderNumber} refunded (₦${cleanAmount.toLocaleString()})`
+      : `Partial refund credit (₦${cleanAmount.toLocaleString()}) issued for Order #${existing.orderNumber}`;
+    broadcastRef.current?.postMessage({ type: 'ORDER_ADMIN_UPDATED', payload: updatedOrder, summary });
+    void broadcastStorefrontUpdate({
+      kind: 'order_update',
+      refId: existing.id,
+      refNumber: existing.orderNumber,
+      summary,
     });
 
     showToast(
@@ -2041,6 +2326,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { status: nextStatus, timestamp: new Date().toISOString(), note: logMessage }
     ];
 
+    const updatedOrder = existing
+      ? { ...existing, assignedRider: enrichedRider, orderStatus: nextStatus, statusHistory: nextHistory }
+      : null;
+
     setOrders(prev => prev.map(o => {
       if (o.id === orderId) {
         return {
@@ -2057,6 +2346,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isSupabaseLive() && !res.ok && res.error) {
         showToast(`Rider assigned locally, Supabase sync warning: ${res.error}`, 'warning');
       }
+    });
+    const summary = existing
+      ? markOutForDelivery
+        ? `Order #${existing.orderNumber} is Out for Delivery with ${rider.name}${rider.eta ? ` (ETA ${rider.eta})` : ''}`
+        : `Dispatch rider ${rider.name} assigned to Order #${existing.orderNumber}`
+      : `Dispatch rider ${rider.name} assigned`;
+    if (updatedOrder) {
+      broadcastRef.current?.postMessage({ type: 'ORDER_ADMIN_UPDATED', payload: updatedOrder, summary });
+    }
+    void broadcastStorefrontUpdate({
+      kind: 'order_update',
+      refId: orderId,
+      refNumber: existing?.orderNumber,
+      summary,
     });
     if (markOutForDelivery && existing) {
       void triggerOperationalNotification({
@@ -2188,32 +2491,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       declined: 'Quotation declined or pending revision.',
     };
 
+    const cleanStageNote = note.trim() || defaultNotes[status];
+    const detailedStageNote =
+      existing && existing.status !== status
+        ? `Stage changed: "${existing.status.replace(/_/g, ' ')}" → "${status.replace(/_/g, ' ')}"\n~ ${cleanStageNote}`
+        : cleanStageNote;
+
     const nextHistory = [
       ...(existing?.statusHistory || []),
       {
         status,
         timestamp: new Date().toISOString(),
-        note: note.trim() || defaultNotes[status],
+        note: detailedStageNote,
       },
     ];
 
+    const updatedReq = existing
+      ? { ...existing, status, hasUnreadEdit: false, statusHistory: nextHistory }
+      : null;
+
     setCustomRequests((prev) =>
-      prev.map((req) =>
-        req.id === requestId
-          ? {
-              ...req,
-              status,
-              hasUnreadEdit: false,
-              statusHistory: nextHistory,
-            }
-          : req
-      )
+      prev.map((req) => (req.id === requestId && updatedReq ? updatedReq : req))
     );
 
     updateCustomRequestStageInDb(requestId, status, nextHistory).then((res) => {
       if (isSupabaseLive() && !res.ok && res.error) {
         showToast(`List updated locally, Supabase sync warning: ${res.error}`, 'warning');
       }
+    });
+    const summary = existing
+      ? `Custom List #${existing.requestNumber}: ${cleanStageNote}`
+      : `Custom List updated: ${cleanStageNote}`;
+    if (updatedReq) {
+      broadcastRef.current?.postMessage({ type: 'CUSTOM_LIST_ADMIN_UPDATED', payload: updatedReq, summary });
+    }
+    void broadcastStorefrontUpdate({
+      kind: 'custom_list_update',
+      refId: requestId,
+      refNumber: existing?.requestNumber,
+      summary,
     });
     showToast(`Customer notified: ${status.replace(/_/g, ' ').toUpperCase()}`, 'success');
   };
@@ -2253,9 +2569,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextEditCount = (existing.editCount || 0) + 1;
     const wasQuoted = existing.status === 'quotation_ready';
     const nextStatus: CustomListStatus = wasQuoted ? 'under_review' : existing.status;
-    const editNote = wasQuoted
-      ? `Customer edited list (Edit #${nextEditCount} · ${cleanItems.length} items) — shopper notified to refresh quotation.`
-      : `Customer edited list (Edit #${nextEditCount} · ${cleanItems.length} items) — shopper notified of live changes.`;
+    const editNote = buildCustomRequestEditDiff({
+      before: existing,
+      afterItems: cleanItems,
+      afterInstructions: params.additionalInstructions,
+      afterDeliveryAddress: params.deliveryAddress,
+      afterDistrict: params.district,
+      editNumber: nextEditCount,
+      wasQuoted,
+    });
 
     if (isSupabaseLive()) {
       const res = await editCustomRequestInDb({
@@ -2266,13 +2588,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         additionalInstructions: params.additionalInstructions,
         deliveryAddress: params.deliveryAddress,
         district: params.district,
+        changeSummary: editNote,
       });
 
       if (res.ok && res.request) {
         const updatedReq = res.request;
-        setCustomRequests((prev) => prev.map((r) => (r.id === updatedReq.id ? updatedReq : r)));
+        // If live DB still uses pre-migration-002 RPC (short generic note), enrich local state with exact diff
+        const lastHist = updatedReq.statusHistory?.[updatedReq.statusHistory.length - 1];
+        const enrichedReq =
+          lastHist && !lastHist.note.includes('\n') && editNote.includes('\n')
+            ? {
+                ...updatedReq,
+                statusHistory: [
+                  ...(updatedReq.statusHistory || []).slice(0, -1),
+                  { ...lastHist, note: editNote },
+                ],
+              }
+            : updatedReq;
+        setCustomRequests((prev) => prev.map((r) => (r.id === enrichedReq.id ? enrichedReq : r)));
         try {
-          broadcastRef.current?.postMessage({ type: 'CUSTOM_REQUEST_EDITED', payload: updatedReq });
+          broadcastRef.current?.postMessage({ type: 'CUSTOM_REQUEST_EDITED', payload: enrichedReq });
         } catch { /* ignore */ }
         showToast(
           wasQuoted
@@ -2361,32 +2696,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       staffNotes: staffNotes || 'Fresh daily pricing confirmed by our Abuja order desk. Valid 24 hours.',
     };
 
+    const quotationActivityNote = buildQuotationActivityNote(quotation, lineItems);
     const nextHistory = [
       ...(targetRequest.statusHistory || []),
       {
         status: 'quotation_ready' as CustomListStatus,
         timestamp: new Date().toISOString(),
-        note: `Itemized market quotation ${quotation.quotationNumber} issued (₦${totalPayable.toLocaleString()} incl. delivery). Ready for review.`,
+        note: quotationActivityNote,
       },
     ];
 
-    setCustomRequests(prev => prev.map(req => {
-      if (req.id === requestId) {
-        return {
-          ...req,
-          status: 'quotation_ready',
-          hasUnreadEdit: false,
-          statusHistory: nextHistory,
-          quotation,
-        };
-      }
-      return req;
-    }));
+    const updatedReq: CustomShoppingRequest = {
+      ...targetRequest,
+      status: 'quotation_ready',
+      hasUnreadEdit: false,
+      statusHistory: nextHistory,
+      quotation,
+    };
+
+    setCustomRequests(prev => prev.map(req => (req.id === requestId ? updatedReq : req)));
 
     saveQuotationInDb(requestId, quotation, nextHistory).then((res) => {
       if (isSupabaseLive() && !res.ok && res.error) {
         showToast(`Quotation created locally, Supabase sync warning: ${res.error}`, 'warning');
       }
+    });
+
+    const summary = `Quotation #${quotation.quotationNumber} ready for Custom List #${targetRequest.requestNumber} — ₦${totalPayable.toLocaleString()} (tap to review)`;
+    broadcastRef.current?.postMessage({ type: 'CUSTOM_LIST_ADMIN_UPDATED', payload: updatedReq, summary });
+    void broadcastStorefrontUpdate({
+      kind: 'custom_list_update',
+      refId: targetRequest.id,
+      refNumber: targetRequest.requestNumber,
+      summary,
     });
 
     void triggerOperationalNotification({
@@ -2679,6 +3021,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         toast,
         showToast,
+        storefrontAlertsEnabled,
+        toggleStorefrontAlerts,
       }}
     >
       {children}

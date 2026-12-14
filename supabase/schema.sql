@@ -1275,7 +1275,8 @@ CREATE OR REPLACE FUNCTION public.customer_edit_custom_request(
   p_items JSONB,
   p_additional_instructions TEXT DEFAULT NULL,
   p_delivery_address TEXT DEFAULT NULL,
-  p_district TEXT DEFAULT NULL
+  p_district TEXT DEFAULT NULL,
+  p_change_summary TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1291,6 +1292,9 @@ DECLARE
   v_clean_items JSONB := '[]'::jsonb;
   v_next_status TEXT;
   v_next_edit_count INTEGER;
+  v_next_instructions TEXT;
+  v_next_address TEXT;
+  v_server_changes TEXT := '';
   v_edit_note TEXT;
   v_result JSONB;
 BEGIN
@@ -1340,7 +1344,7 @@ BEGIN
         'quantity', left(COALESCE(NULLIF(TRIM(v_item->>'quantity'), ''), '1'), 40),
         'unit', left(COALESCE(NULLIF(TRIM(v_item->>'unit'), ''), 'pieces'), 40),
         'qualityVariety', NULLIF(left(TRIM(COALESCE(v_item->>'qualityVariety', '')), 150), ''),
-        'notes', NULLIF(left(TRIM(COALESCE(v_item->>'notes', '')), 300), '')
+        'notes', NULLIF(left(TRIM(COALESCE(v_item->>'notes', '')), 500), '')
       )
     );
   END LOOP;
@@ -1357,6 +1361,16 @@ BEGIN
     END IF;
   END IF;
 
+  v_next_instructions := CASE
+    WHEN p_additional_instructions IS NOT NULL THEN NULLIF(left(TRIM(p_additional_instructions), 2000), '')
+    ELSE v_req.additional_instructions
+  END;
+
+  v_next_address := CASE
+    WHEN TRIM(COALESCE(p_delivery_address, '')) <> '' THEN left(TRIM(p_delivery_address), 400)
+    ELSE v_req.delivery_address
+  END;
+
   v_next_edit_count := COALESCE(v_req.edit_count, 0) + 1;
   v_next_status := v_req.status;
 
@@ -1366,22 +1380,32 @@ BEGIN
     SET status = 'expired'
     WHERE request_id = v_req.id AND status = 'awaiting_customer_approval';
     v_next_status := 'under_review';
-    v_edit_note := 'Customer edited list (Edit #' || v_next_edit_count || ' · ' || jsonb_array_length(v_clean_items) || ' items) — shopper notified to refresh quotation.';
+  END IF;
+
+  IF NULLIF(TRIM(COALESCE(p_change_summary, '')), '') IS NOT NULL THEN
+    v_edit_note := left(TRIM(p_change_summary), 4000);
   ELSE
-    v_edit_note := 'Customer edited list (Edit #' || v_next_edit_count || ' · ' || jsonb_array_length(v_clean_items) || ' items) — shopper notified of live changes.';
+    IF COALESCE(v_req.additional_instructions, '') <> COALESCE(v_next_instructions, '') THEN
+      v_server_changes := v_server_changes || E'\n~ Shopper Instructions updated: "' || COALESCE(v_req.additional_instructions, 'None') || '" → "' || COALESCE(v_next_instructions, 'None') || '"';
+    END IF;
+    IF COALESCE(v_req.delivery_address, '') <> COALESCE(v_next_address, '') THEN
+      v_server_changes := v_server_changes || E'\n~ Delivery Address updated: "' || COALESCE(v_req.delivery_address, 'None') || '" → "' || COALESCE(v_next_address, 'None') || '"';
+    END IF;
+    IF COALESCE(v_req.district, '') <> COALESCE(v_district_name, '') THEN
+      v_server_changes := v_server_changes || E'\n~ Delivery District updated: "' || COALESCE(v_req.district, 'None') || '" → "' || COALESCE(v_district_name, 'None') || '"';
+    END IF;
+    IF v_req.status = 'quotation_ready' THEN
+      v_edit_note := 'Customer edited list (Edit #' || v_next_edit_count || ' · ' || jsonb_array_length(v_clean_items) || ' items — previous quote expired for re-pricing):' || v_server_changes;
+    ELSE
+      v_edit_note := 'Customer edited list (Edit #' || v_next_edit_count || ' · ' || jsonb_array_length(v_clean_items) || ' items):' || v_server_changes;
+    END IF;
   END IF;
 
   UPDATE public.custom_shopping_requests
   SET
     items = v_clean_items,
-    additional_instructions = CASE
-      WHEN p_additional_instructions IS NOT NULL THEN NULLIF(left(TRIM(p_additional_instructions), 1000), '')
-      ELSE additional_instructions
-    END,
-    delivery_address = CASE
-      WHEN TRIM(COALESCE(p_delivery_address, '')) <> '' THEN left(TRIM(p_delivery_address), 400)
-      ELSE delivery_address
-    END,
+    additional_instructions = v_next_instructions,
+    delivery_address = v_next_address,
     district = v_district_name,
     status = v_next_status,
     last_edited_at = now(),
@@ -1403,7 +1427,7 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.create_verified_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, JSONB) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.approve_quotation_and_create_order(TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.customer_edit_custom_request(TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.customer_edit_custom_request(TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
 
 -- ==========================================================
 -- 12. PRIVATE ERROR LOGGING (Masked Error IDs for Users, Full Details for Admin)

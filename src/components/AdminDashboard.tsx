@@ -9,6 +9,8 @@ import {
   buildCustomListWhatsAppMessage,
 } from '../lib/businessConfig';
 import { sanitizeCsvCell, isSafeCustomListPhotoUrl } from '../lib/securityUtils';
+import { playLiveAlertFeedback } from '../lib/liveAlerts';
+import { parseActivityHistoryLines } from '../lib/editDiff';
 import {
   Product,
   ProductVariant,
@@ -61,6 +63,71 @@ import {
   Star,
   ChevronDown
 } from 'lucide-react';
+
+const renderDetailedActivityNote = (note: string) => {
+  const lines = parseActivityHistoryLines(note);
+  if (lines.length <= 1) {
+    return <p className="text-stone-700 leading-relaxed whitespace-pre-wrap break-words">{note}</p>;
+  }
+  return (
+    <div className="space-y-1.5 mt-1">
+      {lines.map((line, i) => {
+        if (line.kind === 'header') {
+          return (
+            <p key={i} className="font-semibold text-stone-900 leading-snug whitespace-pre-wrap break-words">
+              {line.text}
+            </p>
+          );
+        }
+        if (line.kind === 'added') {
+          return (
+            <div key={i} className="flex items-start gap-1.5 text-[11px] bg-emerald-50 border border-emerald-200/80 text-emerald-950 rounded-lg px-2.5 py-1.5">
+              <span className="font-extrabold uppercase text-[9px] bg-emerald-700 text-white px-1.5 py-0.5 rounded shrink-0 mt-0.5">
+                Added
+              </span>
+              <span className="leading-relaxed whitespace-pre-wrap break-words">{line.text}</span>
+            </div>
+          );
+        }
+        if (line.kind === 'removed') {
+          return (
+            <div key={i} className="flex items-start gap-1.5 text-[11px] bg-rose-50 border border-rose-200/80 text-rose-950 rounded-lg px-2.5 py-1.5">
+              <span className="font-extrabold uppercase text-[9px] bg-rose-700 text-white px-1.5 py-0.5 rounded shrink-0 mt-0.5">
+                Removed
+              </span>
+              <span className="leading-relaxed whitespace-pre-wrap break-words">{line.text}</span>
+            </div>
+          );
+        }
+        if (line.kind === 'instruction') {
+          return (
+            <div key={i} className="flex items-start gap-1.5 text-[11px] bg-amber-50 border border-amber-300/80 text-amber-950 rounded-lg px-2.5 py-1.5">
+              <span className="font-extrabold uppercase text-[9px] bg-[#C85A17] text-white px-1.5 py-0.5 rounded shrink-0 mt-0.5">
+                Instructions
+              </span>
+              <span className="leading-relaxed whitespace-pre-wrap break-words">{line.text}</span>
+            </div>
+          );
+        }
+        if (line.kind === 'updated') {
+          return (
+            <div key={i} className="flex items-start gap-1.5 text-[11px] bg-blue-50 border border-blue-200/80 text-blue-950 rounded-lg px-2.5 py-1.5">
+              <span className="font-extrabold uppercase text-[9px] bg-blue-700 text-white px-1.5 py-0.5 rounded shrink-0 mt-0.5">
+                Changed
+              </span>
+              <span className="leading-relaxed whitespace-pre-wrap break-words">{line.text}</span>
+            </div>
+          );
+        }
+        return (
+          <p key={i} className="text-stone-700 leading-relaxed whitespace-pre-wrap break-words">
+            {line.text}
+          </p>
+        );
+      })}
+    </div>
+  );
+};
 
 const MEASUREMENT_UNITS: MeasurementUnit[] = [
   'paint bucket',
@@ -336,33 +403,7 @@ export const AdminDashboard: React.FC = () => {
   const seenRequestSignaturesRef = useRef<Map<string, number> | null>(null);
 
   const playStaffChime = () => {
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-      const notes = [587.33, 880]; // Crisp D5 -> A5 pleasant two-tone desk alert
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.14 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.28);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + idx * 0.14);
-        osc.stop(now + idx * 0.14 + 0.3);
-      });
-      setTimeout(() => {
-        ctx.close().catch(() => {});
-      }, 900);
-    } catch {
-      // Autoplay blocked until first interaction
-    }
+    playLiveAlertFeedback('staff_alert', { force: true });
   };
 
   const triggerDesktopAlert = (title: string, body: string) => {
@@ -443,9 +484,13 @@ export const AdminDashboard: React.FC = () => {
         `${brandNew.customerName} (${brandNew.district}) · ${brandNew.items.length} items`
       );
     } else if (newlyEdited) {
+      const latestNote =
+        newlyEdited.statusHistory && newlyEdited.statusHistory.length > 0
+          ? newlyEdited.statusHistory[newlyEdited.statusHistory.length - 1].note
+          : `${newlyEdited.customerName} updated their list (${newlyEdited.items.length} items)`;
       triggerDesktopAlert(
         `Customer Edited #${newlyEdited.requestNumber}`,
-        `${newlyEdited.customerName} updated their list (${newlyEdited.items.length} items)`
+        latestNote.replace(/\n+/g, ' · ')
       );
     }
   }, [customRequests]);
@@ -1780,9 +1825,14 @@ export const AdminDashboard: React.FC = () => {
                                           {item.variantName} &times; {item.quantity} (₦{item.unitPrice.toLocaleString()} each)
                                         </p>
                                         {item.instructions && (
-                                          <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 mt-1 inline-block">
-                                            Note: {item.instructions}
-                                          </p>
+                                          <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5 space-y-0.5">
+                                            <span className="font-bold uppercase text-[9px] tracking-wider text-[#C85A17] block">
+                                              Shopper Instruction
+                                            </span>
+                                            <p className="whitespace-pre-wrap break-words leading-relaxed">
+                                              {item.instructions}
+                                            </p>
+                                          </div>
                                         )}
                                       </div>
                                       <span className="font-extrabold text-[#0f3e2e] num shrink-0">
@@ -1901,9 +1951,14 @@ export const AdminDashboard: React.FC = () => {
                                       </p>
                                     )}
                                     {o.customer.deliveryInstructions && (
-                                      <p className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 mt-1">
-                                        <strong>Delivery Instructions:</strong> {o.customer.deliveryInstructions}
-                                      </p>
+                                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 mt-1.5 space-y-1">
+                                        <p className="font-bold uppercase tracking-wider text-[10px] text-[#C85A17]">
+                                          Shopper &amp; Delivery Instructions
+                                        </p>
+                                        <p className="text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+                                          {o.customer.deliveryInstructions}
+                                        </p>
+                                      </div>
                                     )}
                                   </div>
                                 </div>
@@ -1945,18 +2000,20 @@ export const AdminDashboard: React.FC = () => {
                               <div className="lg:col-span-3 space-y-3">
                                 <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2">
                                   <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-2">
-                                    Order Timeline ({o.statusHistory?.length || 0})
+                                    Live Order Activity History ({o.statusHistory?.length || 0})
                                   </p>
-                                  <div className="max-h-40 overflow-y-auto space-y-2">
+                                  <div className="space-y-2.5">
                                     {[...(o.statusHistory || [])].reverse().map((h, idx) => (
-                                      <div key={idx} className="text-[11px] border-l-2 border-[#0f3e2e]/30 pl-2.5">
-                                        <p className="font-bold text-stone-800 uppercase text-[10px]">
-                                          {h.status.replace(/_/g, ' ')}
-                                        </p>
-                                        <p className="text-stone-600 leading-snug">{h.note}</p>
-                                        <p className="text-[9px] text-stone-400 num">
-                                          {new Date(h.timestamp).toLocaleString()}
-                                        </p>
+                                      <div key={idx} className="text-[11px] border-l-2 border-[#0f3e2e]/40 pl-3 py-1 space-y-1 bg-[#FAF8F4]/70 rounded-r-lg pr-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                          <span className="font-bold text-[#0f3e2e] uppercase text-[10px]">
+                                            {h.status.replace(/_/g, ' ')}
+                                          </span>
+                                          <span className="text-[10px] text-stone-400 num">
+                                            {new Date(h.timestamp).toLocaleString()}
+                                          </span>
+                                        </div>
+                                        {renderDetailedActivityNote(h.note)}
                                       </div>
                                     ))}
                                   </div>
@@ -2363,13 +2420,23 @@ export const AdminDashboard: React.FC = () => {
                           <p className="text-stone-500">{req.phone}</p>
                           <p className="text-[#0f3e2e] font-semibold">📍 {req.district}</p>
                         </td>
-                        <td className="p-3 max-w-xs space-y-2">
+                        <td className="p-3 min-w-[200px] max-w-sm space-y-2">
                           <div>
                             <p className="font-bold text-stone-800">{req.items.length} {req.items.length === 1 ? 'item' : 'items'}</p>
-                            <p className="text-[11px] text-stone-500 line-clamp-2">
+                            <p className="text-[11px] text-stone-600 leading-relaxed break-words">
                               {req.items.map(i => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
                             </p>
                           </div>
+                          {req.additionalInstructions && (
+                            <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">
+                              <span className="font-bold uppercase text-[9px] tracking-wider text-[#C85A17] block">
+                                Shopper Instructions
+                              </span>
+                              <p className="whitespace-pre-wrap break-words leading-relaxed">
+                                {req.additionalInstructions}
+                              </p>
+                            </div>
+                          )}
                           {hasAttachedPhoto(req.attachedPhotoUrl) && (
                             <button
                               type="button"
@@ -2396,7 +2463,7 @@ export const AdminDashboard: React.FC = () => {
                             </button>
                           )}
                         </td>
-                        <td className="p-3 max-w-xs">
+                        <td className="p-3 min-w-[220px] max-w-md">
                           <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                             req.status === 'approved' 
                               ? 'bg-emerald-100 text-emerald-900' 
@@ -2411,9 +2478,9 @@ export const AdminDashboard: React.FC = () => {
                             {stageMeta?.label || req.status.replace(/_/g, ' ')}
                           </span>
                           {latestUpdate && (
-                            <p className="text-[11px] text-stone-600 mt-1 line-clamp-2">
-                              {latestUpdate.note}
-                            </p>
+                            <div className="text-[11px] text-stone-700 mt-1.5">
+                              {renderDetailedActivityNote(latestUpdate.note)}
+                            </div>
                           )}
                         </td>
                         <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
@@ -2490,9 +2557,14 @@ export const AdminDashboard: React.FC = () => {
                                           </p>
                                         )}
                                         {item.notes && (
-                                          <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 inline-block mt-0.5">
-                                            Note: {item.notes}
-                                          </p>
+                                          <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1 space-y-0.5">
+                                            <span className="font-bold uppercase text-[9px] tracking-wider text-[#C85A17] block">
+                                              Shopper Item Note
+                                            </span>
+                                            <p className="whitespace-pre-wrap break-words leading-relaxed">
+                                              {item.notes}
+                                            </p>
+                                          </div>
                                         )}
                                       </div>
                                       <span className="font-bold text-[#0f3e2e] bg-[#EBF4EE] px-2.5 py-1 rounded-lg text-[11px] shrink-0">
@@ -2583,9 +2655,14 @@ export const AdminDashboard: React.FC = () => {
                                     <span className="font-semibold text-[#0f3e2e]">{req.district}</span>, Abuja
                                   </p>
                                   {req.additionalInstructions && (
-                                    <p className="text-[11px] p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
-                                      <strong>Shopper Instructions:</strong> {req.additionalInstructions}
-                                    </p>
+                                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1">
+                                      <p className="font-bold uppercase tracking-wider text-[10px] text-[#C85A17]">
+                                        Shopper Instructions (Full Text)
+                                      </p>
+                                      <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">
+                                        {req.additionalInstructions}
+                                      </p>
+                                    </div>
                                   )}
                                 </div>
 
@@ -2615,22 +2692,25 @@ export const AdminDashboard: React.FC = () => {
                                 )}
 
                                 {req.statusHistory && req.statusHistory.length > 0 && (
-                                  <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2">
-                                    <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-1.5">
+                                  <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-3">
+                                    <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px] border-b border-stone-100 pb-2">
                                       Live Activity History ({req.statusHistory.length})
                                     </p>
-                                    <div className="max-h-32 overflow-y-auto space-y-1.5">
+                                    <div className="space-y-3">
                                       {[...req.statusHistory].reverse().map((h, idx) => (
-                                        <div key={idx} className="text-[11px] flex items-start justify-between gap-2">
-                                          <span className="text-stone-700">
-                                            <strong className="text-[#0f3e2e] uppercase text-[10px] mr-1">
-                                              {h.status.replace(/_/g, ' ')}:
-                                            </strong>
-                                            {h.note}
-                                          </span>
-                                          <span className="text-[10px] text-stone-400 shrink-0 num">
-                                            {new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                          </span>
+                                        <div
+                                          key={idx}
+                                          className="text-xs rounded-xl border border-stone-200 bg-[#FAF8F4]/80 p-3 space-y-1.5"
+                                        >
+                                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/60 pb-1.5">
+                                            <span className="font-extrabold text-[#0f3e2e] uppercase text-[10px] tracking-wider bg-[#EBF4EE] px-2 py-0.5 rounded">
+                                              {h.status.replace(/_/g, ' ')}
+                                            </span>
+                                            <span className="text-[10px] text-stone-500 font-medium num">
+                                              {new Date(h.timestamp).toLocaleString()}
+                                            </span>
+                                          </div>
+                                          {renderDetailedActivityNote(h.note)}
                                         </div>
                                       ))}
                                     </div>
@@ -2676,30 +2756,42 @@ export const AdminDashboard: React.FC = () => {
 
                   {/* LIVE ALERT BANNER IF CUSTOMER EDITED THIS LIST WHILE SHOPPER HAS IT OPEN! */}
                   {(liveEditedModalNotice || latestQuotingReq.hasUnreadEdit) && (
-                    <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-[#E67E22] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                      <div className="flex items-start gap-2">
-                        <BadgeAlert className="w-5 h-5 text-[#E67E22] shrink-0 mt-0.5 animate-pulse" />
-                        <div>
-                          <p className="font-extrabold text-[#C85A17]">
-                            {liveEditedModalNotice ||
-                              `This list was edited by the customer (Edit #${latestQuotingReq.editCount || 1})!`}
-                          </p>
-                          <p className="text-stone-700 mt-0.5">
-                            Latest list has <strong>{latestQuotingReq.items.length} items</strong>. Load the latest items before issuing your quotation.
-                          </p>
+                    <div className="p-4 rounded-xl bg-amber-50 border-2 border-[#E67E22] space-y-3 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div className="flex items-start gap-2">
+                          <BadgeAlert className="w-5 h-5 text-[#E67E22] shrink-0 mt-0.5 animate-pulse" />
+                          <div className="space-y-1 min-w-0">
+                            <p className="font-extrabold text-[#C85A17]">
+                              {liveEditedModalNotice ||
+                                `This list was edited by the customer (Edit #${latestQuotingReq.editCount || 1})!`}
+                            </p>
+                            <p className="text-stone-700">
+                              Latest list has <strong>{latestQuotingReq.items.length} items</strong>. Review the exact changes below and click <strong>Load Updated Items</strong> before issuing your quotation.
+                            </p>
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openQuotationBuilder(latestQuotingReq);
+                            acknowledgeCustomRequestEdit(latestQuotingReq.id);
+                            showToast(`Reloaded updated items for ${latestQuotingReq.requestNumber}`, 'success');
+                          }}
+                          className="bg-[#E67E22] hover:bg-[#D35400] text-white font-bold px-3.5 py-2 rounded-lg shrink-0"
+                        >
+                          Load Updated Items
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          openQuotationBuilder(latestQuotingReq);
-                          acknowledgeCustomRequestEdit(latestQuotingReq.id);
-                          showToast(`Reloaded updated items for ${latestQuotingReq.requestNumber}`, 'success');
-                        }}
-                        className="bg-[#E67E22] hover:bg-[#D35400] text-white font-bold px-3.5 py-2 rounded-lg shrink-0"
-                      >
-                        Load Updated Items
-                      </button>
+                      {latestQuotingReq.statusHistory && latestQuotingReq.statusHistory.length > 0 && (
+                        <div className="bg-white rounded-lg border border-amber-200 p-3">
+                          <p className="font-bold uppercase text-[10px] tracking-wider text-[#C85A17] mb-1">
+                            Exact Changes Made by Customer
+                          </p>
+                          {renderDetailedActivityNote(
+                            latestQuotingReq.statusHistory[latestQuotingReq.statusHistory.length - 1].note
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -2727,9 +2819,12 @@ export const AdminDashboard: React.FC = () => {
                               </p>
                             )}
                             {item.notes && (
-                              <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 mt-0.5 inline-block">
-                                Note: {item.notes}
-                              </p>
+                              <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1 space-y-0.5">
+                                <span className="font-bold uppercase text-[9px] tracking-wider text-[#C85A17] block">
+                                  Shopper Item Note
+                                </span>
+                                <p className="whitespace-pre-wrap break-words leading-relaxed">{item.notes}</p>
+                              </div>
                             )}
                           </div>
                           <span className="font-bold text-[#0f3e2e] bg-[#EBF4EE] px-2 py-0.5 rounded text-[11px] shrink-0">
@@ -2739,9 +2834,14 @@ export const AdminDashboard: React.FC = () => {
                       ))}
                     </div>
                     {latestQuotingReq.additionalInstructions && (
-                      <p className="text-[11px] p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
-                        <strong>Customer Instructions:</strong> {latestQuotingReq.additionalInstructions}
-                      </p>
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1">
+                        <p className="font-bold uppercase tracking-wider text-[10px] text-[#C85A17]">
+                          Shopper Instructions (Full Text)
+                        </p>
+                        <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">
+                          {latestQuotingReq.additionalInstructions}
+                        </p>
+                      </div>
                     )}
                   </div>
 
@@ -4555,7 +4655,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               {(liveEditedModalNotice || latestStageReq.hasUnreadEdit) && (
-                <div className="p-3 rounded-xl bg-amber-50 border-2 border-[#E67E22] space-y-1.5">
+                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-[#E67E22] space-y-2">
                   <p className="font-extrabold text-[#C85A17] flex items-center gap-1.5">
                     <BadgeAlert className="w-4 h-4 animate-pulse shrink-0" />
                     <span>
@@ -4563,10 +4663,18 @@ export const AdminDashboard: React.FC = () => {
                         `Customer edited this list (Edit #${latestStageReq.editCount || 1})!`}
                     </span>
                   </p>
-                  <p className="text-stone-700">
-                    Current items ({latestStageReq.items.length}):{' '}
-                    {latestStageReq.items.map((i) => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
-                  </p>
+                  {latestStageReq.statusHistory && latestStageReq.statusHistory.length > 0 ? (
+                    <div className="bg-white rounded-lg border border-amber-200 p-2.5">
+                      {renderDetailedActivityNote(
+                        latestStageReq.statusHistory[latestStageReq.statusHistory.length - 1].note
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-stone-700">
+                      Current items ({latestStageReq.items.length}):{' '}
+                      {latestStageReq.items.map((i) => `${i.foodstuffName} (${i.quantity} ${i.unit})`).join(', ')}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -4575,15 +4683,20 @@ export const AdminDashboard: React.FC = () => {
                 <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[10px]">
                   Typed Shopping List ({latestStageReq.items.length} {latestStageReq.items.length === 1 ? 'Item' : 'Items'})
                 </p>
-                <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100 max-h-36 overflow-y-auto">
+                <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100">
                   {latestStageReq.items.map((item, idx) => (
-                    <div key={item.id} className="px-3 py-1.5 flex items-start justify-between gap-2 text-[11px]">
-                      <div className="min-w-0">
-                        <span className="font-bold text-stone-900">
+                    <div key={item.id} className="px-3 py-2 flex items-start justify-between gap-2 text-[11px]">
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="font-bold text-stone-900 block">
                           {idx + 1}. {item.foodstuffName}
                         </span>
                         {item.qualityVariety && (
-                          <span className="block text-[10px] text-[#0f3e2e]">{item.qualityVariety}</span>
+                          <span className="block text-[10px] text-[#0f3e2e]">Preference: {item.qualityVariety}</span>
+                        )}
+                        {item.notes && (
+                          <span className="block text-[10px] text-amber-950 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-0.5 whitespace-pre-wrap break-words">
+                            Shopper Note: {item.notes}
+                          </span>
                         )}
                       </div>
                       <span className="font-bold text-[#0f3e2e] shrink-0">
@@ -4593,9 +4706,14 @@ export const AdminDashboard: React.FC = () => {
                   ))}
                 </div>
                 {latestStageReq.additionalInstructions && (
-                  <p className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    <strong>Instructions:</strong> {latestStageReq.additionalInstructions}
-                  </p>
+                  <div className="text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-1">
+                    <p className="font-bold uppercase tracking-wider text-[10px] text-[#C85A17]">
+                      Shopper Instructions (Full Text)
+                    </p>
+                    <p className="leading-relaxed whitespace-pre-wrap break-words">
+                      {latestStageReq.additionalInstructions}
+                    </p>
+                  </div>
                 )}
               </div>
 
@@ -4675,14 +4793,14 @@ export const AdminDashboard: React.FC = () => {
                     'Checking top fresh produce quality; your itemized quote will be ready in 15 mins.',
                     'All items confirmed available! Preparing your itemized quotation now.',
                   ].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setStageUpdateNote(preset)}
-                      className="text-[10px] bg-stone-100 hover:bg-emerald-50 hover:text-[#0f3e2e] text-stone-600 px-2.5 py-1 rounded-full border border-stone-200 transition-colors"
-                    >
-                      + {preset.slice(0, 42)}...
-                    </button>
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setStageUpdateNote(preset)}
+                        className="text-[11px] text-left bg-stone-100 hover:bg-emerald-50 hover:text-[#0f3e2e] text-stone-700 px-3 py-1.5 rounded-lg border border-stone-200 transition-colors leading-snug"
+                      >
+                        + {preset}
+                      </button>
                   ))}
                 </div>
                 <textarea
@@ -4695,20 +4813,23 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               {/* Past Updates Log */}
-              {activeRequestForStageUpdate.statusHistory && activeRequestForStageUpdate.statusHistory.length > 0 && (
-                <div className="space-y-1.5 pt-2 border-t border-stone-100">
-                  <p className="font-bold text-stone-600 uppercase tracking-wider text-[10px]">
-                    Previous Updates Sent ({activeRequestForStageUpdate.statusHistory.length})
+              {latestStageReq.statusHistory && latestStageReq.statusHistory.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-stone-100">
+                  <p className="font-bold text-[#0f3e2e] uppercase tracking-wider text-[11px]">
+                    Complete Live Activity History ({latestStageReq.statusHistory.length})
                   </p>
-                  <div className="max-h-28 overflow-y-auto space-y-1.5 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
-                    {activeRequestForStageUpdate.statusHistory.map((h, idx) => (
-                      <div key={idx} className="text-[11px] flex items-start justify-between gap-2">
-                        <span className="text-stone-700">
-                          <strong className="uppercase text-[#0f3e2e]">{h.status.replace(/_/g, ' ')}:</strong> {h.note}
-                        </span>
-                        <span className="text-[10px] text-stone-400 shrink-0">
-                          {new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
+                  <div className="space-y-2">
+                    {[...latestStageReq.statusHistory].reverse().map((h, idx) => (
+                      <div key={idx} className="text-xs rounded-xl bg-stone-50 p-3 border border-stone-200 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold uppercase text-[10px] text-[#0f3e2e] bg-[#EBF4EE] px-2 py-0.5 rounded">
+                            {h.status.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[10px] text-stone-500 num">
+                            {new Date(h.timestamp).toLocaleString()}
+                          </span>
+                        </div>
+                        {renderDetailedActivityNote(h.note)}
                       </div>
                     ))}
                   </div>

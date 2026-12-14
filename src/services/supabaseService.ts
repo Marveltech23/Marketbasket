@@ -26,7 +26,56 @@ export interface AdminSession {
   authMode: 'supabase' | 'local';
 }
 
+export interface StorefrontBroadcastEvent {
+  kind: 'order_update' | 'custom_list_update' | 'catalog_update';
+  refId?: string;
+  refNumber?: string;
+  summary: string;
+  timestamp?: string;
+}
+
 export const isSupabaseLive = (): boolean => Boolean(isSupabaseConfigured && supabase !== null);
+
+let storefrontBroadcastSender: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+let storefrontBroadcastSubscribed = false;
+
+const getOrCreateStorefrontBroadcastSender = () => {
+  if (!supabase) return null;
+  if (!storefrontBroadcastSender) {
+    storefrontBroadcastSender = supabase.channel('foodbasket-storefront-live', {
+      config: { broadcast: { self: false, ack: false } },
+    });
+    storefrontBroadcastSubscribed = false;
+  }
+  return storefrontBroadcastSender;
+};
+
+const ensureChannelSubscribed = (
+  channel: ReturnType<NonNullable<typeof supabase>['channel']>
+): Promise<void> => {
+  if (storefrontBroadcastSubscribed) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    const timeout = setTimeout(finish, 2500);
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        storefrontBroadcastSubscribed = true;
+        clearTimeout(timeout);
+        finish();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        storefrontBroadcastSubscribed = false;
+        clearTimeout(timeout);
+        finish();
+      }
+    });
+  });
+};
 
 const mapDbOrderToAppOrder = (row: any): Order => {
   const sourcingRow = Array.isArray(row.order_sourcing_records)
@@ -889,7 +938,7 @@ export const supabaseService = {
     }
   },
 
-  // 10c. Customer Live Edit of Custom Shopping List (Owner-verified RPC, alerts shopper live)
+  // 10c. Customer Live Edit of Custom Shopping List (Owner-verified RPC, alerts shopper live with full diff)
   async editCustomRequest(params: {
     requestId: string;
     phone: string;
@@ -898,13 +947,14 @@ export const supabaseService = {
     additionalInstructions?: string;
     deliveryAddress?: string;
     district?: string;
+    changeSummary?: string;
   }): Promise<{ ok: boolean; request?: CustomShoppingRequest; error?: string }> {
     if (!this.isConnected() || !supabase) {
       return { ok: false, error: 'Database is not connected.' };
     }
 
     try {
-      const { data, error } = await supabase.rpc('customer_edit_custom_request', {
+      const baseArgs = {
         p_request_id: params.requestId,
         p_phone: params.phone.trim(),
         p_email: params.email.trim().toLowerCase(),
@@ -912,7 +962,19 @@ export const supabaseService = {
         p_additional_instructions: params.additionalInstructions ?? null,
         p_delivery_address: params.deliveryAddress?.trim() || null,
         p_district: params.district || null,
+      };
+
+      // Try upgraded 8-param RPC with detailed change summary first; fall back cleanly to 7-param RPC if migration 002 not run yet
+      let { data, error } = await supabase.rpc('customer_edit_custom_request', {
+        ...baseArgs,
+        p_change_summary: params.changeSummary ? params.changeSummary.slice(0, 4000) : null,
       });
+
+      if (error && (error.code === 'PGRST202' || /p_change_summary|could not find the function/i.test(error.message || ''))) {
+        const fallback = await supabase.rpc('customer_edit_custom_request', baseArgs);
+        data = fallback.data;
+        error = fallback.error;
+      }
 
       if (error || !data) {
         const masked = reportAndMaskError(
@@ -1117,11 +1179,68 @@ export const supabaseService = {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'contact_messages' }, () => trigger('crm'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'newsletter_subscribers' }, () => trigger('crm'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => trigger('catalog'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'product_variants' }, () => trigger('catalog'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () => trigger('catalog'))
       .subscribe();
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
+      supabase?.removeChannel(channel);
+    };
+  },
+
+  // 15b. Privacy-Safe Admin -> Storefront Live Broadcast (NO PII, instant push without page refresh!)
+  async broadcastStorefrontUpdate(event: StorefrontBroadcastEvent): Promise<void> {
+    if (!this.isConnected() || !supabase) return;
+    try {
+      const channel = getOrCreateStorefrontBroadcastSender();
+      if (!channel) return;
+      await ensureChannelSubscribed(channel);
+      await channel.send({
+        type: 'broadcast',
+        event: 'live_update',
+        payload: {
+          ...event,
+          timestamp: event.timestamp || new Date().toISOString(),
+        },
+      });
+    } catch {
+      // Non-blocking: storefront also syncs via postgres_changes & focus fallback
+    }
+  },
+
+  // 15c. Lightweight Storefront Live Subscription (0 idle HTTP egress; wakes up ONLY on real Admin edits!)
+  subscribeToStorefrontLiveUpdates(handlers: {
+    onBroadcast: (event: StorefrontBroadcastEvent) => void;
+    onCatalogDbChange: () => void;
+  }): () => void {
+    if (!this.isConnected() || !supabase) return () => {};
+
+    let catalogDebounce: ReturnType<typeof setTimeout> | null = null;
+    const triggerCatalogRefresh = () => {
+      if (catalogDebounce) clearTimeout(catalogDebounce);
+      catalogDebounce = setTimeout(() => {
+        handlers.onCatalogDbChange();
+      }, 800);
+    };
+
+    const channel = supabase
+      .channel('foodbasket-storefront-live', {
+        config: { broadcast: { self: false, ack: false } },
+      })
+      .on('broadcast', { event: 'live_update' }, (msg) => {
+        const payload = msg?.payload as StorefrontBroadcastEvent | undefined;
+        if (payload && payload.kind) {
+          handlers.onBroadcast(payload);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, triggerCatalogRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'product_variants' }, triggerCatalogRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, triggerCatalogRefresh)
+      .subscribe();
+
+    return () => {
+      if (catalogDebounce) clearTimeout(catalogDebounce);
       supabase?.removeChannel(channel);
     };
   },
@@ -1528,6 +1647,11 @@ export const getTrackedCustomRequestsFromDb = (identifiers: string[]) =>
 export const subscribeToLiveChanges = (
   onScopesChanged: (scopes: Set<'catalog' | 'orders' | 'requests' | 'crm'>) => void
 ) => supabaseService.subscribeToLiveChanges(onScopesChanged);
+export const broadcastStorefrontUpdate = (event: StorefrontBroadcastEvent) =>
+  supabaseService.broadcastStorefrontUpdate(event);
+export const subscribeToStorefrontLiveUpdates = (
+  handlers: Parameters<typeof supabaseService.subscribeToStorefrontLiveUpdates>[0]
+) => supabaseService.subscribeToStorefrontLiveUpdates(handlers);
 export const recordCustomerActivityInDb = (params: Parameters<typeof supabaseService.recordCustomerActivity>[0]) =>
   supabaseService.recordCustomerActivity(params);
 export const restoreCustomerHistoryFromDb = (phone: string, email: string) =>
