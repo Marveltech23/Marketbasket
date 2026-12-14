@@ -149,8 +149,8 @@ const CUSTOM_LIST_STAGES: { key: CustomListStatus; label: string; desc: string }
   { key: 'submitted', label: 'List Received', desc: 'Customer request logged in Abuja queue' },
   { key: 'under_review', label: 'Reviewing Items', desc: 'Staff verifying quantities & preferred varieties' },
   { key: 'market_survey', label: 'Price & Stock Check', desc: 'Shopper verifying live availability & fresh prices' },
-  { key: 'quotation_ready', label: 'Quotation Ready', desc: 'Itemized quote sent — awaiting customer approval' },
-  { key: 'approved', label: 'Approved & Active', desc: 'Paid and moved into active Order Fulfilment' },
+  { key: 'quotation_ready', label: 'Quotation Ready (Pay Now)', desc: 'Itemized quote sent — customer can approve & pay' },
+  { key: 'approved', label: 'Approved & Active', desc: 'Paid & moved into active Order Fulfilment' },
   { key: 'declined', label: 'Declined / Revision', desc: 'Customer requested adjustments or declined' },
 ];
 
@@ -777,23 +777,39 @@ export const AdminDashboard: React.FC = () => {
     setLiveEditedModalNotice(null);
     setActiveRequestForQuoting(req);
     const districtObj = districts.find(d => d.name === req.district) || districts[0];
+
+    // If editing an existing quote with no unread customer changes, preserve already-entered prices
+    if (req.quotation && req.quotation.items.length > 0 && !req.hasUnreadEdit) {
+      setQuoteDeliveryFee(req.quotation.deliveryFee ?? districtObj.deliveryFee);
+      setQuoteItems(req.quotation.items.map((item) => ({ ...item })));
+      setQuoteStaffNote(
+        req.quotation.staffNotes || `Fresh daily pricing verified for ${req.customerName}. Valid 24 hours.`
+      );
+      return;
+    }
+
     setQuoteDeliveryFee(districtObj.deliveryFee);
 
-    // Seed quotation line items from customer request
+    // Seed quotation line items from customer's latest list (carrying over any previously quoted unit prices)
+    const prevPriceByItemId = new Map(
+      (req.quotation?.items || []).map((qi) => [qi.originalRequestItemId, qi.unitPrice])
+    );
     const initialLineItems: QuotationLineItem[] = req.items.map((item, idx) => {
-      let estPrice = 3000;
-      if (item.foodstuffName.toLowerCase().includes('yam')) estPrice = 3500;
-      if (item.foodstuffName.toLowerCase().includes('garri')) estPrice = 4500;
-      if (item.foodstuffName.toLowerCase().includes('snail')) estPrice = 2200;
-      if (item.foodstuffName.toLowerCase().includes('fish')) estPrice = 3800;
-      if (item.foodstuffName.toLowerCase().includes('rice')) estPrice = 6800;
+      let estPrice = prevPriceByItemId.get(item.id) ?? 3000;
+      if (!prevPriceByItemId.has(item.id)) {
+        if (item.foodstuffName.toLowerCase().includes('yam')) estPrice = 3500;
+        if (item.foodstuffName.toLowerCase().includes('garri')) estPrice = 4500;
+        if (item.foodstuffName.toLowerCase().includes('snail')) estPrice = 2200;
+        if (item.foodstuffName.toLowerCase().includes('fish')) estPrice = 3800;
+        if (item.foodstuffName.toLowerCase().includes('rice')) estPrice = 6800;
+      }
       
       const qtyNumber = parseFloat(item.quantity) || 1;
 
       return {
         id: `qi-${idx}-${Date.now()}`,
         originalRequestItemId: item.id,
-        foodstuffName: `${item.foodstuffName} ${item.qualityVariety ? `(${item.qualityVariety})` : ''}`,
+        foodstuffName: `${item.foodstuffName} ${item.qualityVariety ? `(${item.qualityVariety})` : ''}`.trim(),
         quantityRequested: `${item.quantity} ${item.unit}`,
         quantityQuoted: `${item.quantity} ${item.unit}`,
         unit: item.unit,
@@ -825,7 +841,25 @@ export const AdminDashboard: React.FC = () => {
 
   const handleSendQuotationToCustomer = () => {
     if (!activeRequestForQuoting) return;
-    createQuotation(activeRequestForQuoting.id, quoteItems, quoteDeliveryFee, quoteStaffNote);
+    const validItems = quoteItems
+      .map((item) => ({
+        ...item,
+        foodstuffName: item.foodstuffName.trim(),
+      }))
+      .filter((item) => item.foodstuffName.length > 0);
+
+    if (validItems.length === 0) {
+      showToast('Add at least one foodstuff item with a name before sending the quotation.', 'warning');
+      return;
+    }
+
+    const zeroPriced = validItems.find((item) => !Number.isFinite(item.itemSubtotal) || item.itemSubtotal <= 0);
+    if (zeroPriced) {
+      showToast(`Please enter a price greater than ₦0 for "${zeroPriced.foodstuffName}" before sending.`, 'warning');
+      return;
+    }
+
+    createQuotation(activeRequestForQuoting.id, validItems, Math.max(0, Number(quoteDeliveryFee) || 0), quoteStaffNote);
     setActiveRequestForQuoting(null);
   };
 
@@ -4779,6 +4813,31 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                {(stageUpdateStatus === 'approved' || stageUpdateStatus === 'quotation_ready') &&
+                  !latestStageReq.quotation && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-[#E67E22] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                      <div className="text-amber-950 leading-relaxed">
+                        <p className="font-extrabold text-[#C85A17]">
+                          Itemized price quote required before customer can pay
+                        </p>
+                        <p className="text-[11px] text-stone-700 mt-0.5">
+                          Open the Quotation Builder to enter item prices &amp; delivery fee — once sent, the customer immediately gets a live <strong>Approve &amp; Pay</strong> button.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = latestStageReq;
+                          setActiveRequestForStageUpdate(null);
+                          setLiveEditedModalNotice(null);
+                          openQuotationBuilder(target);
+                        }}
+                        className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg shrink-0"
+                      >
+                        Prepare Quote &amp; Enable Payment
+                      </button>
+                    </div>
+                  )}
               </div>
 
               {/* Customer-Facing Progress Note */}

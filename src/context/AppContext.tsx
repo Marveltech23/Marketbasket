@@ -2787,6 +2787,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ...req,
                 status: 'approved',
                 linkedOrderNumber: verifiedOrder.orderNumber,
+                statusHistory: [
+                  ...(req.statusHistory || []),
+                  {
+                    status: 'approved' as CustomListStatus,
+                    timestamp: new Date().toISOString(),
+                    note: `Customer approved quotation ${req.quotation.quotationNumber} & proceeded to payment — moved to active Order #${verifiedOrder.orderNumber} (₦${verifiedOrder.total.toLocaleString()}).`,
+                  },
+                ],
                 quotation: { ...req.quotation, status: 'approved_and_paid' },
               }
             : req
@@ -2794,6 +2802,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       setOrders((prev) => [verifiedOrder, ...prev.filter((o) => o.id !== verifiedOrder.id)]);
       rememberTrackedId('mb_tracked_order_ids', verifiedOrder.id, verifiedOrder.orderNumber);
+      try {
+        broadcastRef.current?.postMessage({ type: 'SYNC_REQUEST' });
+      } catch { /* ignore */ }
       setAccountInitialTab('orders');
       setSelectedOrderForTracking(verifiedOrder);
       setActiveQuotationForModal(null);

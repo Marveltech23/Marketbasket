@@ -1,17 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { CustomQuotation } from '../types';
 import confetti from 'canvas-confetti';
 import { 
   X, 
   CheckCircle2, 
   Clock, 
-  ShieldCheck, 
-  AlertCircle, 
   ArrowRight, 
-  DollarSign,
-  MapPin,
-  MessageSquare
+  MessageSquare,
+  CreditCard,
+  Building2,
+  Smartphone,
+  Lock
 } from 'lucide-react';
 
 export const QuotationReviewModal: React.FC = () => {
@@ -27,11 +26,19 @@ export const QuotationReviewModal: React.FC = () => {
     showToast 
   } = useApp();
 
+  const [step, setStep] = useState<'review' | 'payment'>('review');
   const [paymentMethod, setPaymentMethod] = useState<'paystack_card' | 'paystack_transfer' | 'paystack_ussd'>('paystack_card');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSendingAdjustment, setIsSendingAdjustment] = useState(false);
   const [showAdjustmentInput, setShowAdjustmentInput] = useState(false);
   const [adjustmentNote, setAdjustmentNote] = useState('');
+
+  useEffect(() => {
+    setStep('review');
+    setShowAdjustmentInput(false);
+    setAdjustmentNote('');
+    setIsProcessing(false);
+  }, [activeQuotationForModal?.id]);
 
   if (!activeQuotationForModal) return null;
 
@@ -48,7 +55,16 @@ export const QuotationReviewModal: React.FC = () => {
       })
     : '24 hours from issue';
 
-  const handleApprove = async () => {
+  const handleProceedToPaymentStep = () => {
+    if (isExpired) {
+      showToast('This quotation has expired. Please request a refreshed quote.', 'warning');
+      return;
+    }
+    setShowAdjustmentInput(false);
+    setStep('payment');
+  };
+
+  const handleCompletePayment = async () => {
     if (isExpired) {
       showToast('This quotation has expired. Please request a refreshed quote.', 'warning');
       return;
@@ -71,11 +87,12 @@ export const QuotationReviewModal: React.FC = () => {
     } catch {}
 
     showToast(
-      `Quotation verified & approved! Order #${res.order.orderNumber} (₦${res.order.total.toLocaleString()}) placed.`,
+      `Payment submitted & quotation approved! Order #${res.order.orderNumber} (₦${res.order.total.toLocaleString()}) is now active.`,
       'success'
     );
     setAccountInitialTab('orders');
     setActiveTab('account');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDecline = () => {
@@ -127,14 +144,14 @@ export const QuotationReviewModal: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-900 border border-amber-300">
-                Official Quotation
+                {step === 'review' ? 'Step 1 of 2 · Review Quote' : 'Step 2 of 2 · Make Payment'}
               </span>
               <span className="text-xs font-mono font-bold text-stone-500">
                 #{quotation.quotationNumber}
               </span>
             </div>
             <h2 className="text-xl font-black text-[#0f3e2e] mt-1 font-display">
-              Review Itemized Market Quotation
+              {step === 'review' ? 'Review Itemized Market Quotation' : 'Complete Payment for Approved List'}
             </h2>
           </div>
 
@@ -147,6 +164,7 @@ export const QuotationReviewModal: React.FC = () => {
         </div>
 
         {/* Content Body */}
+        {step === 'review' ? (
         <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 max-h-[78vh] overflow-y-auto">
           
           {/* Validity & Customer Details Bar */}
@@ -281,41 +299,7 @@ export const QuotationReviewModal: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-stone-700">Select Payment Method:</span>
-                <span className="text-stone-400">Paystack Verified</span>
-              </div>
-              <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('paystack_card')}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition-all ${
-                    paymentMethod === 'paystack_card' ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]' : 'border-stone-200 text-stone-600'
-                  }`}
-                >
-                  Pay with Card
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('paystack_transfer')}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition-all ${
-                    paymentMethod === 'paystack_transfer' ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]' : 'border-stone-200 text-stone-600'
-                  }`}
-                >
-                  Bank Transfer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('paystack_ussd')}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition-all ${
-                    paymentMethod === 'paystack_ussd' ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]' : 'border-stone-200 text-stone-600'
-                  }`}
-                >
-                  USSD Code
-                </button>
-              </div>
-
-              {/* Main Actions */}
+              {/* Main Actions — Approve moves smoothly to Step 2 Payment Screen */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <button
@@ -337,21 +321,17 @@ export const QuotationReviewModal: React.FC = () => {
 
                 <button
                   type="button"
-                  disabled={isProcessing || isExpired}
-                  onClick={handleApprove}
+                  disabled={isExpired}
+                  onClick={handleProceedToPaymentStep}
                   className="w-full sm:w-auto bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold text-sm px-7 py-3.5 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
                 >
-                  {isProcessing ? (
-                    <span className="flex items-center gap-2">
-                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Authorizing...</span>
-                    </span>
-                  ) : isExpired ? (
+                  {isExpired ? (
                     <span>Quotation Expired</span>
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                      <span>Approve &amp; Pay ₦{quotation.totalPayable.toLocaleString()}</span>
+                      <span>Approve &amp; Proceed to Payment (₦{quotation.totalPayable.toLocaleString()})</span>
+                      <ArrowRight className="w-4 h-4 text-emerald-300" />
                     </>
                   )}
                 </button>
@@ -360,6 +340,155 @@ export const QuotationReviewModal: React.FC = () => {
           )}
 
         </div>
+        ) : (
+          /* STEP 2: Secure Payment Screen for Approved Custom List Quotation */
+          <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 max-h-[78vh] overflow-y-auto">
+            {/* Paystack Header */}
+            <div className="bg-[#0b241b] text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider flex items-center gap-1.5">
+                  <Lock className="w-3 h-3" />
+                  <span>Food Basket Gateway · Quote #{quotation.quotationNumber}</span>
+                </p>
+                <p className="text-lg font-black mt-0.5 num">
+                  Pay ₦{quotation.totalPayable.toLocaleString()}
+                </p>
+                <p className="text-[11px] text-emerald-200/70 truncate">
+                  {quotation.customer.email} · {quotation.customer.district}
+                </p>
+              </div>
+              <div className="shrink-0">
+                <span className="inline-block whitespace-nowrap px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase bg-emerald-500 text-white">
+                  Paystack Secured
+                </span>
+              </div>
+            </div>
+
+            {/* Compact Cost Confirmation */}
+            <div className="p-3.5 rounded-xl bg-[#FCFAF6] border border-stone-200 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="text-stone-600">
+                {quotation.items.length} priced {quotation.items.length === 1 ? 'item' : 'items'} (₦{quotation.itemsSubtotal.toLocaleString()}) + {quotation.customer.district} delivery (₦{quotation.deliveryFee.toLocaleString()})
+              </span>
+              <span className="font-extrabold text-[#0f3e2e] num">
+                Total: ₦{quotation.totalPayable.toLocaleString()}
+              </span>
+            </div>
+
+            {/* Payment Method Selector Tabs */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('paystack_card')}
+                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                  paymentMethod === 'paystack_card'
+                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
+                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>Card</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('paystack_transfer')}
+                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                  paymentMethod === 'paystack_transfer'
+                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
+                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Transfer</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('paystack_ussd')}
+                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                  paymentMethod === 'paystack_ussd'
+                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
+                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>USSD</span>
+              </button>
+            </div>
+
+            {/* Method Details */}
+            {paymentMethod === 'paystack_card' && (
+              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-3">
+                <div className="flex items-center justify-between text-stone-500 font-medium">
+                  <span>Card Number</span>
+                  <span>4084 08 •••• •••• 1192</span>
+                </div>
+                <div className="flex items-center justify-between text-stone-500 font-medium">
+                  <span>Expires</span>
+                  <span>12 / 28</span>
+                </div>
+                <p className="text-[11px] text-stone-400 italic">
+                  Simulating automated Paystack card authentication for Nigerian Mastercard/Visa/Verve.
+                </p>
+              </div>
+            )}
+
+            {paymentMethod === 'paystack_transfer' && (
+              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-2">
+                <p className="font-bold text-stone-800">Simulated Dedicated Virtual Account:</p>
+                <div className="bg-white p-3 rounded-xl border border-stone-200 flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] text-stone-400">Wema Bank / Titan</p>
+                    <p className="text-sm font-bold font-mono text-stone-900">9938 1204 88</p>
+                  </div>
+                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                    Active
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {paymentMethod === 'paystack_ussd' && (
+              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-2">
+                <p className="font-bold text-stone-800">Simulated Bank USSD Code:</p>
+                <div className="bg-white p-3 rounded-xl border border-stone-200 text-center font-mono font-bold text-sm text-[#0f3e2e]">
+                  *737*000*4928#
+                </div>
+              </div>
+            )}
+
+            {/* Pay Action */}
+            <div className="space-y-3">
+              <button
+                type="button"
+                disabled={isProcessing || isExpired}
+                onClick={handleCompletePayment}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {isProcessing ? (
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Confirming Payment &amp; Creating Order...</span>
+                  </span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Pay ₦{quotation.totalPayable.toLocaleString()} Securely</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => setStep('review')}
+                className="w-full text-center text-xs font-semibold text-stone-500 hover:text-stone-800 py-1"
+              >
+                ← Back to Quotation Breakdown
+              </button>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

@@ -393,6 +393,32 @@ export const AccountPage: React.FC = () => {
           </div>
         </div>
 
+        {/* 1b. Pending Payment Banner (for newly approved custom list / checkout orders awaiting final confirmation) */}
+        {order.paymentStatus === 'pending' && order.orderStatus !== 'cancelled' && order.orderStatus !== 'refunded' && (
+          <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#C85A17]">
+                Payment Confirmation Pending · ₦{order.total.toLocaleString()}
+              </p>
+              <p className="text-stone-700 leading-relaxed">
+                Your order <strong>#{order.orderNumber}</strong> is logged via{' '}
+                <strong>{order.paymentMethod.replace('paystack_', '').toUpperCase()}</strong> and queued for payment confirmation.
+              </p>
+            </div>
+            <a
+              href={getSupportWhatsAppHref(
+                `Hello Food Basket! I just approved & submitted payment for Order #${order.orderNumber} (₦${order.total.toLocaleString()}). Please confirm so shopping can start.`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Confirm on WhatsApp</span>
+            </a>
+          </div>
+        )}
+
         {/* 2. Delivered Confirmation Card OR Active Dispatch Rider Card */}
         {order.orderStatus === 'delivered' ? (
           <div className="p-4 rounded-xl border border-emerald-200 bg-[#EBF4EE] space-y-3 text-xs">
@@ -715,16 +741,24 @@ export const AccountPage: React.FC = () => {
   };
 
   const renderCustomListCard = (req: CustomShoppingRequest) => {
-    const hasQuotation = Boolean(req.quotation);
-    const isAwaitingApproval = req.quotation?.status === 'awaiting_customer_approval';
-    const isApproved = req.status === 'approved' || req.quotation?.status === 'approved_and_paid';
-    const currentStageIdx = Math.max(0, CUSTOM_LIST_STEPS.findIndex((s) => s.key === req.status));
-    const progressPct = Math.round(((currentStageIdx + 1) / CUSTOM_LIST_STEPS.length) * 100);
-    const isExpanded = expandedListId === req.id;
-
     const linkedOrder = req.linkedOrderNumber
       ? orders.find((o) => o.orderNumber === req.linkedOrderNumber)
       : orders.find((o) => o.quotationId && o.quotationId === req.quotation?.id);
+
+    const hasQuotation = Boolean(req.quotation);
+    const isAwaitingApproval =
+      hasQuotation &&
+      req.quotation?.status === 'awaiting_customer_approval' &&
+      !linkedOrder;
+    const isApprovedAwaitingQuote =
+      req.status === 'approved' && !hasQuotation && !linkedOrder;
+    const isApproved =
+      Boolean(linkedOrder) ||
+      req.quotation?.status === 'approved_and_paid' ||
+      (req.status === 'approved' && !isAwaitingApproval);
+    const currentStageIdx = Math.max(0, CUSTOM_LIST_STEPS.findIndex((s) => s.key === req.status));
+    const progressPct = Math.round(((currentStageIdx + 1) / CUSTOM_LIST_STEPS.length) * 100);
+    const isExpanded = expandedListId === req.id;
 
     const isActiveList = req.status !== 'declined' && (!isApproved || Boolean(linkedOrder && linkedOrder.orderStatus !== 'delivered'));
 
@@ -817,22 +851,35 @@ export const AccountPage: React.FC = () => {
             </span>
           </button>
 
-          {/* Clear Action Buttons Directly Visible (Edit List even while being viewed by shopper, Review Quote, or Jump to Live Order Tracker!) */}
+          {/* Clear Action Buttons Directly Visible (Edit List even while being viewed by shopper, Review & Pay Quote, or Jump to Live Order Tracker!) */}
           {(isAwaitingApproval ||
+            isApprovedAwaitingQuote ||
             (isApproved && linkedOrder) ||
             ['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status)) && (
             <div className="pt-1 flex flex-wrap gap-2">
               {hasQuotation && isAwaitingApproval && (
                 <button
                   onClick={() => setActiveQuotationForModal(req.quotation!)}
-                  className="w-full sm:w-auto bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-2 num"
+                  className="w-full sm:w-auto bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-2 num shadow-sm"
                 >
                   <Eye className="w-4 h-4" />
-                  <span>Review &amp; Approve Quote (₦{req.quotation?.totalPayable.toLocaleString()})</span>
+                  <span>
+                    {req.status === 'approved'
+                      ? `Approved · Make Payment (₦${req.quotation?.totalPayable.toLocaleString()})`
+                      : `Review, Approve & Pay (₦${req.quotation?.totalPayable.toLocaleString()})`}
+                  </span>
                 </button>
               )}
 
-              {['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status) && (
+              {isApprovedAwaitingQuote && (
+                <div className="w-full p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 flex items-center justify-between gap-2">
+                  <span>
+                    <strong>List Approved:</strong> Our Abuja desk is finalizing your itemized price total so you can make payment shortly.
+                  </span>
+                </div>
+              )}
+
+              {['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status) && !linkedOrder && (
                 <button
                   type="button"
                   onClick={() => openEditListModal(req)}
@@ -843,7 +890,7 @@ export const AccountPage: React.FC = () => {
                 </button>
               )}
 
-              {isApproved && linkedOrder && (
+              {linkedOrder && (
                 <button
                   onClick={() => jumpDirectlyToOrderTracker(linkedOrder)}
                   className="w-full sm:w-auto bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-4 py-2.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
@@ -852,6 +899,8 @@ export const AccountPage: React.FC = () => {
                   <span>
                     {linkedOrder.orderStatus === 'delivered'
                       ? `View Delivered Receipt (${linkedOrder.orderNumber})`
+                      : linkedOrder.paymentStatus === 'pending'
+                      ? `Open Order & Payment Status (${linkedOrder.orderNumber})`
                       : `Open Live Order Tracker (${linkedOrder.orderNumber})`}
                   </span>
                 </button>
@@ -1042,7 +1091,7 @@ export const AccountPage: React.FC = () => {
               onClick={() => setActiveQuotationForModal(readyQuoteRequests[0].quotation!)}
               className="bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
             >
-              <span>Review &amp; Approve</span>
+              <span>Review, Approve &amp; Pay</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
