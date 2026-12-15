@@ -510,8 +510,9 @@ export const supabaseService = {
     folder: 'products' | 'categories' | 'custom-lists' = 'products'
   ): Promise<{ ok: boolean; url?: string; randomFilename?: string; error?: string }> {
     try {
-      const maxDim = folder === 'custom-lists' ? 960 : 720;
-      const quality = folder === 'custom-lists' ? 0.72 : 0.78;
+      // Food & category cards stay crisp at 640px WebP (~18-25 KB); handwritten paper lists keep 900px for legibility
+      const maxDim = folder === 'custom-lists' ? 900 : 640;
+      const quality = 0.72;
       const inspected = await inspectAndSanitizeImageFile(file, maxDim, quality);
       if (!inspected.ok || !inspected.dataUrl || !inspected.blob || !inspected.randomFilename) {
         return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
@@ -525,7 +526,7 @@ export const supabaseService = {
           const { error: uploadErr } = await supabase.storage
             .from('catalog-images')
             .upload(randomPath, inspected.blob, {
-              contentType: 'image/jpeg',
+              contentType: inspected.contentType || 'image/webp',
               cacheControl: '31536000',
               upsert: false,
             });
@@ -537,12 +538,12 @@ export const supabaseService = {
             }
           }
         } catch {
-          // Storage bucket not configured yet — fall back to compact JPEG Data URL below
+          // Storage bucket not configured yet — fall back to compact Data URL below
         }
       }
 
       // Compact fallback if catalog-images bucket is not yet created so Postgres rows stay small
-      const compactFallback = await inspectAndSanitizeImageFile(file, 520, 0.6);
+      const compactFallback = await inspectAndSanitizeImageFile(file, 480, 0.58);
       return {
         ok: true,
         url: compactFallback.ok && compactFallback.dataUrl ? compactFallback.dataUrl : inspected.dataUrl,
@@ -553,15 +554,37 @@ export const supabaseService = {
     }
   },
 
-  // 4. Fetch Orders (returns all orders when authenticated as staff via RLS)
-  async getOrders(): Promise<Order[] | null> {
+  // 3b. Remove Replaced / Deleted Image from Supabase `catalog-images` Storage (prevents orphan bloat)
+  async deleteCatalogStorageImage(publicUrl?: string | null): Promise<boolean> {
+    if (!publicUrl || !this.isConnected() || !supabase) return false;
+    try {
+      const marker = '/storage/v1/object/public/catalog-images/';
+      const idx = publicUrl.indexOf(marker);
+      if (idx === -1) return false;
+      const relativePath = decodeURIComponent(publicUrl.slice(idx + marker.length).split('?')[0]);
+      if (!relativePath || relativePath.includes('..')) return false;
+      const { error } = await supabase.storage.from('catalog-images').remove([relativePath]);
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  // 4. Fetch Orders (bounded to recent 120 by default for low egress; pass 0 for full lifetime history)
+  async getOrders(limit: number = 120): Promise<Order[] | null> {
     if (!this.isConnected() || !supabase) return null;
 
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('orders')
         .select('*, order_items(*), order_sourcing_records(*)')
         .order('created_at', { ascending: false });
+
+      if (limit > 0) {
+        query = query.limit(limit);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         console.warn('Could not fetch live orders:', error.message);
@@ -843,15 +866,21 @@ export const supabaseService = {
     }
   },
 
-  // 9. Fetch Custom Shopping Requests + Quotations
-  async getCustomRequests(): Promise<CustomShoppingRequest[] | null> {
+  // 9. Fetch Custom Shopping Requests + Quotations (bounded to recent 80 by default; pass 0 for full history)
+  async getCustomRequests(limit: number = 80): Promise<CustomShoppingRequest[] | null> {
     if (!this.isConnected() || !supabase) return null;
 
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('custom_shopping_requests')
         .select('*, custom_quotations(*)')
         .order('created_at', { ascending: false });
+
+      if (limit > 0) {
+        query = query.limit(limit);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         console.warn('Could not fetch live custom requests:', error.message);
@@ -1550,6 +1579,40 @@ export const supabaseService = {
       return { ok: false, error: err?.message || 'Could not clear error logs' };
     }
   },
+  // 22. Lead-Admin Safe Storage Hygiene RPC (clears 30+ day old completed list photo blobs, old rate limits & resolved error logs)
+  async runStorageHygiene(retentionDays: number = 30): Promise<{
+    ok: boolean;
+    clearedPhotos?: number;
+    prunedRateLimits?: number;
+    prunedErrors?: number;
+    error?: string;
+  }> {
+    if (!this.isConnected() || !supabase) {
+      return { ok: false, error: 'Database is not connected.' };
+    }
+    try {
+      const { data, error } = await supabase.rpc('run_storage_hygiene', {
+        p_photo_retention_days: Math.max(7, Math.floor(retentionDays)),
+      });
+      if (error || !data) {
+        return {
+          ok: false,
+          error:
+            error?.code === 'PGRST202'
+              ? 'Run supabase/migrations/003_storage_hygiene.sql in Supabase SQL Editor first to enable 1-click storage optimization.'
+              : error?.message || 'Unable to run storage optimization.',
+        };
+      }
+      return {
+        ok: true,
+        clearedPhotos: Number(data.cleared_old_list_photos || 0),
+        prunedRateLimits: Number(data.pruned_rate_limits || 0),
+        prunedErrors: Number(data.pruned_resolved_errors || 0),
+      };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Storage optimization failed.' };
+    }
+  },
 };
 
 // Convenience named exports
@@ -1563,7 +1626,9 @@ export const uploadCatalogImage = (
   file: File,
   folder?: 'products' | 'categories' | 'custom-lists'
 ) => supabaseService.uploadCatalogImage(file, folder);
-export const getOrdersFromDb = () => supabaseService.getOrders();
+export const deleteCatalogStorageImageInDb = (publicUrl?: string | null) =>
+  supabaseService.deleteCatalogStorageImage(publicUrl);
+export const getOrdersFromDb = (limit?: number) => supabaseService.getOrders(limit);
 export const createVerifiedOrderInDb = (
   params: Parameters<typeof supabaseService.createVerifiedOrder>[0]
 ) => supabaseService.createVerifiedOrder(params);
@@ -1604,7 +1669,7 @@ export const assignRiderInDb = (
 ) => supabaseService.assignRider(orderId, rider, orderStatus, statusHistory);
 export const upsertOrderSourcingInDb = (orderId: string, sourcing: OrderSourcingRecord) =>
   supabaseService.upsertOrderSourcing(orderId, sourcing);
-export const getCustomRequestsFromDb = () => supabaseService.getCustomRequests();
+export const getCustomRequestsFromDb = (limit?: number) => supabaseService.getCustomRequests(limit);
 export const saveCustomRequest = (request: CustomShoppingRequest) =>
   supabaseService.saveCustomRequest(request);
 export const updateCustomRequestStageInDb = (
@@ -1671,6 +1736,8 @@ export const updateErrorLogStatusInDb = (
 ) => supabaseService.updateErrorLogStatus(errorId, status, resolutionNote);
 export const deleteErrorLogInDb = (errorId: string) => supabaseService.deleteErrorLog(errorId);
 export const clearErrorLogsInDb = (mode: 'resolved' | 'all') => supabaseService.clearErrorLogs(mode);
+export const runStorageHygieneInDb = (retentionDays?: number) =>
+  supabaseService.runStorageHygiene(retentionDays);
 
 export interface OperationalNotificationPayload {
   event: 'new_order' | 'new_custom_list' | 'quotation_ready' | 'rider_dispatched';

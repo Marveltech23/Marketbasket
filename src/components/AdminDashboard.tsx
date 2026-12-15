@@ -185,8 +185,14 @@ export const AdminDashboard: React.FC = () => {
     logoutAdmin,
     isLiveDatabase,
     lastSyncedAt,
+    isFullHistoryLoaded,
+    loadFullAdminHistory,
+    optimizeDatabaseStorage,
     showToast 
   } = useApp();
+
+  const [isOptimizingStorage, setIsOptimizingStorage] = useState(false);
+  const [isLoadingFullHistory, setIsLoadingFullHistory] = useState(false);
 
   const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
 
@@ -1127,6 +1133,37 @@ export const AdminDashboard: React.FC = () => {
 
           {isOwnerAdmin ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              {isLiveDatabase && !isFullHistoryLoaded && (orders.length >= 120 || customRequests.length >= 80) && (
+                <button
+                  type="button"
+                  disabled={isLoadingFullHistory}
+                  onClick={async () => {
+                    setIsLoadingFullHistory(true);
+                    await loadFullAdminHistory();
+                    setIsLoadingFullHistory(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-[#C85A17] border border-amber-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+                  title="Currently showing the latest 120 orders & 80 lists to keep egress low. Click to load full lifetime history."
+                >
+                  {isLoadingFullHistory ? 'Loading All...' : 'Load All History'}
+                </button>
+              )}
+              {isLiveDatabase && staffRole === 'lead' && (
+                <button
+                  type="button"
+                  disabled={isOptimizingStorage}
+                  onClick={async () => {
+                    setIsOptimizingStorage(true);
+                    await optimizeDatabaseStorage(30);
+                    setIsOptimizingStorage(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border border-emerald-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+                  title="Safely clear 30+ day old completed paper-list photos, old rate limits & resolved error logs (keeps all orders, totals & text records forever)"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>{isOptimizingStorage ? 'Optimizing...' : 'Optimize Storage'}</span>
+                </button>
+              )}
               <span className="text-[11px] font-medium text-stone-400 hidden sm:inline">Workspace view:</span>
               <div className="flex items-center bg-[#F6F3EC] p-0.5 rounded-lg border border-stone-200">
                 {(

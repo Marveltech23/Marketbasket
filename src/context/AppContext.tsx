@@ -32,6 +32,7 @@ import {
   getProducts, 
   upsertProductInDb,
   deleteProductInDb,
+  deleteCatalogStorageImageInDb,
   getOrdersFromDb,
   createVerifiedOrderInDb,
   approveQuotationAndCreateOrderInDb,
@@ -64,6 +65,7 @@ import {
   updateErrorLogStatusInDb,
   deleteErrorLogInDb,
   clearErrorLogsInDb,
+  runStorageHygieneInDb,
   triggerOperationalNotification,
   isSupabaseLive,
   authenticateStaffWithSupabase,
@@ -150,6 +152,15 @@ interface AppContextType {
   isSyncingData: boolean;
   lastSyncedAt: string | null;
   syncFromSupabase: (silent?: boolean) => Promise<void>;
+  isFullHistoryLoaded: boolean;
+  loadFullAdminHistory: () => Promise<void>;
+  optimizeDatabaseStorage: (retentionDays?: number) => Promise<{
+    ok: boolean;
+    clearedPhotos?: number;
+    prunedRateLimits?: number;
+    prunedErrors?: number;
+    error?: string;
+  }>;
 
   // Products & Categories
   products: Product[];
@@ -882,16 +893,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [orders]);
 
-  // Supabase Live Sync State (Low-Egress Scoped Sync — zero 8s polling hammering!)
+  // Supabase Live Sync State (Low-Egress Scoped Sync + 1-min Storefront Catalog Cache)
+  const CATALOG_CACHE_TS_KEY = 'mb_catalog_cached_at';
+  const CATALOG_CACHE_TTL_MS = 60 * 1000;
   const isLiveDatabase = isSupabaseLive();
   const [isSyncingData, setIsSyncingData] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isFullHistoryLoaded, setIsFullHistoryLoaded] = useState<boolean>(false);
+  const isFullHistoryLoadedRef = useRef<boolean>(false);
   const syncInFlightRef = useRef<boolean>(false);
   const pendingWriteCountRef = useRef<number>(0);
   const writeGenerationRef = useRef<number>(0);
-  const lastCatalogSyncAtRef = useRef<number>(0);
+  const lastCatalogSyncAtRef = useRef<number>((() => {
+    if (typeof window === 'undefined' || checkIsAdminUrl()) return 0;
+    try {
+      const hasCachedProducts = Boolean(localStorage.getItem('mb_products'));
+      const hasCachedCategories = Boolean(localStorage.getItem('mb_categories'));
+      const ts = Number(localStorage.getItem(CATALOG_CACHE_TS_KEY) || 0);
+      if (hasCachedProducts && hasCachedCategories && ts > 0 && Date.now() - ts < CATALOG_CACHE_TTL_MS) {
+        return ts;
+      }
+    } catch { /* ignore */ }
+    return 0;
+  })());
   const lastFocusSyncAtRef = useRef<number>(Date.now());
   const lastTrackedSyncAtRef = useRef<number>(0);
+
+  const invalidateCatalogCacheTimestamp = () => {
+    lastCatalogSyncAtRef.current = 0;
+    try {
+      localStorage.removeItem(CATALOG_CACHE_TS_KEY);
+    } catch { /* ignore */ }
+  };
 
   type SyncScope = 'catalog' | 'orders' | 'requests' | 'crm' | 'tracked';
 
@@ -908,9 +941,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const wants = (scope: SyncScope) => scopes === 'all' || scopes.has(scope);
 
     try {
-      // 1. Catalogue (Products & Categories): fetch once on load, or on explicit catalog change / 5-min stale window
-      const catalogStale = Date.now() - lastCatalogSyncAtRef.current > 5 * 60 * 1000;
-      if (wants('catalog') && (forceCatalog || !silent || lastCatalogSyncAtRef.current === 0 || catalogStale || scopes !== 'all')) {
+      // 1. Catalogue (Products & Categories): 1-min storefront cache (instant invalidation on Realtime edits); Admin always fresh
+      const catalogStale = Date.now() - lastCatalogSyncAtRef.current > CATALOG_CACHE_TTL_MS;
+      if (wants('catalog') && (forceCatalog || !silent || isAdminRouteRef.current || lastCatalogSyncAtRef.current === 0 || catalogStale || scopes !== 'all')) {
         const [liveCategories, liveProducts] = await Promise.all([
           getCategories(),
           getProducts(),
@@ -924,21 +957,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (liveProducts && liveProducts.length > 0) {
             setProducts(liveProducts);
           }
-          lastCatalogSyncAtRef.current = Date.now();
+          const nowTs = Date.now();
+          lastCatalogSyncAtRef.current = nowTs;
+          try {
+            localStorage.setItem(CATALOG_CACHE_TS_KEY, String(nowTs));
+          } catch { /* ignore */ }
         }
       }
 
       const activeAdmin = adminUserRef.current;
 
       if (isAdminRouteRef.current && activeAdmin?.authMode === 'supabase') {
-        // 2. Admin Operations Desk: fetch ONLY the requested operational slices (never re-download unchanged tables)
+        // 2. Admin Operations Desk: bounded to latest 120 orders & 80 lists by default to minimize egress (0 = full lifetime history)
         const needOrders = wants('orders');
         const needRequests = wants('requests');
         const needCrm = wants('crm');
+        const ordersLimit = isFullHistoryLoadedRef.current ? 0 : 120;
+        const requestsLimit = isFullHistoryLoadedRef.current ? 0 : 80;
 
         const [liveOrders, liveRequests, liveCustomers, liveSubscribers, liveInquiries] = await Promise.all([
-          needOrders ? getOrdersFromDb() : Promise.resolve(null),
-          needRequests ? getCustomRequestsFromDb() : Promise.resolve(null),
+          needOrders ? getOrdersFromDb(ordersLimit) : Promise.resolve(null),
+          needRequests ? getCustomRequestsFromDb(requestsLimit) : Promise.resolve(null),
           needCrm ? getCustomersFromDb() : Promise.resolve(null),
           needCrm ? getNewsletterSubscribersFromDb() : Promise.resolve(null),
           needCrm ? getContactMessagesFromDb() : Promise.resolve(null),
@@ -1090,17 +1129,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const loadFullAdminHistory = async () => {
+    if (!isSupabaseLive() || !isAdminRouteRef.current) return;
+    isFullHistoryLoadedRef.current = true;
+    setIsFullHistoryLoaded(true);
+    await syncFromSupabase(false, new Set<SyncScope>(['orders', 'requests']));
+  };
+
+  const optimizeDatabaseStorage = async (retentionDays: number = 30) => {
+    const res = await runStorageHygieneInDb(retentionDays);
+    if (res.ok) {
+      const totalFreed =
+        (res.clearedPhotos || 0) + (res.prunedRateLimits || 0) + (res.prunedErrors || 0);
+      showToast(
+        totalFreed > 0
+          ? `Storage optimized: cleared ${res.clearedPhotos || 0} old list photos, ${res.prunedRateLimits || 0} rate-limit logs & ${res.prunedErrors || 0} resolved errors.`
+          : 'Database is already clean — no expired photos or logs older than 30 days found.',
+        'success'
+      );
+      if ((res.clearedPhotos || 0) > 0) {
+        void syncFromSupabase(true, new Set<SyncScope>(['requests']));
+      }
+      if ((res.prunedErrors || 0) > 0) {
+        void refreshErrorLogs();
+      }
+    } else if (res.error) {
+      showToast(res.error, 'warning');
+    }
+    return res;
+  };
+
   // Low-Egress Sync Lifecycle:
-  // - Initial load fetches once
+  // - Initial load honors 1-min storefront catalog cache (Admin always loads fresh)
   // - Admin uses scoped Realtime WebSockets + gentle 3-min orders/lists fallback (NO 8s polling!)
-  // - Storefront uses ZERO Realtime connections and ZERO idle polling on home/shop pages
+  // - Storefront uses single lightweight Realtime push channel (0 idle HTTP polling egress!)
   useEffect(() => {
     if (!isSupabaseLive()) return;
 
     const isAuthedAdmin = isAdminRoute && adminUser?.authMode === 'supabase';
 
-    // Initial mount load
-    syncFromSupabase(true, 'all', lastCatalogSyncAtRef.current === 0);
+    // Initial mount load (Admin forces fresh catalog; Storefront respects 1-min local cache)
+    syncFromSupabase(true, 'all', isAuthedAdmin || lastCatalogSyncAtRef.current === 0);
 
     let unsubscribeRealtime = () => {};
     let adminFallbackInterval: number | null = null;
@@ -1122,6 +1191,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubscribeRealtime = subscribeToStorefrontLiveUpdates({
         onBroadcast: (evt: StorefrontBroadcastEvent) => {
           if (evt.kind === 'catalog_update') {
+            invalidateCatalogCacheTimestamp();
             syncFromSupabase(true, new Set<SyncScope>(['catalog']), true);
             notifyCustomerLiveUpdate(
               `catalog:${evt.summary}`,
@@ -1169,6 +1239,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         },
         onCatalogDbChange: () => {
+          invalidateCatalogCacheTimestamp();
           syncFromSupabase(true, new Set<SyncScope>(['catalog']), true);
           notifyCustomerLiveUpdate(
             'catalog:db_change',
@@ -1728,6 +1799,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...updated,
       lastPriceUpdated: new Date().toISOString(),
     };
+    const existingProd = products.find((p) => p.id === stampedProduct.id);
     const previousProducts = products;
     const nextProducts = products.map((p) => (p.id === stampedProduct.id ? stampedProduct : p));
     writeGenerationRef.current += 1;
@@ -1741,6 +1813,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setProducts(previousProducts);
           showToast(res.error || 'Failed to save product to Supabase', 'error');
           return { ok: false, error: res.error };
+        }
+        if (existingProd?.image && existingProd.image !== stampedProduct.image) {
+          void deleteCatalogStorageImageInDb(existingProd.image);
         }
       }
       const summary = `${stampedProduct.name} price & details updated`;
@@ -1801,6 +1876,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setProducts(previousProducts);
           showToast(res.error || 'Failed to delete product from Supabase', 'error');
           return { ok: false, error: res.error };
+        }
+        if (target?.image) {
+          void deleteCatalogStorageImageInDb(target.image);
         }
       }
       const summary = `${target?.name || 'Catalog item'} removed from store`;
@@ -1863,6 +1941,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateCategory = async (updatedCat: Category): Promise<{ ok: boolean; error?: string }> => {
+    const existingCat = categories.find((c) => c.id === updatedCat.id);
     const previousCategories = categories;
     const nextCategories = categories.map((c) => (c.id === updatedCat.id ? updatedCat : c));
     writeGenerationRef.current += 1;
@@ -1876,6 +1955,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setCategories(previousCategories);
           showToast(res.error || 'Failed to update category in Supabase', 'error');
           return { ok: false, error: res.error };
+        }
+        if (existingCat?.image && existingCat.image !== updatedCat.image) {
+          void deleteCatalogStorageImageInDb(existingCat.image);
         }
       }
       const summary = `Category "${updatedCat.name}" updated`;
@@ -1903,6 +1985,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setCategories(previousCategories);
           showToast(res.error || 'Failed to delete category from Supabase', 'error');
           return { ok: false, error: res.error };
+        }
+        if (target?.image) {
+          void deleteCatalogStorageImageInDb(target.image);
         }
       }
       const summary = `Category "${target?.name || categoryId}" updated`;
@@ -2959,6 +3044,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isSyncingData,
         lastSyncedAt,
         syncFromSupabase,
+        isFullHistoryLoaded,
+        loadFullAdminHistory,
+        optimizeDatabaseStorage,
 
         products,
         categories,

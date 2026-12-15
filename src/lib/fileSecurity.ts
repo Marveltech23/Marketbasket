@@ -59,7 +59,7 @@ export const detectRealImageFormat = async (file: Blob): Promise<VerifiedImageFo
 /**
  * Generates an unpredictable, cryptographically random filename (never uses the user's original filename).
  */
-export const generateRandomSafeFilename = (ext: 'jpg' = 'jpg'): string => {
+export const generateRandomSafeFilename = (ext: 'webp' | 'jpg' = 'webp'): string => {
   const randomBytes = new Uint8Array(16);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     crypto.getRandomValues(randomBytes);
@@ -107,12 +107,13 @@ export const sanitizeImageUrl = (rawUrl: string): string | null => {
  */
 export const inspectAndSanitizeImageFile = async (
   file: File,
-  maxOutputDim: number = 720,
-  jpegQuality: number = 0.78
+  maxOutputDim: number = 640,
+  quality: number = 0.72
 ): Promise<{
   ok: boolean;
   dataUrl?: string;
   blob?: Blob;
+  contentType?: 'image/webp' | 'image/jpeg';
   randomFilename?: string;
   detectedFormat?: VerifiedImageFormat;
   error?: string;
@@ -190,22 +191,36 @@ export const inspectAndSanitizeImageFile = async (
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(img, 0, 0, width, height);
 
-    const cleanDataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
-    const cleanBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Failed to encode sanitized image.'))),
-        'image/jpeg',
-        jpegQuality
-      );
+    // Prefer compact WebP (~45-55% smaller than JPEG); fall back cleanly to JPEG on older browsers
+    let outputMime: 'image/webp' | 'image/jpeg' = 'image/webp';
+    let cleanBlob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((b) => resolve(b), 'image/webp', quality);
     });
 
+    if (!cleanBlob || cleanBlob.type !== 'image/webp') {
+      outputMime = 'image/jpeg';
+      cleanBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('Failed to encode sanitized image.'))),
+          'image/jpeg',
+          quality
+        );
+      });
+    }
+
+    const cleanDataUrl = canvas.toDataURL(outputMime, quality);
+    const verifiedDataUrl = cleanDataUrl.startsWith(`data:${outputMime};base64,`)
+      ? cleanDataUrl
+      : canvas.toDataURL('image/jpeg', quality);
+
     // Step 4: Cryptographically random filename (original filename completely discarded)
-    const randomFilename = generateRandomSafeFilename('jpg');
+    const randomFilename = generateRandomSafeFilename(outputMime === 'image/webp' ? 'webp' : 'jpg');
 
     return {
       ok: true,
-      dataUrl: cleanDataUrl,
+      dataUrl: verifiedDataUrl,
       blob: cleanBlob,
+      contentType: outputMime,
       randomFilename,
       detectedFormat,
     };
