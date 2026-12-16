@@ -230,7 +230,7 @@ export const AdminDashboard: React.FC = () => {
  description: '',
  storageTips: '',
  sourcingOrigin: undefined,
- image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+ image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/hero/nigerian-foodstuffs-hero-6c983b16.jpg',
  inStock: true,
  isPopular: true,
  lastPriceUpdated: new Date().toISOString(),
@@ -291,7 +291,7 @@ export const AdminDashboard: React.FC = () => {
  setCategoryDraft({
  name: '',
  description: '',
- image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+ image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/hero/nigerian-foodstuffs-hero-6c983b16.jpg',
     });
   };
 
@@ -4271,7 +4271,7 @@ export const AdminDashboard: React.FC = () => {
  sourcingOrigin: foodDraft.sourcingOrigin?.trim() || undefined,
  image:
  foodDraft.image.trim() ||
-                            'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+                            'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/hero/nigerian-foodstuffs-hero-6c983b16.jpg',
  variants: cleanVariants,
  lastPriceUpdated: new Date().toISOString(),
                         };
@@ -4421,7 +4421,7 @@ export const AdminDashboard: React.FC = () => {
                         }
  const safeImage =
  categoryDraft.image.trim() ||
-                          'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80';
+                          'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/hero/nigerian-foodstuffs-hero-6c983b16.jpg';
 
  setIsSavingCatalog(true);
  setCatalogModalError(null);

@@ -28,7 +28,7 @@ export const CATEGORIES: Category[] = [
     name: 'Rice, Beans & Grains',
     slug: 'rice-grains',
     description: 'Cleaned local rice, brown beans, sweet corn & sorghum from Benue & Kano',
-    image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/rice-grains-28550df8.jpg',
     itemCount: 8,
   },
   {
@@ -36,7 +36,7 @@ export const CATEGORIES: Category[] = [
     name: 'Garri & Swallow',
     slug: 'garri-swallow',
     description: 'Yellow and white garri, poundo yam flour, elubo, and cassava fufu',
-    image: 'https://images.unsplash.com/photo-1627483262268-9c2b5b2834b5?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/garri-swallow-f170e4a1.jpg',
     itemCount: 6,
   },
   {
@@ -44,7 +44,7 @@ export const CATEGORIES: Category[] = [
     name: 'Yam & Potatoes',
     slug: 'yam-potatoes',
     description: 'Fresh Benue & Abuja yams, sweet potatoes, and Jos Irish potatoes',
-    image: 'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/yam-potatoes-eba40cc0.jpg',
     itemCount: 5,
   },
   {
@@ -52,7 +52,7 @@ export const CATEGORIES: Category[] = [
     name: 'Fresh Vegetables',
     slug: 'fresh-vegetables',
     description: 'Hand-picked Ugwu, bitterleaf, waterleaf, scent leaf and spinach',
-    image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/fresh-vegetables-0dc19cca.jpg',
     itemCount: 7,
   },
   {
@@ -60,7 +60,7 @@ export const CATEGORIES: Category[] = [
     name: 'Tomatoes & Peppers',
     slug: 'tomatoes-peppers',
     description: 'Fresh Jos tomatoes, fiery Ata Rodo, Tatase, Shombo and blend baskets',
-    image: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/tomatoes-peppers-d6263a63.jpg',
     itemCount: 6,
   },
   {
@@ -68,7 +68,7 @@ export const CATEGORIES: Category[] = [
     name: 'Onions & Seasonings',
     slug: 'onions-seasonings',
     description: 'Aliero dry red onions, Cameroon pepper, locust beans (Iru), ginger & garlic',
-    image: 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/onions-seasonings-5f689935.jpg',
     itemCount: 8,
   },
   {
@@ -76,7 +76,7 @@ export const CATEGORIES: Category[] = [
     name: 'Palm Oil & Vegetable Oil',
     slug: 'palm-oil-vegetable-oil',
     description: 'Unadulterated Nsukka red palm oil, pure groundnut and soya vegetable oil',
-    image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/palm-oil-vegetable-oil-efe7f135.jpg',
     itemCount: 4,
   },
   {
@@ -84,7 +84,7 @@ export const CATEGORIES: Category[] = [
     name: 'Dried Fish & Seafood',
     slug: 'dried-fish-seafood',
     description: 'Calabar crayfish, Mangala smoked fish, catfish, and original Stockfish',
-    image: 'https://images.unsplash.com/photo-1534483509719-3feaee7c30da?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/dried-fish-seafood-046c5c1d.jpg',
     itemCount: 6,
   },
   {
@@ -92,7 +92,7 @@ export const CATEGORIES: Category[] = [
     name: 'Meat & Poultry (Subject to Market)',
     slug: 'meat-poultry',
     description: 'Sourced early morning from certified slaughterhouses and butcher markets',
-    image: 'https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/meat-poultry-ffb606a4.jpg',
     itemCount: 3,
   },
   {
@@ -100,7 +100,7 @@ export const CATEGORIES: Category[] = [
     name: 'Nuts & Soup Thickener',
     slug: 'nuts-other',
     description: 'Hand-picked Egusi seeds, Ogbono (dika nut), Groundnuts, and achi',
-    image: 'https://images.unsplash.com/photo-1508737804141-4c3b688e2546?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/nuts-other-4ed87085.jpg',
     itemCount: 5,
   },
 ];
@@ -114,9 +114,9 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Firm, dry and naturally sweet old-crop white yams from Benue farms. Excellent for smooth pounded yam or crispy boiled yam with egg sauce.',
     storageTips: 'Store in a cool, airy, dry basket away from direct sunlight and damp floors.',
     sourcingOrigin: 'Utako Market, Abuja (Sourced from Zaki Biam, Benue State)',
-    image: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/390bfd640178734859669a10.jpg',
     additionalImages: [
-      'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=800&q=80',
+      'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/yam-potatoes-eba40cc0.jpg',
     ],
     variants: [
       { id: 'v-yam-1', name: '1 Large Tuber (Approx. 2.5kg)', unit: 'tuber', unitAmount: 1, price: 3500, marketPurchaseEstCost: 2700, inStock: true },
@@ -135,7 +135,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Crisp, sour, oil-infused yellow garri. Well-fried and thoroughly dried without moisture or sand. Ideal for heavy eba swallow or refreshing cold soak with roasted groundnuts.',
     storageTips: 'Keep tightly sealed in an airtight plastic drum or bucket.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/05ad33f2842d8c61188e0089.jpg',
     variants: [
       { id: 'v-gy-paint', name: '1 Paint Bucket (Approx. 3.8kg)', unit: 'paint bucket', unitAmount: 1, price: 4200, marketPurchaseEstCost: 3300, inStock: true },
       { id: 'v-gy-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 1200, marketPurchaseEstCost: 900, inStock: true },
@@ -153,7 +153,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Fine-grained, delightfully sharp and tangy Ijebu-style white garri. Sifted clean without chaff. Perfect for quick drinking or light eba.',
     storageTips: 'Keep in dry container with tight lid.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/156b3863753996314226baf8.jpg',
     variants: [
       { id: 'v-gw-paint', name: '1 Paint Bucket (Approx. 4kg)', unit: 'paint bucket', unitAmount: 1, price: 4500, marketPurchaseEstCost: 3500, inStock: true },
       { id: 'v-gw-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 1300, marketPurchaseEstCost: 950, inStock: true },
@@ -170,7 +170,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Double de-stoned Nigerian long-grain rice. Clean, aromatic, high swelling capacity, and free from chaff or sand particles.',
     storageTips: 'Store in dry pantry. Place bay leaves or dried pepper in bag to repel weevils.',
     sourcingOrigin: 'Dutse Market & Direct Millers, Abuja',
-    image: 'https://images.unsplash.com/photo-1536304993881-ff6e9eefa2a6?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/a439f94f2783e4a3bbd2c0a3.jpg',
     variants: [
       { id: 'v-rice-paint', name: '1 Paint Bucket (Approx. 4kg)', unit: 'paint bucket', unitAmount: 1, price: 6800, marketPurchaseEstCost: 5500, inStock: true },
       { id: 'v-rice-derica', name: '1 Derica Tin (Approx. 850g)', unit: 'derica', unitAmount: 1, price: 1950, marketPurchaseEstCost: 1550, inStock: true },
@@ -189,7 +189,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Naturally sweet, fast-cooking brown honey beans. Carefully hand-picked to remove stones, dirt, and damaged grains.',
     storageTips: 'Store in tightly sealed airtight containers.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1515543237350-b3eea1ec8082?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/fcad83087c3823d86e504c8f.jpg',
     variants: [
       { id: 'v-beans-paint', name: '1 Paint Bucket (Approx. 4.2kg)', unit: 'paint bucket', unitAmount: 1, price: 7800, marketPurchaseEstCost: 6300, inStock: true },
       { id: 'v-beans-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 2100, marketPurchaseEstCost: 1650, inStock: true },
@@ -207,7 +207,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Crisp, thick-fleshed round tomatoes harvested from Jos farms. Free from rot or sour water. Picked firm so they stay fresh in your kitchen for over a week.',
     storageTips: 'Spread out on open tray in well-ventilated room or blend and freeze.',
     sourcingOrigin: 'Utako Market Produce Trucks, Abuja',
-    image: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/b2f0cc3be83887b13f6b814e.jpg',
     variants: [
       { id: 'v-tom-basket-small', name: 'Small Market Basket (Approx. 3kg)', unit: 'basket', unitAmount: 1, price: 3500, marketPurchaseEstCost: 2600, inStock: true },
       { id: 'v-tom-paint', name: '1 Paint Bucket Filled', unit: 'paint bucket', unitAmount: 1, price: 5200, marketPurchaseEstCost: 4000, inStock: true },
@@ -225,7 +225,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Aromatic, intensely spicy fresh scotch bonnet peppers. Firm, glossy red and yellow skins, clean and mold-free.',
     storageTips: 'Wash, de-stalk, dry thoroughly before storing in fridge crisper or freezer.',
     sourcingOrigin: 'Utako Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1588252303782-cb80119abd6d?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/tomatoes-peppers-d6263a63.jpg',
     variants: [
       { id: 'v-rodo-paint', name: '1 Paint Bucket', unit: 'paint bucket', unitAmount: 1, price: 6500, marketPurchaseEstCost: 5100, inStock: true },
       { id: 'v-rodo-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 1800, marketPurchaseEstCost: 1350, inStock: true },
@@ -243,7 +243,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Large, thick and fleshy red bell peppers that give Nigerian Jollof rice and stew its signature deep red color and rich aroma.',
     storageTips: 'De-seed and blend, or keep dry in perforated vegetable bag.',
     sourcingOrigin: 'Utako Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/tomatoes-peppers-d6263a63.jpg',
     variants: [
       { id: 'v-tatase-paint', name: '1 Paint Bucket', unit: 'paint bucket', unitAmount: 1, price: 6000, marketPurchaseEstCost: 4600, inStock: true },
       { id: 'v-tatase-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 1700, marketPurchaseEstCost: 1250, inStock: true },
@@ -260,7 +260,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Crisp, spicy, firm dry red onions from Kebbi/Aliero farms. High pungent flavor with long shelf life.',
     storageTips: 'Keep in woven wire or mesh baskets in dry room. Do not seal in plastic bag.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/4945eecd5c778a3ae7961560.jpg',
     variants: [
       { id: 'v-onion-paint', name: '1 Paint Bucket (Approx. 3.5kg)', unit: 'paint bucket', unitAmount: 1, price: 4800, marketPurchaseEstCost: 3700, inStock: true },
       { id: 'v-onion-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 1400, marketPurchaseEstCost: 1050, inStock: true },
@@ -278,7 +278,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Unbleached, rich, deep red palm oil sourced from Nsukka/Delta mills. Thick consistency, pure natural scent, zero water or coloring agents.',
     storageTips: 'Store at room temperature. Natural congealing in cool weather is normal.',
     sourcingOrigin: 'Wuse Market Specialty Oil Sheds, Abuja',
-    image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/38dedba44c8c7fbfe34d4c39.jpg',
     variants: [
       { id: 'v-oil-2l', name: '2 Litre Keg (Sealed)', unit: 'litre', unitAmount: 2, price: 4500, marketPurchaseEstCost: 3600, inStock: true },
       { id: 'v-oil-5l', name: '5 Litre Canister (Sealed)', unit: 'litre', unitAmount: 5, price: 10500, marketPurchaseEstCost: 8500, inStock: true },
@@ -296,7 +296,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Sweet, fragrant, large dried crayfish from Calabar/Oron coast. Thoroughly winnowed and sifted to guarantee zero sand or shells.',
     storageTips: 'Freeze or store in airtight jar with whole dried chillies.',
     sourcingOrigin: 'Wuse Market Seafood Depot, Abuja',
-    image: 'https://images.unsplash.com/photo-1534483509719-3feaee7c30da?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/a241675e3f09b2353e259d0b.jpg',
     variants: [
       { id: 'v-cray-paint', name: '1 Paint Bucket (Clean Whole)', unit: 'paint bucket', unitAmount: 1, price: 7500, marketPurchaseEstCost: 5900, inStock: true },
       { id: 'v-cray-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 2100, marketPurchaseEstCost: 1600, inStock: true },
@@ -314,7 +314,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Golden-brown firewood-smoked Mangala fish. Deeply savory aroma, bone-dry and free from insects or chemicals.',
     storageTips: 'Wrap in brown paper or store in freezer.',
     sourcingOrigin: 'Utako Market Fish Sheds, Abuja',
-    image: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/products/76619491878587f1d1346794.jpg',
     variants: [
       { id: 'v-fish-pack-4', name: 'Pack of 4 Large Smoked Catfish', unit: 'pack', unitAmount: 4, price: 8500, marketPurchaseEstCost: 6800, inStock: true },
       { id: 'v-fish-pack-8', name: 'Pack of 8 Medium Mangala Pieces', unit: 'pack', unitAmount: 8, price: 14000, marketPurchaseEstCost: 11000, inStock: true },
@@ -331,7 +331,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Vibrant green, farm-fresh Ugwu leaves harvested at dawn. Tender shoots rich in iron. Can be delivered whole or freshly sliced upon request.',
     storageTips: 'Wrap unwashed leaves in newspaper and refrigerate.',
     sourcingOrigin: 'Direct Gwagwalada & Giri Market Gardens',
-    image: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/fresh-vegetables-0dc19cca.jpg',
     variants: [
       { id: 'v-ugwu-bunch-3', name: '3 Big Fresh Bunches', unit: 'bunch', unitAmount: 3, price: 1500, marketPurchaseEstCost: 1000, inStock: true },
       { id: 'v-ugwu-sliced-pack', name: '1kg Cleaned & Sliced Pack', unit: 'pack', unitAmount: 1, price: 2500, marketPurchaseEstCost: 1700, inStock: true },
@@ -348,7 +348,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Clean, plump melon seeds with high oil content. Machine or hand peeled, zero bitter skin pieces. Perfect for rich Nigerian Egusi soup.',
     storageTips: 'Store in cool dry place or blend and keep in freezer.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1508737804141-4c3b688e2546?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/nuts-other-4ed87085.jpg',
     variants: [
       { id: 'v-egusi-paint', name: '1 Paint Bucket', unit: 'paint bucket', unitAmount: 1, price: 8500, marketPurchaseEstCost: 6800, inStock: true },
       { id: 'v-egusi-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 2300, marketPurchaseEstCost: 1800, inStock: true },
@@ -366,7 +366,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'High-draw wild bush mango seeds. Tested for elasticity and draw power. Guarantees rich, slippery soup without lumps or stale taste.',
     storageTips: 'Store in airtight containers.',
     sourcingOrigin: 'Wuse Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/nuts-other-4ed87085.jpg',
     variants: [
       { id: 'v-ogbono-paint', name: '1 Paint Bucket (Seeds)', unit: 'paint bucket', unitAmount: 1, price: 18500, marketPurchaseEstCost: 15200, inStock: true },
       { id: 'v-ogbono-derica', name: '1 Derica Tin', unit: 'derica', unitAmount: 1, price: 4800, marketPurchaseEstCost: 3900, inStock: true },
@@ -384,7 +384,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Strong, traditionally fermented organic locust beans. Salty or washed sweet option available. The secret savoriness behind classic Nigerian native soups.',
     storageTips: 'Store in freezer container or salted glass jar.',
     sourcingOrigin: 'Utako Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/onions-seasonings-5f689935.jpg',
     variants: [
       { id: 'v-iru-tub', name: '500g Washed & Salted Tub', unit: 'pack', unitAmount: 0.5, price: 2200, marketPurchaseEstCost: 1600, inStock: true },
       { id: 'v-iru-dried', name: 'Dried Whole Iru Woro (1kg)', unit: 'pack', unitAmount: 1, price: 4000, marketPurchaseEstCost: 3000, inStock: true },
@@ -401,7 +401,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Butchered early morning from healthy cattle under strict veterinary inspection. Cut into neat soup-sized portions and chilled immediately for delivery.',
     storageTips: 'Keep refrigerated for use same day, or freeze immediately.',
     sourcingOrigin: 'Dei-Dei International Abattoir & Garki Abattoir, Abuja',
-    image: 'https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/meat-poultry-ffb606a4.jpg',
     variants: [
       { id: 'v-beef-2kg', name: '2kg Mixed Beef & Soft Bone', unit: 'kg', unitAmount: 2, price: 11000, marketPurchaseEstCost: 9200, inStock: true },
       { id: 'v-beef-5kg', name: '5kg Family Cut (Boneless & Assorted)', unit: 'kg', unitAmount: 5, price: 27000, marketPurchaseEstCost: 23000, inStock: true },
@@ -419,7 +419,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     description: 'Sweet, smooth, rich in beta-carotene. Washed clean and sorted to eliminate bruises or weevil damage.',
     storageTips: 'Keep in ventilated dry space.',
     sourcingOrigin: 'Utako Market, Abuja',
-    image: 'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=800&q=80',
+    image: 'https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/categories/yam-potatoes-eba40cc0.jpg',
     variants: [
       { id: 'v-pot-paint', name: '1 Paint Bucket', unit: 'paint bucket', unitAmount: 1, price: 3200, marketPurchaseEstCost: 2400, inStock: true },
       { id: 'v-pot-basket', name: 'Small Market Basket', unit: 'basket', unitAmount: 1, price: 2200, marketPurchaseEstCost: 1600, inStock: true },

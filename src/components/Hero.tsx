@@ -99,8 +99,8 @@ export const Hero: React.FC = () => {
             <Card variant="bento" className="overflow-hidden">
               <div className="aspect-[4/3] w-full bg-subtle overflow-hidden">
                 <ResilientImage
-                  src="https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&w=1000&q=85"
-                  alt="Fresh Nigerian raw foodstuffs and farm produce"
+                  src="https://gwkirywuejlnynvudzhf.supabase.co/storage/v1/object/public/catalog-images/hero/nigerian-foodstuffs-hero-6c983b16.jpg"
+                  alt="Fresh Nigerian raw foodstuffs including yams, Jos tomatoes, ata rodo peppers, okra, red onions, egusi, crayfish, and leafy greens"
                   fallbackLabel="Fresh Abuja Foodstuffs"
                   loading="eager"
                   className="w-full h-full object-cover"
