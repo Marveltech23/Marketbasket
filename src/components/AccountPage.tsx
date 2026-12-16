@@ -393,8 +393,8 @@ export const AccountPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 1b. Pending Payment Banner (for newly approved custom list / checkout orders awaiting final confirmation) */}
-        {order.paymentStatus === 'pending' && order.orderStatus !== 'cancelled' && order.orderStatus !== 'refunded' && (
+        {/* 1b. Pending Payment Banner (ONLY while order is still at order_received awaiting confirmation) */}
+        {order.paymentStatus === 'pending' && order.orderStatus === 'order_received' && (
           <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#C85A17]">

@@ -1762,7 +1762,14 @@ export interface OperationalNotificationPayload {
 export const triggerOperationalNotification = async (
   payload: OperationalNotificationPayload
 ): Promise<void> => {
-  if (!supabaseService.isConnected() || !supabase) return;
+  // Only invoke the Supabase Edge Function when explicitly enabled (avoids noisy 404 CORS errors before Edge Function deploy)
+  if (
+    !supabaseService.isConnected() ||
+    !supabase ||
+    import.meta.env.VITE_ENABLE_NOTIFICATIONS_FN !== 'true'
+  ) {
+    return;
+  }
   try {
     // Hardened C2: Send ONLY event + referenceNumber; Edge Function looks up authoritative recipient & totals in DB
     await supabase.functions.invoke('send-notification', {

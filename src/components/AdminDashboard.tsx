@@ -61,7 +61,8 @@ import {
   Image as ImageIcon,
   FolderPlus,
   Star,
-  ChevronDown
+  ChevronDown,
+  ArrowRight
 } from 'lucide-react';
 
 const renderDetailedActivityNote = (note: string) => {
@@ -193,6 +194,7 @@ export const AdminDashboard: React.FC = () => {
 
   const [isOptimizingStorage, setIsOptimizingStorage] = useState(false);
   const [isLoadingFullHistory, setIsLoadingFullHistory] = useState(false);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
 
   const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
 
@@ -778,9 +780,112 @@ export const AdminDashboard: React.FC = () => {
     ['checked_and_packed', 'awaiting_dispatch', 'out_for_delivery'].includes(o.orderStatus)
   );
 
-  // Handle open quotation builder
+  // Seamless 1-click handoff from an Approved Custom List straight to its live Order in Order Fulfilment
+  const openOrderInFulfilment = (orderOrNumber: Order | string) => {
+    const targetOrder =
+      typeof orderOrNumber === 'string'
+        ? orders.find((o) => o.orderNumber === orderOrNumber || o.id === orderOrNumber)
+        : orderOrNumber;
+
+    setActiveRequestForStageUpdate(null);
+    setActiveRequestForQuoting(null);
+    setLiveEditedModalNotice(null);
+    setOrderFilter('all');
+    setOrderSearch('');
+    setActiveSection('orders');
+
+    if (targetOrder) {
+      setExpandedOrderIds((prev) => ({ ...prev, [targetOrder.id]: true }));
+      setHighlightedOrderId(targetOrder.id);
+      setTimeout(() => {
+        const el =
+          document.getElementById(`admin-order-row-${targetOrder.id}`) ||
+          document.getElementById(`admin-order-card-${targetOrder.id}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+      setTimeout(() => {
+        setHighlightedOrderId((prev) => (prev === targetOrder.id ? null : prev));
+      }, 4500);
+      showToast(`Opened Order #${targetOrder.orderNumber} in Order Fulfilment — update Shopping / Dispatch stage here.`, 'info');
+    } else if (typeof orderOrNumber === 'string') {
+      setOrderSearch(orderOrNumber);
+      showToast(`Searching Order Fulfilment for ${orderOrNumber}...`, 'info');
+    }
+  };
+
+  // Guided "What To Do Next" 1-click progression for every active order
+  const getOrderNextStepAction = (
+    o: Order
+  ): { label: string; onClick: () => void; tone: 'emerald' | 'amber' } | null => {
+    switch (o.orderStatus) {
+      case 'order_received':
+        return {
+          label: 'Next: Confirm Payment',
+          tone: 'emerald',
+          onClick: () =>
+            updateOrderStatus(
+              o.id,
+              'payment_confirmed',
+              FRIENDLY_ORDER_NOTES.payment_confirmed || 'Payment confirmed — ready for shopping.'
+            ),
+        };
+      case 'payment_confirmed':
+        return {
+          label: 'Next: Start Shopping',
+          tone: 'emerald',
+          onClick: () =>
+            updateOrderStatus(
+              o.id,
+              'shopping_in_progress',
+              FRIENDLY_ORDER_NOTES.shopping_in_progress || 'Personal shopper is now selecting fresh foodstuffs.'
+            ),
+        };
+      case 'shopping_in_progress':
+        return {
+          label: 'Next: Mark Checked & Packed',
+          tone: 'emerald',
+          onClick: () =>
+            updateOrderStatus(
+              o.id,
+              'checked_and_packed',
+              FRIENDLY_ORDER_NOTES.checked_and_packed || 'Items quality-checked and hygienically packed.'
+            ),
+        };
+      case 'checked_and_packed':
+        return {
+          label: 'Next: Ready for Dispatch',
+          tone: 'amber',
+          onClick: () =>
+            updateOrderStatus(
+              o.id,
+              'awaiting_dispatch',
+              FRIENDLY_ORDER_NOTES.awaiting_dispatch || 'Packed and queued for an Abuja dispatch rider.'
+            ),
+        };
+      case 'awaiting_dispatch':
+        return {
+          label: 'Next: Assign & Dispatch Rider',
+          tone: 'amber',
+          onClick: () => {
+            openRiderAndSourcingModal(o);
+            setDispatchOutImmediately(true);
+          },
+        };
+      case 'out_for_delivery':
+        return {
+          label: 'Next: Verify PIN & Deliver',
+          tone: 'emerald',
+          onClick: () => openDeliveryPinModal(o),
+        };
+      default:
+        return null;
+    }
+  };
+
+  // Handle open quotation builder (ensures Custom Lists tab is active so modal opens cleanly from Overview too!)
   const openQuotationBuilder = (req: CustomShoppingRequest) => {
     setLiveEditedModalNotice(null);
+    setActiveSection('custom-requests');
     setActiveRequestForQuoting(req);
     const districtObj = districts.find(d => d.name === req.district) || districts[0];
 
@@ -1494,7 +1599,12 @@ export const AdminDashboard: React.FC = () => {
 
                 <div className="divide-y divide-stone-100 text-xs">
                   {orders.slice(0, 4).map(o => (
-                    <div key={o.id} className="py-3 flex items-center justify-between gap-3">
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => openOrderInFulfilment(o)}
+                      className="w-full text-left py-3 px-2 -mx-2 rounded-lg hover:bg-[#FAF8F4] flex items-center justify-between gap-3 transition-colors"
+                    >
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-stone-900">{o.orderNumber}</span>
@@ -1510,10 +1620,10 @@ export const AdminDashboard: React.FC = () => {
                       <div className="text-right">
                         <span className="font-extrabold text-[#0f3e2e] num">₦{o.total.toLocaleString()}</span>
                         <span className="block text-[10px] uppercase font-bold text-[#C85A17] mt-0.5">
-                          {o.orderStatus.replace(/_/g, ' ')}
+                          {o.orderStatus.replace(/_/g, ' ')} →
                         </span>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -1578,12 +1688,28 @@ export const AdminDashboard: React.FC = () => {
                         >
                           View List
                         </button>
-                        <button
-                          onClick={() => openQuotationBuilder(req)}
-                          className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shrink-0"
-                        >
-                          {req.quotation ? 'Edit Quote' : 'Quote Items'}
-                        </button>
+                        {req.status === 'approved' && (req.linkedOrderNumber || orders.some((o) => o.quotationId && o.quotationId === req.quotation?.id)) ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const match =
+                                (req.linkedOrderNumber && orders.find((o) => o.orderNumber === req.linkedOrderNumber)) ||
+                                orders.find((o) => o.quotationId && o.quotationId === req.quotation?.id);
+                              openOrderInFulfilment(match || req.linkedOrderNumber!);
+                            }}
+                            className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shrink-0 inline-flex items-center gap-1"
+                          >
+                            <span>Fulfil Order</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => openQuotationBuilder(req)}
+                            className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shrink-0"
+                          >
+                            {req.quotation ? 'Edit Quote' : 'Quote Items'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1646,8 +1772,17 @@ export const AdminDashboard: React.FC = () => {
                 ) : (
                   filteredAdminOrders.map((o) => {
                     const isOrderExpanded = Boolean(expandedOrderIds[o.id]);
+                    const nextStep = getOrderNextStepAction(o);
                     return (
-                      <div key={o.id} className="rounded-xl border border-stone-200 bg-white overflow-hidden">
+                      <div
+                        key={o.id}
+                        id={`admin-order-card-${o.id}`}
+                        className={`rounded-xl border bg-white overflow-hidden transition-all ${
+                          highlightedOrderId === o.id
+                            ? 'border-[#E67E22] ring-2 ring-[#E67E22]/40'
+                            : 'border-stone-200'
+                        }`}
+                      >
                         <div className="p-3.5 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div>
@@ -1664,6 +1799,21 @@ export const AdminDashboard: React.FC = () => {
                               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOrderExpanded ? 'rotate-180' : ''}`} />
                             </button>
                           </div>
+
+                          {nextStep && (
+                            <button
+                              type="button"
+                              onClick={nextStep.onClick}
+                              className={`w-full py-2.5 px-3 rounded-lg font-bold text-xs text-white flex items-center justify-center gap-1.5 shadow-sm transition-colors ${
+                                nextStep.tone === 'amber'
+                                  ? 'bg-[#E67E22] hover:bg-[#D35400]'
+                                  : 'bg-[#0f3e2e] hover:bg-[#16533f]'
+                              }`}
+                            >
+                              <span>{nextStep.label}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           <select
                             value={o.orderStatus}
@@ -1772,12 +1922,18 @@ export const AdminDashboard: React.FC = () => {
                       </tr>
                     ) : filteredAdminOrders.map((o) => {
                       const isOrderExpanded = Boolean(expandedOrderIds[o.id]);
+                      const nextStep = getOrderNextStepAction(o);
                       return (
                       <React.Fragment key={o.id}>
                       <tr
+                        id={`admin-order-row-${o.id}`}
                         onClick={() => toggleOrderDropdown(o.id)}
                         className={`cursor-pointer transition-colors ${
-                          isOrderExpanded ? 'bg-[#EBF4EE]/50' : 'hover:bg-stone-50'
+                          highlightedOrderId === o.id
+                            ? 'bg-amber-50/90 ring-2 ring-inset ring-[#E67E22]'
+                            : isOrderExpanded
+                            ? 'bg-[#EBF4EE]/50'
+                            : 'hover:bg-stone-50'
                         }`}
                       >
                         <td className="p-3">
@@ -1812,29 +1968,79 @@ export const AdminDashboard: React.FC = () => {
                           <p className="text-[10px] text-stone-400 num">Items: ₦{o.subtotal.toLocaleString()} + Del: ₦{o.deliveryFee.toLocaleString()}</p>
                         </td>
                         <td className="p-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-900">
-                            {o.paymentStatus}
-                          </span>
+                          {(() => {
+                            const isPaymentCleared =
+                              o.paymentStatus === 'paid' ||
+                              [
+                                'payment_confirmed',
+                                'shopping_in_progress',
+                                'checked_and_packed',
+                                'awaiting_dispatch',
+                                'out_for_delivery',
+                                'delivered',
+                              ].includes(o.orderStatus);
+                            const badgeLabel =
+                              o.paymentStatus === 'refunded'
+                                ? 'REFUNDED'
+                                : o.paymentStatus === 'failed'
+                                  ? 'FAILED'
+                                  : o.paymentStatus === 'paid'
+                                    ? 'PAID'
+                                    : isPaymentCleared
+                                      ? 'CONFIRMED'
+                                      : 'PENDING';
+                            const badgeClass =
+                              o.paymentStatus === 'refunded' || o.paymentStatus === 'failed'
+                                ? 'bg-rose-100 text-rose-900'
+                                : isPaymentCleared
+                                  ? 'bg-emerald-100 text-emerald-900'
+                                  : 'bg-amber-100 text-amber-900';
+                            return (
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${badgeClass}`}>
+                                {badgeLabel}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="p-3" onClick={(e) => e.stopPropagation()}>
-                          {/* Order Status Selector */}
-                          <select
-                            value={o.orderStatus}
-                            onChange={(e) => {
-                              const next = e.target.value as OrderStatus;
-                              updateOrderStatus(o.id, next, FRIENDLY_ORDER_NOTES[next] || 'Order status updated.');
-                            }}
-                            className="text-xs p-1.5 rounded-lg border border-stone-300 font-bold text-stone-800 bg-white"
-                          >
-                            <option value="order_received">Order Received</option>
-                            <option value="payment_confirmed">Payment Confirmed</option>
-                            <option value="shopping_in_progress">Shopping in Progress</option>
-                            <option value="checked_and_packed">Checked & Packed</option>
-                            <option value="awaiting_dispatch">Awaiting Dispatch</option>
-                            <option value="out_for_delivery">Out for Delivery</option>
-                            <option value="delivered">Delivered</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
+                          <div className="space-y-1.5">
+                            {nextStep && (
+                              <button
+                                type="button"
+                                onClick={nextStep.onClick}
+                                className={`w-full px-2.5 py-1.5 rounded-lg font-bold text-[11px] text-white inline-flex items-center justify-center gap-1 shadow-xs transition-colors ${
+                                  nextStep.tone === 'amber'
+                                    ? 'bg-[#E67E22] hover:bg-[#D35400]'
+                                    : 'bg-[#0f3e2e] hover:bg-[#16533f]'
+                                }`}
+                              >
+                                <span>{nextStep.label}</span>
+                                <ArrowRight className="w-3 h-3 shrink-0" />
+                              </button>
+                            )}
+                            {/* Full Order Status Selector */}
+                            <select
+                              value={o.orderStatus}
+                              onChange={(e) => {
+                                const next = e.target.value as OrderStatus;
+                                if (next === 'delivered') {
+                                  openDeliveryPinModal(o);
+                                  return;
+                                }
+                                updateOrderStatus(o.id, next, FRIENDLY_ORDER_NOTES[next] || 'Order status updated.');
+                              }}
+                              className="w-full text-[11px] p-1.5 rounded-lg border border-stone-300 font-bold text-stone-700 bg-white"
+                            >
+                              <option value="order_received">Order Received</option>
+                              <option value="payment_confirmed">Payment Confirmed</option>
+                              <option value="shopping_in_progress">Shopping in Progress</option>
+                              <option value="checked_and_packed">Checked &amp; Packed</option>
+                              <option value="awaiting_dispatch">Awaiting Dispatch</option>
+                              <option value="out_for_delivery">Out for Delivery</option>
+                              <option value="delivered">Delivered (Verify PIN)</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </div>
                         </td>
                         <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap justify-end items-center gap-1.5">
@@ -2122,8 +2328,8 @@ export const AdminDashboard: React.FC = () => {
 
             {/* Substitution & Refund Modal */}
             {orderForSubstitution && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl w-full max-w-lg p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+                <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-7 space-y-5 border border-stone-200 shadow-2xl text-xs">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
                       <h3 className="font-bold text-stone-900 text-base">
@@ -2342,20 +2548,39 @@ export const AdminDashboard: React.FC = () => {
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openCustomStageModal(req)}
-                              className="bg-amber-100 text-amber-950 border border-amber-300 font-bold py-2 rounded-lg text-[11px]"
-                            >
-                              Update Stage
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openQuotationBuilder(req)}
-                              className="bg-[#0f3e2e] text-white font-bold py-2 rounded-lg text-[11px]"
-                            >
-                              {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
-                            </button>
+                            {req.status === 'approved' && (req.linkedOrderNumber || orders.some((o) => o.quotationId && o.quotationId === req.quotation?.id)) ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const match =
+                                    (req.linkedOrderNumber && orders.find((o) => o.orderNumber === req.linkedOrderNumber)) ||
+                                    orders.find((o) => o.quotationId && o.quotationId === req.quotation?.id);
+                                  openOrderInFulfilment(match || req.linkedOrderNumber!);
+                                }}
+                                className="col-span-2 bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-sm"
+                              >
+                                <Truck className="w-3.5 h-3.5 text-emerald-200" />
+                                <span>Fulfil Order ({req.linkedOrderNumber || 'Open in Orders'})</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openCustomStageModal(req)}
+                                  className="bg-amber-100 text-amber-950 border border-amber-300 font-bold py-2 rounded-lg text-[11px]"
+                                >
+                                  Update Stage
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openQuotationBuilder(req)}
+                                  className="bg-[#0f3e2e] text-white font-bold py-2 rounded-lg text-[11px]"
+                                >
+                                  {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
+                                </button>
+                              </>
+                            )}
                             {(() => {
                               const waHref = getCustomerWhatsAppHref(req.phone, buildCustomListWhatsAppMessage(req));
                               return waHref ? (
@@ -2438,7 +2663,7 @@ export const AdminDashboard: React.FC = () => {
                       const stageMeta = CUSTOM_LIST_STAGES.find((s) => s.key === req.status);
                       const linkedOrder = req.linkedOrderNumber
                         ? orders.find((o) => o.orderNumber === req.linkedOrderNumber)
-                        : undefined;
+                        : orders.find((o) => o.quotationId && o.quotationId === req.quotation?.id);
                       const isListExpanded = Boolean(expandedListIds[req.id]);
 
                       return (
@@ -2477,11 +2702,22 @@ export const AdminDashboard: React.FC = () => {
                                 </p>
                               )}
                               {req.linkedOrderNumber && (
-                                <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px] font-bold">
-                                  {linkedOrder?.orderStatus === 'delivered'
-                                    ? `Delivered ✓ (${req.linkedOrderNumber})`
-                                    : `Order: ${req.linkedOrderNumber}`}
-                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openOrderInFulfilment(linkedOrder || req.linkedOrderNumber!);
+                                  }}
+                                  className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-mono text-[10px] font-bold transition-colors"
+                                  title="Open this order in Order Fulfilment"
+                                >
+                                  <span>
+                                    {linkedOrder?.orderStatus === 'delivered'
+                                      ? `Delivered ✓ (${req.linkedOrderNumber})`
+                                      : `Order: ${req.linkedOrderNumber}`}
+                                  </span>
+                                  <ArrowRight className="w-2.5 h-2.5" />
+                                </button>
                               )}
                             </div>
                           </div>
@@ -2548,6 +2784,21 @@ export const AdminDashboard: React.FC = () => {
                           }`}>
                             {stageMeta?.label || req.status.replace(/_/g, ' ')}
                           </span>
+                          {req.status === 'approved' && (linkedOrder || req.linkedOrderNumber) ? (
+                            <p className="text-[11px] font-bold text-[#0f3e2e] mt-1">
+                              {linkedOrder?.orderStatus === 'delivered'
+                                ? `Order ${linkedOrder.orderNumber} delivered ✓`
+                                : `Next: Open ${linkedOrder?.orderNumber || req.linkedOrderNumber} in Order Fulfilment (${(linkedOrder?.orderStatus || 'order_received').replace(/_/g, ' ')})`}
+                            </p>
+                          ) : req.status === 'quotation_ready' ? (
+                            <p className="text-[10px] font-semibold text-[#C85A17] mt-1">
+                              Next: Waiting for customer to approve &amp; pay
+                            </p>
+                          ) : req.status !== 'declined' ? (
+                            <p className="text-[10px] font-semibold text-stone-500 mt-1">
+                              Next: Confirm prices &amp; click &ldquo;Prepare Quote&rdquo;
+                            </p>
+                          ) : null}
                           {latestUpdate && (
                             <div className="text-[11px] text-stone-700 mt-1.5">
                               {renderDetailedActivityNote(latestUpdate.note)}
@@ -2580,20 +2831,39 @@ export const AdminDashboard: React.FC = () => {
                                 Mark Seen
                               </button>
                             )}
-                            <button
-                              onClick={() => openCustomStageModal(req)}
-                              className="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-bold px-3 py-2 rounded-xl transition-all inline-flex items-center gap-1"
-                              title="Update fulfilment stage and notify customer live"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5" />
-                              <span>Update Stage</span>
-                            </button>
-                            <button
-                              onClick={() => openQuotationBuilder(req)}
-                              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3.5 py-2 rounded-xl transition-all"
-                            >
-                              {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
-                            </button>
+                            {req.status === 'approved' && (linkedOrder || req.linkedOrderNumber) ? (
+                              <button
+                                type="button"
+                                onClick={() => openOrderInFulfilment(linkedOrder || req.linkedOrderNumber!)}
+                                className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3.5 py-2 rounded-xl transition-all inline-flex items-center gap-1.5 shadow-sm"
+                                title="Jump directly to this order in Order Fulfilment to update Shopping, Packing, Rider Dispatch & Delivery"
+                              >
+                                <Truck className="w-3.5 h-3.5 text-emerald-200" />
+                                <span>
+                                  {linkedOrder?.orderStatus === 'delivered'
+                                    ? 'View Delivered Order'
+                                    : 'Fulfil Order'}
+                                </span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => openCustomStageModal(req)}
+                                  className="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-bold px-3 py-2 rounded-xl transition-all inline-flex items-center gap-1"
+                                  title="Update fulfilment stage and notify customer live"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" />
+                                  <span>Update Stage</span>
+                                </button>
+                                <button
+                                  onClick={() => openQuotationBuilder(req)}
+                                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-[11px] font-bold px-3.5 py-2 rounded-xl transition-all"
+                                >
+                                  {req.quotation ? 'Edit Quote' : 'Prepare Quote'}
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2800,12 +3070,12 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Quotation Preparation Modal */}
+            {/* Quotation Preparation Modal (Fixed Viewport with Sticky Header & Footer — Zero Overflow) */}
             {activeRequestForQuoting && latestQuotingReq && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 sm:py-8">
-                <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 space-y-6 border border-stone-200 shadow-2xl my-auto">
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+                <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-stone-200 shadow-2xl">
                   
-                  <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+                  <div className="shrink-0 px-5 sm:px-7 py-4 border-b border-stone-200 bg-[#FAF8F4] flex items-center justify-between gap-2">
                     <div>
                       <h3 className="font-bold text-stone-900 text-base">
                         Prepare Quotation for {latestQuotingReq.requestNumber}
@@ -2819,11 +3089,13 @@ export const AdminDashboard: React.FC = () => {
                         setActiveRequestForQuoting(null);
                         setLiveEditedModalNotice(null);
                       }}
-                      className="p-1.5 rounded-full hover:bg-stone-100"
+                      className="p-1.5 rounded-full hover:bg-stone-200/70"
                     >
                       <X className="w-5 h-5 text-stone-500" />
                     </button>
                   </div>
+
+                  <div className="flex-1 overflow-y-auto min-h-0 px-5 sm:px-7 py-5 space-y-5">
 
                   {/* LIVE ALERT BANNER IF CUSTOMER EDITED THIS LIST WHILE SHOPPER HAS IT OPEN! */}
                   {(liveEditedModalNotice || latestQuotingReq.hasUnreadEdit) && (
@@ -3092,12 +3364,14 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Send Button */}
-                  <div className="pt-4 border-t border-stone-200 flex justify-end gap-3">
+                  </div>
+
+                  {/* Sticky Footer Send Button */}
+                  <div className="shrink-0 px-5 sm:px-7 py-4 border-t border-stone-200 bg-[#FAF8F4] flex justify-end gap-3">
                     <button
                       type="button"
                       onClick={() => setActiveRequestForQuoting(null)}
-                      className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-100"
+                      className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-200/60"
                     >
                       Cancel
                     </button>
@@ -3107,7 +3381,7 @@ export const AdminDashboard: React.FC = () => {
                       className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-6 py-2.5 rounded-xl shadow-md flex items-center gap-2"
                     >
                       <Send className="w-4 h-4 text-emerald-300" />
-                      <span>Issue & Send Quotation to Customer</span>
+                      <span>Issue &amp; Send Quotation to Customer</span>
                     </button>
                   </div>
 
@@ -3663,8 +3937,8 @@ export const AdminDashboard: React.FC = () => {
 
             {/* UNIFIED FOODSTUFF EDITOR MODAL (Add New OR Edit Name, Image, Category, Description, Units & Prices) */}
             {foodEditorMode && foodDraft && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-4">
-                <div className="bg-white rounded-2xl w-full max-w-2xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs my-6">
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+                <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-7 space-y-5 border border-stone-200 shadow-2xl text-xs">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
                       <h3 className="font-bold text-stone-900 text-base">
@@ -4008,8 +4282,8 @@ export const AdminDashboard: React.FC = () => {
 
             {/* CATEGORY EDITOR MODAL (Add New Category OR Edit Name, Description & Cover Image) */}
             {categoryEditorMode && categoryDraft && (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl w-full max-w-lg p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+                <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-7 space-y-5 border border-stone-200 shadow-2xl text-xs">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                     <div>
                       <h3 className="font-bold text-stone-900 text-base">
@@ -4506,8 +4780,8 @@ export const AdminDashboard: React.FC = () => {
 
         {/* GLOBAL MODAL 1: DISPATCH RIDER ASSIGNMENT & SOURCING FINANCIALS (Works from Orders & Delivery tabs) */}
         {selectedAdminOrder && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl w-full max-w-2xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl">
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+            <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-7 space-y-5 border border-stone-200 shadow-2xl">
               <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                 <div>
                   <h3 className="font-bold text-stone-900 text-base flex items-center gap-2">
@@ -4700,17 +4974,23 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* GLOBAL MODAL 2: CUSTOM LIST FULFILMENT STAGE & LIVE CUSTOMER UPDATE */}
-        {activeRequestForStageUpdate && latestStageReq && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl w-full max-w-xl p-6 sm:p-8 space-y-5 border border-stone-200 shadow-2xl text-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-stone-200">
-                <div>
+        {/* GLOBAL MODAL 2: CUSTOM LIST FULFILMENT STAGE & LIVE CUSTOMER UPDATE (Sticky Header + Scrollable Body + Sticky Footer — Zero Overflow!) */}
+        {activeRequestForStageUpdate && latestStageReq && (() => {
+          const linkedStageOrder = latestStageReq.linkedOrderNumber
+            ? orders.find((o) => o.orderNumber === latestStageReq.linkedOrderNumber)
+            : orders.find((o) => o.quotationId && o.quotationId === latestStageReq.quotation?.id);
+
+          return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+            <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border border-stone-200 shadow-2xl text-xs">
+              {/* Sticky Header */}
+              <div className="shrink-0 px-5 sm:px-7 py-4 border-b border-stone-200 bg-[#FAF8F4] flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <h3 className="font-bold text-stone-900 text-base flex items-center gap-2">
-                    <ClipboardList className="w-5 h-5 text-[#E67E22]" />
-                    <span>Update Custom List Stage: {latestStageReq.requestNumber}</span>
+                    <ClipboardList className="w-5 h-5 text-[#E67E22] shrink-0" />
+                    <span className="truncate">Update Custom List Stage: {latestStageReq.requestNumber}</span>
                   </h3>
-                  <p className="text-stone-500 mt-0.5">
+                  <p className="text-stone-500 mt-0.5 truncate">
                     Customer: {latestStageReq.customerName} ({latestStageReq.phone}) • 📍 {latestStageReq.district}
                   </p>
                 </div>
@@ -4719,11 +4999,37 @@ export const AdminDashboard: React.FC = () => {
                     setActiveRequestForStageUpdate(null);
                     setLiveEditedModalNotice(null);
                   }}
-                  className="p-1.5 rounded-full hover:bg-stone-100"
+                  className="p-1.5 rounded-full hover:bg-stone-200/70 shrink-0"
                 >
                   <X className="w-5 h-5 text-stone-500" />
                 </button>
               </div>
+
+              {/* Scrollable Middle Content */}
+              <div className="flex-1 overflow-y-auto min-h-0 px-5 sm:px-7 py-5 space-y-5">
+              {/* CLEAR HANDOFF BANNER WHEN ALREADY APPROVED & CONVERTED TO ACTIVE ORDER */}
+              {latestStageReq.status === 'approved' && (linkedStageOrder || latestStageReq.linkedOrderNumber) && (
+                <div className="p-4 rounded-xl bg-[#EBF4EE] border-2 border-[#0f3e2e] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-extrabold text-[#0f3e2e] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>Converted to Active Order: {linkedStageOrder?.orderNumber || latestStageReq.linkedOrderNumber}</span>
+                    </p>
+                    <p className="text-stone-700 leading-relaxed">
+                      This list is already approved! Manage <strong>Shopping in Progress, Checked &amp; Packed, Rider Dispatch &amp; Delivery PIN</strong> directly in <strong>Order Fulfilment</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openOrderInFulfilment(linkedStageOrder || latestStageReq.linkedOrderNumber!)}
+                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-4 py-2.5 rounded-xl shrink-0 inline-flex items-center justify-center gap-1.5 shadow-sm"
+                  >
+                    <Truck className="w-4 h-4 text-emerald-200" />
+                    <span>Open in Order Fulfilment</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
 
               {(liveEditedModalNotice || latestStageReq.hasUnreadEdit) && (
                 <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-[#E67E22] space-y-2">
@@ -4932,11 +5238,14 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
 
-              <div className="pt-3 border-t border-stone-200 flex justify-end gap-2">
+              </div>
+
+              {/* Sticky Footer */}
+              <div className="shrink-0 px-5 sm:px-7 py-4 border-t border-stone-200 bg-[#FAF8F4] flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setActiveRequestForStageUpdate(null)}
-                  className="px-4 py-2.5 rounded-xl font-semibold text-stone-600 hover:bg-stone-100"
+                  className="px-4 py-2.5 rounded-xl font-semibold text-stone-600 hover:bg-stone-200/60"
                 >
                   Cancel
                 </button>
@@ -4958,7 +5267,8 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* GLOBAL MODAL 3: FULL-SCREEN CUSTOM LIST PHOTO VIEWER */}
         {previewPhotoModal && (
