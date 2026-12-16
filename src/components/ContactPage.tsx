@@ -6,6 +6,7 @@ import {
   getSupportPhoneHref,
   getSupportWhatsAppHref,
 } from '../lib/businessConfig';
+import { Button, Card, FieldLabel, Input, Select, StatePanel, Textarea } from './ui';
 import {
   Phone,
   Mail,
@@ -42,223 +43,210 @@ export const ContactPage: React.FC = () => {
   };
 
   return (
-    <div className="py-10 sm:py-16 bg-[#FCFAF6] min-h-screen">
+    <div className="py-10 sm:py-16 bg-canvas min-h-screen">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Editorial Page Header */}
-        <div className="pb-8 mb-10 border-b border-stone-200 max-w-2xl">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
+        {/* Page Header */}
+        <div className="pb-8 mb-10 border-b border-line max-w-2xl">
+          <p className="text-[13px] font-medium text-ink-muted mb-1.5">
             Abuja Customer Care &amp; Operations
           </p>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
+          <h1 className="text-[26px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
             Contact &amp; Delivery Coverage
           </h1>
-          <p className="text-sm text-stone-600 mt-2 leading-relaxed">
+          <p className="text-[15px] text-ink-secondary mt-2 leading-[1.55]">
             Have questions about your foodstuff order, bulk restaurant supply, or delivery timing? Reach our Abuja order desk directly.
           </p>
         </div>
 
-        {/* Hairline-Divided Direct Contact Strip (No 3 Repetitive Cards) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-0 md:divide-x md:divide-stone-200 pb-10 mb-12 border-b border-stone-200 text-xs">
-          <div className="md:pr-8 flex items-start gap-3">
-            <Phone className="w-4 h-4 text-[#0f3e2e] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                Phone &amp; WhatsApp
-              </p>
+        {/* Direct Contact Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pb-10 mb-12 border-b border-line">
+          <Card variant="subtle" className="p-5 flex items-start gap-3.5">
+            <Phone className="w-4 h-4 text-brand shrink-0 mt-1" strokeWidth={1.75} />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink-muted">Phone &amp; WhatsApp</p>
               <a
                 href={getSupportPhoneHref()}
-                className="text-sm font-bold text-stone-900 hover:text-[#0f3e2e] underline decoration-stone-300 underline-offset-2 mt-1 num inline-block"
+                className="text-[15px] font-semibold text-ink hover:text-brand underline decoration-line-strong underline-offset-4 mt-1 num inline-block"
               >
                 {BUSINESS_CONFIG.supportPhoneDisplay}
               </a>
-              <p className="text-stone-500 mt-0.5">{BUSINESS_CONFIG.operatingHours}</p>
+              <p className="text-[13px] text-ink-muted mt-1">{BUSINESS_CONFIG.operatingHours}</p>
               <a
                 href={getSupportWhatsAppHref()}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3 py-1.5 rounded-lg text-[11px] transition-colors"
+                className="mt-3 inline-flex items-center gap-2 min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse font-medium px-3.5 py-2 rounded-control text-[13px] transition-colors"
               >
-                <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
+                <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Chat on WhatsApp</span>
               </a>
             </div>
-          </div>
+          </Card>
 
-          <div className="md:px-8 flex items-start gap-3">
-            <Mail className="w-4 h-4 text-[#0f3e2e] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                Email Support
-              </p>
+          <Card variant="subtle" className="p-5 flex items-start gap-3.5">
+            <Mail className="w-4 h-4 text-brand shrink-0 mt-1" strokeWidth={1.75} />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink-muted">Email Support</p>
               <a
                 href={getSupportEmailHref('Food Basket Inquiry')}
-                className="text-sm font-bold text-stone-900 hover:text-[#0f3e2e] underline decoration-stone-300 underline-offset-2 mt-1 inline-block break-all"
+                className="text-[15px] font-semibold text-ink hover:text-brand underline decoration-line-strong underline-offset-4 mt-1 inline-block break-all"
               >
                 {BUSINESS_CONFIG.supportEmail}
               </a>
-              <p className="text-stone-500 mt-0.5">Replies within 1 business hour</p>
+              <p className="text-[13px] text-ink-muted mt-1">Replies within 1 business hour</p>
             </div>
-          </div>
+          </Card>
 
-          <div className="md:pl-8 flex items-start gap-3">
-            <MapPin className="w-4 h-4 text-[#E67E22] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                Operations Desk
-              </p>
-              <p className="text-sm font-bold text-stone-900 mt-1">Food Basket Dispatch Hub</p>
-              <p className="text-stone-500 mt-0.5">Abuja, FCT, Nigeria</p>
+          <Card variant="subtle" className="p-5 flex items-start gap-3.5">
+            <MapPin className="w-4 h-4 text-brand shrink-0 mt-1" strokeWidth={1.75} />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink-muted">Operations Desk</p>
+              <p className="text-[15px] font-semibold text-ink mt-1">Food Basket Dispatch Hub</p>
+              <p className="text-[13px] text-ink-muted mt-1">Abuja, FCT, Nigeria</p>
             </div>
-          </div>
+          </Card>
         </div>
 
-        {/* Asymmetric 12-Col Form & Policies Split */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-          {/* Left: Clean Message Form (6 cols) */}
-          <div className="lg:col-span-6 bg-white rounded-xl border border-stone-200 p-6 sm:p-8">
-            <h2 className="text-lg font-extrabold text-[#0f3e2e]">Send a Message</h2>
-            <p className="text-xs text-stone-500 mt-1 mb-6">
+        {/* Form & Policies Split */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Left: Message Form (6 cols) */}
+          <Card className="lg:col-span-6 p-6 sm:p-8">
+            <h2 className="text-[20px] font-semibold text-ink tracking-[-0.02em]">
+              Send a Message
+            </h2>
+            <p className="text-[14px] text-ink-muted mt-1 mb-6">
               Fill out the form below and our Abuja team will follow up promptly.
             </p>
 
             {sent ? (
-              <div className="p-6 rounded-lg bg-[#EBF4EE] border border-emerald-200 space-y-2">
-                <div className="flex items-center gap-2 text-[#0f3e2e] font-bold text-sm">
-                  <CheckCircle2 className="w-5 h-5" />
-                  <span>Message Received</span>
-                </div>
-                <p className="text-xs text-stone-700 leading-relaxed">
-                  Thank you for reaching out. Our Abuja customer care desk will respond shortly.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSent(false)}
-                  className="text-xs font-bold text-[#0f3e2e] underline pt-2 inline-block"
-                >
-                  Send another message
-                </button>
-              </div>
+              <StatePanel
+                tone="success"
+                icon={<CheckCircle2 className="w-5 h-5 text-status-success" strokeWidth={1.75} />}
+                title="Message Received"
+                description="Thank you for reaching out. Our Abuja customer care desk will respond shortly."
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => setSent(false)}>
+                    Send another message
+                  </Button>
+                }
+              />
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1.5">Full Name *</label>
-                  <input
+                  <FieldLabel htmlFor="contact-name">Full Name *</FieldLabel>
+                  <Input
+                    id="contact-name"
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Hajiya Maryam"
-                    className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1.5">Email Address *</label>
-                  <input
+                  <FieldLabel htmlFor="contact-email">Email Address *</FieldLabel>
+                  <Input
+                    id="contact-email"
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="e.g. maryam@example.com"
-                    className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1.5">Subject</label>
-                  <select
+                  <FieldLabel htmlFor="contact-subject">Subject</FieldLabel>
+                  <Select
+                    id="contact-subject"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-lg border border-stone-300 bg-white font-medium focus:outline-none focus:border-[#0f3e2e]"
                   >
                     <option value="General Foodstuff Inquiry">General Foodstuff Inquiry</option>
                     <option value="Restaurant / Bulk Supply">Restaurant / Bulk Supply</option>
                     <option value="Custom Quotation Question">Custom Quotation Question</option>
                     <option value="Delivery Timing / Dispatch">Delivery Timing / Dispatch</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1.5">Message *</label>
-                  <textarea
+                  <FieldLabel htmlFor="contact-message">Message *</FieldLabel>
+                  <Textarea
+                    id="contact-message"
                     rows={4}
                     required
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="How can we help with your foodstuff order today?"
-                    className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  className="w-full bg-[#0f3e2e] hover:bg-[#16533f] text-white py-3 rounded-lg font-bold text-xs transition-colors flex items-center justify-center gap-2"
-                >
-                  <Send className="w-3.5 h-3.5 text-emerald-200" />
+                <Button type="submit" size="lg" className="w-full">
+                  <Send className="w-4 h-4" strokeWidth={1.75} />
                   <span>Send Message</span>
-                </button>
+                </Button>
               </form>
             )}
-          </div>
+          </Card>
 
           {/* Right: Policies & Abuja Delivery Schedule (6 cols) */}
           <div className="lg:col-span-6 space-y-10">
-            {/* Substitution & Refund Policy */}
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-[#0f3e2e] font-bold text-sm">
-                <RotateCcw className="w-4 h-4 text-[#E67E22]" />
+              <div className="flex items-center gap-2 text-ink font-semibold text-[18px] tracking-[-0.02em]">
+                <RotateCcw className="w-4 h-4 text-brand shrink-0" strokeWidth={1.75} />
                 <span>Transparent Substitution &amp; Refund Policy</span>
               </div>
-              <p className="text-xs text-stone-600 leading-relaxed">
+              <p className="text-[14px] text-ink-secondary leading-[1.55]">
                 If any item on your order does not meet our freshness standard on the day of shopping:
               </p>
-              <ul className="space-y-2.5 text-xs text-stone-700 pt-1">
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#0f3e2e] shrink-0 mt-0.5" />
+              <ul className="space-y-3 text-[14px] text-ink-secondary pt-1">
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-brand shrink-0 mt-1" strokeWidth={1.75} />
                   <span>
-                    <strong className="text-stone-900">Approval First:</strong> We never swap a variety or measure without calling or messaging you first.
+                    <strong className="font-semibold text-ink">Approval First:</strong> We never swap a variety or measure without calling or messaging you first.
                   </span>
                 </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#0f3e2e] shrink-0 mt-0.5" />
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-brand shrink-0 mt-1" strokeWidth={1.75} />
                   <span>
-                    <strong className="text-stone-900">Instant Item Refund:</strong> Decline any substitute and receive an immediate refund for that item.
+                    <strong className="font-semibold text-ink">Instant Item Refund:</strong> Decline any substitute and receive an immediate refund for that item.
                   </span>
                 </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#0f3e2e] shrink-0 mt-0.5" />
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-brand shrink-0 mt-1" strokeWidth={1.75} />
                   <span>
-                    <strong className="text-stone-900">Locked Checkout Totals:</strong> Confirmed prices are never silently inflated.
+                    <strong className="font-semibold text-ink">Locked Checkout Totals:</strong> Confirmed prices are never silently inflated.
                   </span>
                 </li>
               </ul>
             </div>
 
-            {/* Abuja Delivery Zones Table */}
-            <div className="pt-8 border-t border-stone-200 space-y-3">
-              <div className="flex items-center gap-2 text-[#0f3e2e] font-bold text-sm">
-                <Truck className="w-4 h-4 text-[#0f3e2e]" />
+            {/* Abuja Delivery Zones List */}
+            <div className="pt-8 border-t border-line space-y-3">
+              <div className="flex items-center gap-2 text-ink font-semibold text-[18px] tracking-[-0.02em]">
+                <Truck className="w-4 h-4 text-brand shrink-0" strokeWidth={1.75} />
                 <span>Abuja Delivery Zones &amp; Dispatch Fees</span>
               </div>
-              <p className="text-xs text-stone-500">
+              <p className="text-[14px] text-ink-muted">
                 Flat zone-based dispatch fees across Abuja FCT:
               </p>
 
-              <div className="max-h-64 overflow-y-auto bg-white border border-stone-200 rounded-xl divide-y divide-stone-100 text-xs">
+              <Card className="max-h-72 overflow-y-auto divide-y divide-line">
                 {districts.map((d) => (
-                  <div key={d.id} className="px-4 py-2.5 flex items-center justify-between">
+                  <div key={d.id} className="px-4 py-3 flex items-center justify-between gap-3">
                     <div>
-                      <span className="font-semibold text-stone-900">{d.name}</span>
-                      <span className="text-[11px] text-stone-400 block">
+                      <span className="text-[14px] font-medium text-ink">{d.name}</span>
+                      <span className="text-[13px] text-ink-muted block">
                         {d.zone} &middot; {d.estimatedHours}
                       </span>
                     </div>
-                    <span className="font-bold text-[#0f3e2e] num">
+                    <span className="text-[14px] font-semibold text-ink num shrink-0">
                       ₦{d.deliveryFee.toLocaleString()}
                     </span>
                   </div>
                 ))}
-              </div>
+              </Card>
             </div>
           </div>
         </div>

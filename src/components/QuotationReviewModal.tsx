@@ -1,33 +1,49 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import confetti from 'canvas-confetti';
-import { 
-  X, 
-  CheckCircle2, 
-  Clock, 
-  ArrowRight, 
+import {
+  Badge,
+  Button,
+  Modal,
+  TableContainer,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableHeaderCell,
+  TableCell,
+  Textarea,
+  FieldLabel,
+} from './ui';
+import {
+  CheckCircle2,
+  Clock,
+  ArrowRight,
   MessageSquare,
   CreditCard,
   Building2,
   Smartphone,
-  Lock
+  Lock,
+  MapPin,
 } from 'lucide-react';
 
 export const QuotationReviewModal: React.FC = () => {
-  const { 
-    activeQuotationForModal, 
-    setActiveQuotationForModal, 
+  const {
+    activeQuotationForModal,
+    setActiveQuotationForModal,
     customRequests,
     editCustomRequest,
-    approveQuotationAndPay, 
-    declineQuotation, 
+    approveQuotationAndPay,
+    declineQuotation,
     setActiveTab,
     setAccountInitialTab,
-    showToast 
+    showToast,
   } = useApp();
 
   const [step, setStep] = useState<'review' | 'payment'>('review');
-  const [paymentMethod, setPaymentMethod] = useState<'paystack_card' | 'paystack_transfer' | 'paystack_ussd'>('paystack_card');
+  const [paymentMethod, setPaymentMethod] = useState<
+    'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
+  >('paystack_card');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSendingAdjustment, setIsSendingAdjustment] = useState(false);
   const [showAdjustmentInput, setShowAdjustmentInput] = useState(false);
@@ -136,60 +152,50 @@ export const QuotationReviewModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-[2px] flex items-start sm:items-center justify-center p-2.5 sm:p-6 animate-fade-in">
-      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden border border-stone-200 my-auto">
-        
-        {/* Header */}
-        <div className="p-4 sm:p-6 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-900 border border-amber-300">
-                {step === 'review' ? 'Step 1 of 2 · Review Quote' : 'Step 2 of 2 · Make Payment'}
-              </span>
-              <span className="text-xs font-mono font-bold text-stone-500">
-                #{quotation.quotationNumber}
-              </span>
-            </div>
-            <h2 className="text-xl font-black text-[#0f3e2e] mt-1 font-display">
-              {step === 'review' ? 'Review Itemized Market Quotation' : 'Complete Payment for Approved List'}
-            </h2>
-          </div>
-
-          <button
-            onClick={() => setActiveQuotationForModal(null)}
-            className="p-2 rounded-full hover:bg-stone-200 text-stone-500 hover:text-stone-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Content Body */}
-        {step === 'review' ? (
-        <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 max-h-[78vh] overflow-y-auto">
-          
+    <Modal
+      open={Boolean(activeQuotationForModal)}
+      onClose={() => setActiveQuotationForModal(null)}
+      maxWidthClass="max-w-3xl"
+      title={
+        step === 'review'
+          ? 'Review Itemized Market Quotation'
+          : 'Complete Payment for Approved List'
+      }
+      subtitle={
+        <span className="inline-flex flex-wrap items-center gap-2 mt-0.5">
+          <Badge tone={step === 'review' ? 'warning' : 'brand'}>
+            {step === 'review' ? 'Step 1 of 2 · Review Quote' : 'Step 2 of 2 · Make Payment'}
+          </Badge>
+          <span className="font-mono text-[13px] font-medium text-ink-muted">
+            #{quotation.quotationNumber}
+          </span>
+        </span>
+      }
+    >
+      {step === 'review' ? (
+        <div className="space-y-5">
           {/* Validity & Customer Details Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[#FCFAF6] border border-stone-200 text-xs">
-            <div>
-              <p className="text-stone-500 font-medium">Customer & Destination:</p>
-              <p className="font-bold text-stone-900">{quotation.customer.name}</p>
-              <p className="text-stone-600 line-clamp-1">{quotation.customer.deliveryAddress}</p>
-              <p className="text-[#0f3e2e] font-semibold mt-0.5">📍 {quotation.customer.district}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-card bg-subtle border border-line text-[14px]">
+            <div className="space-y-0.5">
+              <p className="text-[12px] font-medium text-ink-muted">Customer &amp; Destination:</p>
+              <p className="font-semibold text-ink">{quotation.customer.name}</p>
+              <p className="text-[13px] text-ink-secondary line-clamp-1">
+                {quotation.customer.deliveryAddress}
+              </p>
+              <p className="text-[13px] text-ink font-medium inline-flex items-center gap-1 pt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-brand shrink-0" strokeWidth={1.75} />
+                <span>{quotation.customer.district}</span>
+              </p>
             </div>
 
-            <div className="sm:text-right space-y-1">
-              <div
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold text-[11px] ${
-                  isExpired
-                    ? 'bg-rose-50 border-rose-200 text-rose-800'
-                    : 'bg-amber-50 border-amber-200 text-amber-900'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${isExpired ? 'text-rose-600' : 'text-[#E67E22]'}`} />
+            <div className="sm:text-right space-y-1.5">
+              <Badge tone={isExpired ? 'danger' : 'warning'}>
+                <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>
                   {isExpired ? `Expired (${formattedExpiry})` : `Valid Until: ${formattedExpiry}`}
                 </span>
-              </div>
-              <p className="text-[10px] text-stone-400">
+              </Badge>
+              <p className="text-[12px] text-ink-muted">
                 {isExpired
                   ? 'Request an adjustment below to receive today’s refreshed pricing'
                   : 'Prices locked for your Abuja delivery window'}
@@ -199,298 +205,284 @@ export const QuotationReviewModal: React.FC = () => {
 
           {/* Itemized Table */}
           <div>
-            <h3 className="text-xs font-bold text-stone-800 uppercase tracking-wider mb-2">
+            <h3 className="text-[13px] font-semibold text-ink-secondary mb-2.5">
               Itemized Foodstuff Breakdown
             </h3>
-            
-            <div className="border border-stone-200 rounded-2xl overflow-x-auto shadow-xs">
-              <table className="w-full min-w-[440px] text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-stone-100 text-stone-700 font-bold border-b border-stone-200">
-                    <th className="p-3">Foodstuff Description</th>
-                    <th className="p-3">Quantity</th>
-                    <th className="p-3 text-right">Unit Price</th>
-                    <th className="p-3 text-right">Amount</th>
+
+            <TableContainer>
+              <Table className="min-w-[460px]">
+                <TableHead>
+                  <tr>
+                    <TableHeaderCell>Foodstuff Description</TableHeaderCell>
+                    <TableHeaderCell>Quantity</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Unit Price</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Amount</TableHeaderCell>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
+                </TableHead>
+                <TableBody>
                   {quotation.items.map((item) => (
-                    <tr key={item.id} className="hover:bg-stone-50/80 transition-colors">
-                      <td className="p-3">
-                        <p className="font-bold text-stone-900">{item.foodstuffName}</p>
+                    <TableRow key={item.id}>
+                      <TableCell>
+                        <p className="font-medium text-ink">{item.foodstuffName}</p>
                         {item.staffComment && (
-                          <p className="text-[10px] text-stone-500 italic mt-0.5">
+                          <p className="text-[12px] text-ink-muted mt-0.5">
                             Note: {item.staffComment}
                           </p>
                         )}
-                      </td>
-                      <td className="p-3 text-[#E67E22] font-semibold">
+                      </TableCell>
+                      <TableCell className="text-ink-secondary font-medium">
                         {item.quantityQuoted}
-                      </td>
-                      <td className="p-3 text-right font-medium text-stone-700">
+                      </TableCell>
+                      <TableCell className="text-right text-ink-secondary num">
                         ₦{item.unitPrice.toLocaleString()}
-                      </td>
-                      <td className="p-3 text-right font-bold text-[#0f3e2e]">
+                      </TableCell>
+                      <TableCell className="text-right font-semibold text-ink num">
                         ₦{item.itemSubtotal.toLocaleString()}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </TableContainer>
           </div>
 
           {/* Pricing Summary Box */}
-          <div className="p-4 rounded-2xl bg-[#FCFAF6] border border-stone-200 space-y-2 text-xs">
-            <div className="flex justify-between text-stone-600">
+          <div className="p-4 rounded-card bg-subtle border border-line space-y-2 text-[14px]">
+            <div className="flex justify-between text-ink-secondary">
               <span>Foodstuffs Subtotal:</span>
-              <span className="font-bold text-stone-900">₦{quotation.itemsSubtotal.toLocaleString()}</span>
+              <span className="font-medium text-ink num">
+                ₦{quotation.itemsSubtotal.toLocaleString()}
+              </span>
             </div>
-            <div className="flex justify-between text-stone-600">
+            <div className="flex justify-between text-ink-secondary">
               <span>Abuja Delivery Fee ({quotation.customer.district}):</span>
-              <span className="font-bold text-stone-900">₦{quotation.deliveryFee.toLocaleString()}</span>
+              <span className="font-medium text-ink num">
+                ₦{quotation.deliveryFee.toLocaleString()}
+              </span>
             </div>
-            <div className="pt-2 border-t border-stone-200 flex justify-between text-sm font-black text-[#0f3e2e]">
-              <span>Total Payable Upon Approval:</span>
-              <span className="text-lg">₦{quotation.totalPayable.toLocaleString()}</span>
+            <div className="pt-3 border-t border-line flex justify-between items-baseline">
+              <span className="text-[15px] font-semibold text-ink">
+                Total Payable Upon Approval:
+              </span>
+              <span className="text-[20px] font-semibold text-ink num tracking-[-0.02em]">
+                ₦{quotation.totalPayable.toLocaleString()}
+              </span>
             </div>
           </div>
 
           {/* Staff notes */}
           {quotation.staffNotes && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-xs text-emerald-950 flex items-start gap-2">
-              <MessageSquare className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-card bg-brand-soft border border-brand-border text-[14px] text-ink flex items-start gap-2.5">
+              <MessageSquare className="w-4 h-4 text-brand shrink-0 mt-0.5" strokeWidth={1.75} />
               <div>
-                <span className="font-bold">Order Desk Note:</span> {quotation.staffNotes}
+                <span className="font-semibold">Order Desk Note:</span> {quotation.staffNotes}
               </div>
             </div>
           )}
 
           {/* Request Adjustment Drawer if clicked */}
           {showAdjustmentInput ? (
-            <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 space-y-3 animate-fade-in text-xs">
-              <label className="block font-bold text-amber-950">
+            <div className="p-4 bg-status-warning-bg rounded-card border border-status-warning-border space-y-3 animate-fade-in">
+              <FieldLabel htmlFor="quote-adjustment-note" className="text-ink">
                 What would you like adjusted in this quotation?
-              </label>
-              <textarea
+              </FieldLabel>
+              <Textarea
+                id="quote-adjustment-note"
                 rows={2}
                 value={adjustmentNote}
                 onChange={(e) => setAdjustmentNote(e.target.value)}
                 placeholder="e.g. Reduce snail quantity from 10 to 6; remove smoked fish..."
-                className="w-full p-2.5 rounded-xl border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#0f3e2e]"
               />
-              <div className="flex gap-2">
-                <button
-                  type="button"
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
                   disabled={isSendingAdjustment || !adjustmentNote.trim()}
                   onClick={handleSendAdjustment}
-                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white px-4 py-2 rounded-lg font-bold disabled:opacity-50"
                 >
                   {isSendingAdjustment ? 'Sending to Shopper...' : 'Submit Adjustment Request'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAdjustmentInput(false)}
-                  className="text-stone-500 hover:text-stone-800 px-3 py-2"
-                >
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setShowAdjustmentInput(false)}>
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* Main Actions — Approve moves smoothly to Step 2 Payment Screen */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdjustmentInput(true)}
-                    className="text-xs font-semibold text-stone-600 hover:text-[#0f3e2e] hover:underline"
-                  >
-                    Request Adjustment
-                  </button>
-                  <span className="text-stone-300">•</span>
-                  <button
-                    type="button"
-                    onClick={handleDecline}
-                    className="text-xs font-semibold text-rose-600 hover:text-rose-800"
-                  >
-                    Decline Quote
-                  </button>
-                </div>
-
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  disabled={isExpired}
-                  onClick={handleProceedToPaymentStep}
-                  className="w-full sm:w-auto bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold text-sm px-7 py-3.5 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
+                  onClick={() => setShowAdjustmentInput(true)}
+                  className="min-h-[40px] text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline"
                 >
-                  {isExpired ? (
-                    <span>Quotation Expired</span>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                      <span>Approve &amp; Proceed to Payment (₦{quotation.totalPayable.toLocaleString()})</span>
-                      <ArrowRight className="w-4 h-4 text-emerald-300" />
-                    </>
-                  )}
+                  Request Adjustment
                 </button>
+                <span className="text-line-strong" aria-hidden="true">
+                  &middot;
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDecline}
+                  className="min-h-[40px] text-[13px] font-medium text-status-danger hover:underline"
+                >
+                  Decline Quote
+                </button>
+              </div>
+
+              <Button
+                size="lg"
+                fullWidthOnMobile
+                disabled={isExpired}
+                onClick={handleProceedToPaymentStep}
+              >
+                {isExpired ? (
+                  <span>Quotation Expired</span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                    <span className="num">
+                      Approve &amp; Proceed to Payment (₦{quotation.totalPayable.toLocaleString()})
+                    </span>
+                    <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* STEP 2: Secure Payment Screen for Approved Custom List Quotation */
+        <div className="space-y-5">
+          {/* Paystack Header */}
+          <div className="bg-brand text-ink-inverse p-5 rounded-card flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-white/75 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Food Basket Gateway &middot; Quote #{quotation.quotationNumber}</span>
+              </p>
+              <p className="text-[22px] font-semibold mt-1 num tracking-[-0.02em]">
+                Pay ₦{quotation.totalPayable.toLocaleString()}
+              </p>
+              <p className="text-[13px] text-white/75 truncate">
+                {quotation.customer.email} &middot; {quotation.customer.district}
+              </p>
+            </div>
+            <Badge tone="success" className="bg-surface text-brand border-transparent">
+              Paystack Secured
+            </Badge>
+          </div>
+
+          {/* Compact Cost Confirmation */}
+          <div className="p-4 rounded-card bg-subtle border border-line text-[14px] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-ink-secondary">
+              {quotation.items.length} priced {quotation.items.length === 1 ? 'item' : 'items'} (₦
+              {quotation.itemsSubtotal.toLocaleString()}) + {quotation.customer.district} delivery
+              (₦{quotation.deliveryFee.toLocaleString()})
+            </span>
+            <span className="font-semibold text-ink num">
+              Total: ₦{quotation.totalPayable.toLocaleString()}
+            </span>
+          </div>
+
+          {/* Payment Method Selector */}
+          <div className="grid grid-cols-3 gap-2.5">
+            {(
+              [
+                { id: 'paystack_card', label: 'Card', icon: CreditCard },
+                { id: 'paystack_transfer', label: 'Transfer', icon: Building2 },
+                { id: 'paystack_ussd', label: 'USSD', icon: Smartphone },
+              ] as const
+            ).map((m) => {
+              const Icon = m.icon;
+              const active = paymentMethod === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPaymentMethod(m.id)}
+                  className={`min-h-[68px] p-3 rounded-card border text-[13px] font-medium flex flex-col items-center justify-center gap-1.5 transition-colors ${
+                    active
+                      ? 'border-brand bg-brand-soft text-brand'
+                      : 'border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" strokeWidth={1.75} />
+                  <span>{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Method Details */}
+          {paymentMethod === 'paystack_card' && (
+            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
+              <div className="flex items-center justify-between text-ink-secondary">
+                <span>Card Number</span>
+                <span className="font-mono text-ink">4084 08 •••• •••• 1192</span>
+              </div>
+              <div className="flex items-center justify-between text-ink-secondary">
+                <span>Expires</span>
+                <span className="font-mono text-ink">12 / 28</span>
+              </div>
+              <p className="text-[12px] text-ink-muted">
+                Simulating automated Paystack card authentication for Nigerian Mastercard/Visa/Verve.
+              </p>
+            </div>
+          )}
+
+          {paymentMethod === 'paystack_transfer' && (
+            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
+              <p className="font-medium text-ink">Simulated Dedicated Virtual Account:</p>
+              <div className="bg-surface p-3.5 rounded-control border border-line flex items-center justify-between">
+                <div>
+                  <p className="text-[12px] text-ink-muted">Wema Bank / Titan</p>
+                  <p className="text-[15px] font-semibold font-mono text-ink">9938 1204 88</p>
+                </div>
+                <Badge tone="success">Active</Badge>
               </div>
             </div>
           )}
 
-        </div>
-        ) : (
-          /* STEP 2: Secure Payment Screen for Approved Custom List Quotation */
-          <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 max-h-[78vh] overflow-y-auto">
-            {/* Paystack Header */}
-            <div className="bg-[#0b241b] text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider flex items-center gap-1.5">
-                  <Lock className="w-3 h-3" />
-                  <span>Food Basket Gateway · Quote #{quotation.quotationNumber}</span>
-                </p>
-                <p className="text-lg font-black mt-0.5 num">
-                  Pay ₦{quotation.totalPayable.toLocaleString()}
-                </p>
-                <p className="text-[11px] text-emerald-200/70 truncate">
-                  {quotation.customer.email} · {quotation.customer.district}
-                </p>
+          {paymentMethod === 'paystack_ussd' && (
+            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
+              <p className="font-medium text-ink">Simulated Bank USSD Code:</p>
+              <div className="bg-surface p-3.5 rounded-control border border-line text-center font-mono font-semibold text-[15px] text-ink">
+                *737*000*4928#
               </div>
-              <div className="shrink-0">
-                <span className="inline-block whitespace-nowrap px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase bg-emerald-500 text-white">
-                  Paystack Secured
+            </div>
+          )}
+
+          {/* Pay Action */}
+          <div className="space-y-3 pt-1">
+            <Button
+              size="lg"
+              disabled={isProcessing || isExpired}
+              onClick={handleCompletePayment}
+              className="w-full"
+            >
+              {isProcessing ? (
+                <span className="flex items-center gap-2">
+                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span>Confirming Payment &amp; Creating Order...</span>
                 </span>
-              </div>
-            </div>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                  <span className="num">Pay ₦{quotation.totalPayable.toLocaleString()} Securely</span>
+                </>
+              )}
+            </Button>
 
-            {/* Compact Cost Confirmation */}
-            <div className="p-3.5 rounded-xl bg-[#FCFAF6] border border-stone-200 text-xs flex flex-wrap items-center justify-between gap-2">
-              <span className="text-stone-600">
-                {quotation.items.length} priced {quotation.items.length === 1 ? 'item' : 'items'} (₦{quotation.itemsSubtotal.toLocaleString()}) + {quotation.customer.district} delivery (₦{quotation.deliveryFee.toLocaleString()})
-              </span>
-              <span className="font-extrabold text-[#0f3e2e] num">
-                Total: ₦{quotation.totalPayable.toLocaleString()}
-              </span>
-            </div>
-
-            {/* Payment Method Selector Tabs */}
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('paystack_card')}
-                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
-                  paymentMethod === 'paystack_card'
-                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
-                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
-                }`}
-              >
-                <CreditCard className="w-4 h-4" />
-                <span>Card</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('paystack_transfer')}
-                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
-                  paymentMethod === 'paystack_transfer'
-                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
-                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
-                }`}
-              >
-                <Building2 className="w-4 h-4" />
-                <span>Transfer</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('paystack_ussd')}
-                className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
-                  paymentMethod === 'paystack_ussd'
-                    ? 'border-[#0f3e2e] bg-[#EBF4EE] text-[#0f3e2e]'
-                    : 'border-stone-200 text-stone-600 hover:bg-stone-50'
-                }`}
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>USSD</span>
-              </button>
-            </div>
-
-            {/* Method Details */}
-            {paymentMethod === 'paystack_card' && (
-              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-3">
-                <div className="flex items-center justify-between text-stone-500 font-medium">
-                  <span>Card Number</span>
-                  <span>4084 08 •••• •••• 1192</span>
-                </div>
-                <div className="flex items-center justify-between text-stone-500 font-medium">
-                  <span>Expires</span>
-                  <span>12 / 28</span>
-                </div>
-                <p className="text-[11px] text-stone-400 italic">
-                  Simulating automated Paystack card authentication for Nigerian Mastercard/Visa/Verve.
-                </p>
-              </div>
-            )}
-
-            {paymentMethod === 'paystack_transfer' && (
-              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-2">
-                <p className="font-bold text-stone-800">Simulated Dedicated Virtual Account:</p>
-                <div className="bg-white p-3 rounded-xl border border-stone-200 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] text-stone-400">Wema Bank / Titan</p>
-                    <p className="text-sm font-bold font-mono text-stone-900">9938 1204 88</p>
-                  </div>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                    Active
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {paymentMethod === 'paystack_ussd' && (
-              <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 text-xs space-y-2">
-                <p className="font-bold text-stone-800">Simulated Bank USSD Code:</p>
-                <div className="bg-white p-3 rounded-xl border border-stone-200 text-center font-mono font-bold text-sm text-[#0f3e2e]">
-                  *737*000*4928#
-                </div>
-              </div>
-            )}
-
-            {/* Pay Action */}
-            <div className="space-y-3">
-              <button
-                type="button"
-                disabled={isProcessing || isExpired}
-                onClick={handleCompletePayment}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isProcessing ? (
-                  <span className="flex items-center gap-2">
-                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Confirming Payment &amp; Creating Order...</span>
-                  </span>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Pay ₦{quotation.totalPayable.toLocaleString()} Securely</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => setStep('review')}
-                className="w-full text-center text-xs font-semibold text-stone-500 hover:text-stone-800 py-1"
-              >
-                ← Back to Quotation Breakdown
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => setStep('review')}
+              className="w-full min-h-[40px] text-center text-[13px] font-medium text-ink-muted hover:text-ink transition-colors"
+            >
+              ← Back to Quotation Breakdown
+            </button>
           </div>
-        )}
-
-      </div>
-    </div>
+        </div>
+      )}
+    </Modal>
   );
 };

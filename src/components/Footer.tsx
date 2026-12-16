@@ -6,6 +6,7 @@ import {
   getSupportPhoneHref,
   getSupportWhatsAppHref,
 } from '../lib/businessConfig';
+import { Button } from './ui';
 import {
   ShoppingBag,
   MapPin,
@@ -32,64 +33,62 @@ export const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-[#0A261B] text-stone-300 border-t border-emerald-950">
+    <footer className="bg-subtle text-ink-secondary border-t border-line">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-10">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-white/10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-line">
           {/* Brand Column (4 cols) */}
           <div className="md:col-span-5 lg:col-span-4 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-emerald-800/80 border border-white/10 flex items-center justify-center text-white">
-                <ShoppingBag className="w-4 h-4 text-emerald-200" />
+              <div className="w-9 h-9 rounded-control bg-brand flex items-center justify-center text-ink-inverse">
+                <ShoppingBag className="w-4 h-4" strokeWidth={1.75} />
               </div>
               <div>
-                <span className="text-lg font-extrabold text-white font-display tracking-tight">
+                <span className="text-[18px] font-semibold text-ink tracking-[-0.02em] block leading-tight">
                   Food Basket
                 </span>
-                <span className="block text-[10px] text-emerald-300/80 font-semibold uppercase tracking-[0.14em]">
-                  Abuja, Nigeria
-                </span>
+                <span className="block text-[12px] text-ink-muted">Abuja, Nigeria</span>
               </div>
             </div>
 
-            <p className="text-xs text-stone-300/80 leading-relaxed max-w-sm">
+            <p className="text-[14px] text-ink-secondary leading-[1.55] max-w-sm">
               Your Market, Delivered. Hand-picked raw foodstuffs, staples, and fresh produce delivered directly to households, caterers, and kitchens across Abuja.
             </p>
 
-            <div className="pt-2 space-y-2 text-xs text-stone-300/90">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
+            <div className="pt-2 space-y-2.5 text-[14px] text-ink-secondary">
+              <div className="flex items-center gap-2.5">
+                <MapPin className="w-4 h-4 text-ink-muted shrink-0" strokeWidth={1.75} />
                 <span>Delivering across all Abuja FCT Districts</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="flex items-center gap-2.5">
+                <Clock className="w-4 h-4 text-ink-muted shrink-0" strokeWidth={1.75} />
                 <span>{BUSINESS_CONFIG.operatingHours}</span>
               </div>
-              <div className="flex items-center gap-2 num">
-                <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="flex items-center gap-2.5 num">
+                <Phone className="w-4 h-4 text-ink-muted shrink-0" strokeWidth={1.75} />
                 <a
                   href={getSupportPhoneHref()}
-                  className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+                  className="hover:text-ink underline decoration-line-strong underline-offset-4 transition-colors"
                 >
                   {BUSINESS_CONFIG.supportPhoneDisplay}
                 </a>
               </div>
-              <div className="flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="flex items-center gap-2.5">
+                <Mail className="w-4 h-4 text-ink-muted shrink-0" strokeWidth={1.75} />
                 <a
                   href={getSupportEmailHref()}
-                  className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+                  className="hover:text-ink underline decoration-line-strong underline-offset-4 transition-colors"
                 >
                   {BUSINESS_CONFIG.supportEmail}
                 </a>
               </div>
-              <div className="pt-1">
+              <div className="pt-2">
                 <a
                   href={getSupportWhatsAppHref()}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 bg-emerald-800/70 hover:bg-emerald-700/80 border border-emerald-500/30 text-emerald-100 font-semibold px-3 py-1.5 rounded-lg text-[11px] transition-colors"
+                  className="inline-flex items-center gap-2 min-h-[40px] bg-surface hover:bg-canvas border border-line-strong text-ink font-medium px-3.5 py-2 rounded-control text-[13px] transition-colors"
                 >
-                  <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
+                  <MessageCircle className="w-4 h-4 text-brand" strokeWidth={1.75} />
                   <span>Chat on WhatsApp</span>
                 </a>
               </div>
@@ -98,19 +97,18 @@ export const Footer: React.FC = () => {
 
           {/* Live Categories (3 cols) */}
           <div className="md:col-span-3 lg:col-span-3">
-            <h4 className="text-[11px] font-bold text-white uppercase tracking-[0.14em] mb-4">
-              Shop Categories
-            </h4>
-            <ul className="space-y-2.5 text-xs">
+            <h4 className="text-[13px] font-semibold text-ink mb-4">Shop Categories</h4>
+            <ul className="space-y-2.5 text-[14px]">
               {categories.slice(0, 6).map((cat) => (
                 <li key={cat.id}>
                   <button
+                    type="button"
                     onClick={() => {
                       setSelectedCategory(cat.slug);
                       setActiveTab('shop');
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="text-stone-300/85 hover:text-white transition-colors text-left"
+                    className="text-ink-secondary hover:text-ink transition-colors text-left"
                   >
                     {cat.name}
                   </button>
@@ -121,51 +119,53 @@ export const Footer: React.FC = () => {
 
           {/* Customer Services (2 cols) */}
           <div className="md:col-span-4 lg:col-span-2">
-            <h4 className="text-[11px] font-bold text-white uppercase tracking-[0.14em] mb-4">
-              Services
-            </h4>
-            <ul className="space-y-2.5 text-xs">
+            <h4 className="text-[13px] font-semibold text-ink mb-4">Services</h4>
+            <ul className="space-y-2.5 text-[14px]">
               <li>
                 <button
+                  type="button"
                   onClick={() => {
                     setActiveTab('custom-list');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-[#F39C4F] hover:text-amber-200 font-semibold inline-flex items-center gap-1"
+                  className="text-brand hover:text-brand-hover font-medium inline-flex items-center gap-1.5 text-left transition-colors"
                 >
                   <span>Custom Shopping List</span>
-                  <ArrowRight className="w-3 h-3" />
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
               </li>
               <li>
                 <button
+                  type="button"
                   onClick={() => {
                     setActiveTab('how-it-works');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-stone-300/85 hover:text-white transition-colors"
+                  className="text-ink-secondary hover:text-ink transition-colors text-left"
                 >
                   How It Works
                 </button>
               </li>
               <li>
                 <button
+                  type="button"
                   onClick={() => {
                     setActiveTab('account');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-stone-300/85 hover:text-white transition-colors"
+                  className="text-ink-secondary hover:text-ink transition-colors text-left"
                 >
                   Track Active Order
                 </button>
               </li>
               <li>
                 <button
+                  type="button"
                   onClick={() => {
                     setActiveTab('contact');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-stone-300/85 hover:text-white transition-colors"
+                  className="text-ink-secondary hover:text-ink transition-colors text-left"
                 >
                   Delivery Zones &amp; Bulk Supply
                 </button>
@@ -173,43 +173,39 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* Weekly Price Alerts (3 cols) */}
+          {/* Weekly Price Dispatch (3 cols) */}
           <div className="md:col-span-12 lg:col-span-3 space-y-3">
-            <h4 className="text-[11px] font-bold text-white uppercase tracking-[0.14em]">
-              Weekly Price Dispatch
-            </h4>
-            <p className="text-xs text-stone-300/80 leading-relaxed">
+            <h4 className="text-[13px] font-semibold text-ink">Weekly Price Dispatch</h4>
+            <p className="text-[14px] text-ink-secondary leading-[1.5]">
               Get seasonal harvest availability and weekly Abuja foodstuff price updates by email.
             </p>
             {subscribed ? (
-              <div className="p-3 rounded-lg bg-emerald-900/50 border border-emerald-700/60 text-emerald-200 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300" />
+              <div className="p-3.5 rounded-control bg-status-success-bg border border-status-success-border text-status-success text-[13px] flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>You&apos;re subscribed to weekly updates.</span>
               </div>
             ) : (
-              <form onSubmit={handleSubscribe} className="flex gap-2">
+              <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email address"
-                  className="flex-1 min-w-0 bg-white/5 border border-white/15 rounded-lg px-3 py-2 text-xs text-white placeholder:text-stone-400 focus:outline-none focus:border-emerald-400"
+                  aria-label="Email address for weekly price updates"
+                  className="flex-1 min-w-0 min-h-[44px] bg-surface border border-line-strong rounded-control px-3.5 py-2 text-[14px] text-ink placeholder:text-ink-muted focus:outline-none focus:border-brand"
                 />
-                <button
-                  type="submit"
-                  className="bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors shrink-0"
-                >
+                <Button type="submit" size="md" className="shrink-0">
                   Join
-                </button>
+                </Button>
               </form>
             )}
           </div>
         </div>
 
-        {/* Bottom Copyright, Legal & Brand Attribution Bar */}
-        <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-stone-400">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1.5">
+        {/* Bottom Legal & Attribution Bar */}
+        <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[13px] text-ink-muted">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <p>&copy; {new Date().getFullYear()} {BUSINESS_CONFIG.brandName}. All rights reserved.</p>
             <button
               type="button"
@@ -217,7 +213,7 @@ export const Footer: React.FC = () => {
                 setActiveTab('privacy');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+              className="hover:text-ink underline decoration-line-strong underline-offset-4 transition-colors"
             >
               Privacy Policy
             </button>
@@ -227,13 +223,13 @@ export const Footer: React.FC = () => {
                 setActiveTab('terms');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-white underline decoration-white/25 underline-offset-2 transition-colors"
+              className="hover:text-ink underline decoration-line-strong underline-offset-4 transition-colors"
             >
               Terms &amp; Refunds
             </button>
           </div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-200/90">
-            POWERED BY <span className="text-[#F39C4F]">{BUSINESS_CONFIG.poweredBy}</span>
+          <p className="text-[12px] font-medium text-ink-muted">
+            Powered by <span className="text-ink font-semibold">{BUSINESS_CONFIG.poweredBy}</span>
           </p>
         </div>
       </div>

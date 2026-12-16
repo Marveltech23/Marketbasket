@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from './ProductCard';
+import { Button, Input, Select, StatePanel, Tabs } from './ui';
 import { Search, ArrowUpDown, X } from 'lucide-react';
 
 export const ShopPage: React.FC = () => {
@@ -63,155 +64,164 @@ export const ShopPage: React.FC = () => {
     ? categories.find((c) => c.slug === selectedCategory || c.id === selectedCategory)?.name
     : null;
 
+  const categoryTabs = useMemo(
+    () => [
+      { id: '__all__', label: 'All Categories', count: products.length },
+      ...categories.map((cat) => ({ id: cat.slug, label: cat.name })),
+    ],
+    [categories, products.length]
+  );
+
+  const activeCategoryTabId = useMemo(() => {
+    if (!selectedCategory) return '__all__';
+    const matched = categories.find(
+      (c) => c.slug === selectedCategory || c.id === selectedCategory
+    );
+    return matched ? matched.slug : '__all__';
+  }, [categories, selectedCategory]);
+
   return (
-    <div className="py-10 sm:py-14 bg-[#FCFAF6] min-h-screen">
+    <div className="py-10 sm:py-16 bg-canvas min-h-screen">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Editorial Page Header */}
-        <div className="pb-8 mb-8 border-b border-stone-200 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        {/* Page Header */}
+        <div className="pb-8 mb-8 border-b border-line flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
+            <p className="text-[13px] font-medium text-ink-muted mb-1.5">
               Abuja Foodstuff Catalogue
             </p>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
+            <h1 className="text-[26px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
               {activeCategoryName || 'Shop Fresh Foodstuffs'}
             </h1>
-            <p className="text-sm text-stone-600 mt-1.5 max-w-2xl">
+            <p className="text-[15px] text-ink-secondary mt-2 max-w-[60ch] leading-[1.5]">
               Browse fresh staples and soup ingredients hand-picked daily for Abuja homes. Each product size and measure is accurately priced in Nigerian Naira (₦).
             </p>
           </div>
 
-          <p className="text-xs text-stone-500 max-w-xs md:text-right leading-relaxed">
-            <strong className="text-stone-800">Freshness Guarantee:</strong> Hand-inspected produce packed hygienically for doorstep delivery.
+          <p className="text-[13px] text-ink-muted max-w-xs leading-[1.5]">
+            <strong className="font-semibold text-ink">Freshness Guarantee:</strong> Hand-inspected produce packed hygienically for doorstep delivery.
           </p>
         </div>
 
-        {/* Hairline Filter Toolbar (not a heavy rounded card) */}
+        {/* Filter Toolbar */}
         <div className="space-y-4 mb-8">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             {/* Search Input */}
             <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
+              <Search
+                className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                strokeWidth={1.75}
+              />
+              <Input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search foodstuffs (yam, garri, crayfish, palm oil)..."
-                className="w-full pl-9 pr-8 py-2.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e] bg-white"
+                aria-label="Search foodstuffs"
+                className="pl-10 pr-9"
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-ink-muted hover:text-ink"
                   aria-label="Clear search"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" strokeWidth={1.75} />
                 </button>
               )}
             </div>
 
             {/* Sort & Stock Toggle */}
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 text-xs">
-                <ArrowUpDown className="w-3.5 h-3.5 text-stone-400" />
-                <select
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="flex items-center gap-2">
+                <ArrowUpDown className="w-4 h-4 text-ink-muted shrink-0 hidden sm:block" strokeWidth={1.75} />
+                <Select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                   aria-label="Sort products"
-                  className="px-3 py-2 rounded-lg border border-stone-300 bg-white font-medium text-stone-800 focus:outline-none focus:border-[#0f3e2e]"
+                  className="sm:w-52"
                 >
                   <option value="popularity">Sort: Popular Staples</option>
                   <option value="price-asc">Price: Low to High</option>
                   <option value="price-desc">Price: High to Low</option>
                   <option value="name">Name (A–Z)</option>
-                </select>
+                </Select>
               </div>
 
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-stone-700 bg-white px-3 py-2 rounded-lg border border-stone-300">
+              <label className="flex items-center gap-2.5 cursor-pointer min-h-[44px] text-[14px] font-medium text-ink bg-surface px-3.5 rounded-control border border-line-strong shrink-0">
                 <input
                   type="checkbox"
                   checked={onlyInStock}
                   onChange={(e) => setOnlyInStock(e.target.checked)}
-                  className="rounded accent-[#0f3e2e]"
+                  className="w-4 h-4 rounded accent-brand"
                 />
                 <span>In Stock Only</span>
               </label>
             </div>
           </div>
 
-          {/* Category Filter Strip */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 border-b border-stone-200">
-            <button
-              onClick={() => setSelectedCategory(null)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors num ${
-                selectedCategory === null
-                  ? 'bg-[#0f3e2e] text-white'
-                  : 'text-stone-600 hover:text-stone-950 hover:bg-stone-200/60'
-              }`}
-            >
-              All Categories ({products.length})
-            </button>
-
-            {categories.map((cat) => {
-              const isSelected = selectedCategory === cat.slug || selectedCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => setSelectedCategory(isSelected ? null : cat.slug)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors ${
-                    isSelected
-                      ? 'bg-[#0f3e2e] text-white'
-                      : 'text-stone-600 hover:text-stone-950 hover:bg-stone-200/60'
-                  }`}
-                >
-                  {cat.name}
-                </button>
-              );
-            })}
+          {/* Horizontal-Scrolling Category Filter Strip */}
+          <div className="pb-3 border-b border-line">
+            <Tabs
+              ariaLabel="Filter by category"
+              items={categoryTabs}
+              activeId={activeCategoryTabId}
+              onChange={(id) => {
+                if (id === '__all__') {
+                  setSelectedCategory(null);
+                } else {
+                  setSelectedCategory(activeCategoryTabId === id ? null : id);
+                }
+              }}
+            />
           </div>
         </div>
 
         {/* Results Meta */}
-        <div className="flex items-center justify-between text-xs text-stone-500 mb-6">
+        <div className="flex items-center justify-between text-[14px] text-ink-muted mb-6">
           <span className="num">
-            Showing <strong className="text-stone-900">{visibleProducts.length}</strong> of{' '}
-            <strong className="text-stone-900">{filteredProducts.length}</strong> foodstuffs
+            Showing <strong className="font-semibold text-ink">{visibleProducts.length}</strong> of{' '}
+            <strong className="font-semibold text-ink">{filteredProducts.length}</strong> foodstuffs
             {activeCategoryName && ` in ${activeCategoryName}`}
           </span>
 
           {(selectedCategory || searchQuery || onlyInStock) && (
             <button
+              type="button"
               onClick={() => {
                 setSelectedCategory(null);
                 setSearchQuery('');
                 setOnlyInStock(false);
               }}
-              className="font-bold text-[#C85A17] hover:underline"
+              className="text-[13px] font-medium text-brand hover:underline"
             >
               Reset Filters
             </button>
           )}
         </div>
 
-        {/* Product Grid or Refined Empty State */}
+        {/* Product Grid or No-Results State */}
         {visibleProducts.length === 0 ? (
-          <div className="py-16 text-center border-y border-stone-200 max-w-lg mx-auto space-y-4">
-            <p className="text-base font-bold text-stone-900">No matching foodstuffs found</p>
-            <p className="text-xs text-stone-500">
-              Try clearing your search filter or send us a Custom Shopping List and we&apos;ll source it for you.
-            </p>
-            <button
-              onClick={() => {
-                setSelectedCategory(null);
-                setSearchQuery('');
-                setOnlyInStock(false);
-              }}
-              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors"
-            >
-              Clear All Filters
-            </button>
+          <div className="max-w-lg mx-auto py-8">
+            <StatePanel
+              icon={<Search className="w-5 h-5" strokeWidth={1.75} />}
+              title="No matching foodstuffs found"
+              description="Try clearing your search filter or send us a Custom Shopping List and we'll source it for you."
+              action={
+                <Button
+                  onClick={() => {
+                    setSelectedCategory(null);
+                    setSearchQuery('');
+                    setOnlyInStock(false);
+                  }}
+                >
+                  Clear All Filters
+                </Button>
+              }
+            />
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6">
             {visibleProducts.map((p) => (
               <ProductCard key={p.id} product={p} />
             ))}
@@ -220,12 +230,15 @@ export const ShopPage: React.FC = () => {
 
         {filteredProducts.length > visibleProducts.length && (
           <div className="mt-12 text-center">
-            <button
+            <Button
+              variant="secondary"
+              size="lg"
+              fullWidthOnMobile
               onClick={() => setDisplayLimit((prev) => prev + 12)}
-              className="bg-white hover:bg-[#0f3e2e] hover:text-white text-[#0f3e2e] border border-stone-300 hover:border-[#0f3e2e] font-bold text-xs px-7 py-3 rounded-lg transition-colors num"
+              className="num"
             >
               Load More ({filteredProducts.length - visibleProducts.length} remaining)
-            </button>
+            </Button>
           </div>
         )}
       </div>

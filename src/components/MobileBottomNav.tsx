@@ -49,23 +49,23 @@ export const MobileBottomNav: React.FC = () => {
 
   return (
     <>
-      {/* Floating Mobile Basket Bar (1-thumb tap while browsing foodstuffs) */}
+      {/* Floating Mobile Basket Bar */}
       {showFloatingBasket && (
-        <div className="lg:hidden fixed bottom-[68px] inset-x-3 z-30 pointer-events-none">
+        <div className="lg:hidden fixed bottom-[76px] inset-x-4 z-30 pointer-events-none">
           <button
             type="button"
             onClick={() => setIsCartOpen(true)}
-            className="pointer-events-auto w-full bg-[#0f3e2e] hover:bg-[#16533f] text-white px-4 py-3 rounded-xl shadow-lg border border-emerald-800 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+            className="pointer-events-auto w-full min-h-[48px] bg-brand hover:bg-brand-hover text-ink-inverse px-4 py-3 rounded-card shadow-elevated flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
           >
-            <div className="flex items-center gap-2.5 text-xs">
-              <span className="bg-[#E67E22] text-white font-extrabold text-[11px] px-2 py-0.5 rounded-full num">
+            <div className="flex items-center gap-2.5 text-[14px]">
+              <span className="bg-white/15 text-ink-inverse font-medium text-[12px] px-2 py-0.5 rounded-full num">
                 {cartCount} {cartCount === 1 ? 'item' : 'items'}
               </span>
-              <span className="font-bold">View Basket</span>
+              <span className="font-medium">View Basket</span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-extrabold num">
+            <div className="flex items-center gap-1.5 text-[14px] font-semibold num">
               <span>₦{cartSubtotal.toLocaleString()}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-emerald-200" />
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
             </div>
           </button>
         </div>
@@ -74,9 +74,9 @@ export const MobileBottomNav: React.FC = () => {
       {/* Sticky 4-Tab Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-4px_16px_rgba(15,62,46,0.06)] pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-4 h-[60px] max-w-lg mx-auto">
+        <div className="grid grid-cols-4 h-[64px] max-w-lg mx-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -85,25 +85,17 @@ export const MobileBottomNav: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => handleNav(item.id)}
-                className={`relative min-w-0 px-1 flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition-colors ${
-                  isActive ? 'text-[#0f3e2e]' : 'text-stone-500 hover:text-stone-900'
+                className={`relative min-w-0 min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 text-[12px] transition-colors ${
+                  isActive ? 'text-brand font-semibold' : 'text-ink-muted hover:text-ink font-medium'
                 }`}
               >
                 {isActive && (
-                  <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0f3e2e] rounded-b-full" />
+                  <span className="absolute top-0 inset-x-5 h-0.5 bg-brand rounded-b-full" />
                 )}
                 <span className="relative">
-                  <Icon
-                    className={`w-[18px] h-[18px] ${
-                      isActive
-                        ? item.id === 'custom-list'
-                          ? 'text-[#E67E22]'
-                          : 'text-[#0f3e2e]'
-                        : 'text-stone-500'
-                    }`}
-                  />
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} />
                   {item.badge && (
-                    <span className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-[#E67E22] ring-2 ring-white animate-pulse" />
+                    <span className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-status-warning ring-2 ring-surface" />
                   )}
                 </span>
                 <span className="leading-none">{item.label}</span>

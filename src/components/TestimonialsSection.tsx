@@ -1,4 +1,5 @@
 import React from 'react';
+import { Card } from './ui';
 import { Home, UtensilsCrossed, Users, ShieldCheck } from 'lucide-react';
 
 export const TestimonialsSection: React.FC = () => {
@@ -33,53 +34,54 @@ export const TestimonialsSection: React.FC = () => {
   ];
 
   return (
-    <section className="py-16 sm:py-24 bg-[#F4EFE6]">
+    <section className="py-16 sm:py-24 bg-subtle">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="max-w-xl mb-12">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
+        <div className="max-w-xl mb-10 sm:mb-12">
+          <p className="text-[13px] font-medium text-ink-muted mb-1.5">
             Who We Serve Across Abuja FCT
           </p>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
+          <h2 className="text-[24px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
             Built for Abuja Households, Caterers &amp; Busy Kitchens
           </h2>
         </div>
 
-        {/* Editorial Top-Hairline Columns (Authentic Service Commitments — Zero Invented Reviews) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-8">
+        {/* Bento / Card Buyer Profile Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
           {buyerProfiles.map((item) => {
             const Icon = item.icon;
             return (
-              <article
+              <Card
                 key={item.segment}
-                className="pt-6 border-t border-stone-300/90 flex flex-col justify-between gap-6"
+                variant="bento"
+                className="p-6 sm:p-7 flex flex-col justify-between gap-6"
               >
-                <div className="space-y-3">
-                  <div className="inline-flex items-center gap-2 text-[#0f3e2e]">
-                    <span className="w-7 h-7 rounded-lg bg-[#0f3e2e]/10 flex items-center justify-center">
-                      <Icon className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                <div className="space-y-4">
+                  <div className="inline-flex items-center gap-2.5">
+                    <span className="w-9 h-9 rounded-control bg-brand-soft border border-brand-border flex items-center justify-center text-brand shrink-0">
+                      <Icon className="w-4 h-4" strokeWidth={1.75} />
                     </span>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#C85A17]">
+                    <span className="text-[13px] font-medium text-ink-secondary">
                       {item.segment}
                     </span>
                   </div>
 
-                  <h3 className="text-base font-extrabold text-stone-900 leading-snug">
+                  <h3 className="text-[18px] font-semibold text-ink tracking-[-0.02em] leading-[1.25]">
                     {item.headline}
                   </h3>
 
-                  <p className="text-sm text-stone-700 leading-relaxed">
+                  <p className="text-[14px] text-ink-secondary leading-[1.55]">
                     {item.detail}
                   </p>
                 </div>
 
-                <div className="text-xs space-y-1.5 pt-2 border-t border-stone-200/80">
-                  <p className="font-bold text-[#0f3e2e] flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#E67E22] shrink-0" />
+                <div className="space-y-1.5 pt-4 border-t border-line">
+                  <p className="text-[13px] font-medium text-ink flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-brand shrink-0" strokeWidth={1.75} />
                     <span>{item.promise}</span>
                   </p>
-                  <p className="text-[11px] text-stone-500">{item.areas}</p>
+                  <p className="text-[13px] text-ink-muted">{item.areas}</p>
                 </div>
-              </article>
+              </Card>
             );
           })}
         </div>

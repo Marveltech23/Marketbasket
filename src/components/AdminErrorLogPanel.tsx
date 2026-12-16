@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { categorizeErrorContext, inferErrorSeverity } from '../lib/errorHandler';
 import { sanitizeCsvCell } from '../lib/securityUtils';
 import { ErrorLogSeverity, SystemErrorLog } from '../types';
+import { Badge, Button, Card, Input, Select, StatePanel } from './ui';
 import {
   BadgeAlert,
   Search,
@@ -186,29 +187,33 @@ export const AdminErrorLogPanel: React.FC = () => {
     await clearErrorLogs(mode);
   };
 
-  const severityBadgeClass = (sev: ErrorLogSeverity) => {
-    if (sev === 'critical') return 'bg-rose-100 text-rose-900 border-rose-300';
-    if (sev === 'warning') return 'bg-amber-100 text-amber-900 border-amber-300';
-    return 'bg-orange-100 text-orange-900 border-orange-300';
+  const severityTone = (sev: ErrorLogSeverity) => {
+    if (sev === 'critical') return 'danger' as const;
+    if (sev === 'warning') return 'warning' as const;
+    return 'danger' as const;
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* KPI Strip */}
-      <div className="bg-white rounded-xl border border-stone-200 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-stone-200 overflow-hidden">
+      <Card className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-line overflow-hidden">
         <button
           type="button"
           onClick={() => setStatusFilter('open')}
-          className="p-4 text-left hover:bg-[#FAF8F4] transition-colors"
+          className="p-5 text-left hover:bg-subtle/60 transition-colors"
         >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
-            <BadgeAlert className="w-3.5 h-3.5 text-rose-600" />
+          <span className="text-[13px] font-medium text-ink-muted flex items-center gap-1.5">
+            <BadgeAlert className="w-4 h-4 text-status-danger" strokeWidth={1.75} />
             <span>Open Errors</span>
           </span>
-          <span className={`text-2xl font-extrabold mt-1 block num ${stats.open > 0 ? 'text-rose-700' : 'text-[#0f3e2e]'}`}>
+          <span
+            className={`text-[26px] font-semibold mt-1.5 block num tracking-[-0.02em] ${
+              stats.open > 0 ? 'text-status-danger' : 'text-ink'
+            }`}
+          >
             {stats.open}
           </span>
-          <span className="text-[11px] text-stone-500 mt-0.5 block">Needs investigation</span>
+          <span className="text-[13px] text-ink-muted mt-0.5 block">Needs investigation</span>
         </button>
 
         <button
@@ -217,16 +222,20 @@ export const AdminErrorLogPanel: React.FC = () => {
             setStatusFilter('open');
             setSeverityFilter('critical');
           }}
-          className="p-4 text-left hover:bg-[#FAF8F4] transition-colors"
+          className="p-5 text-left hover:bg-subtle/60 transition-colors"
         >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
-            <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
+          <span className="text-[13px] font-medium text-ink-muted flex items-center gap-1.5">
+            <ShieldAlert className="w-4 h-4 text-status-danger" strokeWidth={1.75} />
             <span>Critical</span>
           </span>
-          <span className={`text-2xl font-extrabold mt-1 block num ${stats.critical > 0 ? 'text-red-700' : 'text-stone-900'}`}>
+          <span
+            className={`text-[26px] font-semibold mt-1.5 block num tracking-[-0.02em] ${
+              stats.critical > 0 ? 'text-status-danger' : 'text-ink'
+            }`}
+          >
             {stats.critical}
           </span>
-          <span className="text-[11px] text-stone-500 mt-0.5 block">Checkout / crash / auth</span>
+          <span className="text-[13px] text-ink-muted mt-0.5 block">Checkout / crash / auth</span>
         </button>
 
         <button
@@ -235,126 +244,129 @@ export const AdminErrorLogPanel: React.FC = () => {
             setStatusFilter('all');
             setSeverityFilter('all');
           }}
-          className="p-4 text-left hover:bg-[#FAF8F4] transition-colors"
+          className="p-5 text-left hover:bg-subtle/60 transition-colors"
         >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-[#E67E22]" />
+          <span className="text-[13px] font-medium text-ink-muted flex items-center gap-1.5">
+            <Clock className="w-4 h-4 text-ink-muted" strokeWidth={1.75} />
             <span>Last 24 Hours</span>
           </span>
-          <span className="text-2xl font-extrabold text-stone-900 mt-1 block num">{stats.last24h}</span>
-          <span className="text-[11px] text-stone-500 mt-0.5 block">{stats.total} total recorded</span>
+          <span className="text-[26px] font-semibold text-ink mt-1.5 block num tracking-[-0.02em]">
+            {stats.last24h}
+          </span>
+          <span className="text-[13px] text-ink-muted mt-0.5 block">
+            {stats.total} total recorded
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setStatusFilter('resolved')}
-          className="p-4 text-left hover:bg-[#FAF8F4] transition-colors"
+          className="p-5 text-left hover:bg-subtle/60 transition-colors"
         >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="text-[13px] font-medium text-ink-muted flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-status-success" strokeWidth={1.75} />
             <span>Resolved</span>
           </span>
-          <span className="text-2xl font-extrabold text-emerald-700 mt-1 block num">{stats.resolved}</span>
-          <span className="text-[11px] text-stone-500 mt-0.5 block">Fixed &amp; verified</span>
+          <span className="text-[26px] font-semibold text-ink mt-1.5 block num tracking-[-0.02em]">
+            {stats.resolved}
+          </span>
+          <span className="text-[13px] text-ink-muted mt-0.5 block">Fixed &amp; verified</span>
         </button>
-      </div>
+      </Card>
 
       {/* Main Diagnostics Card */}
-      <div className="bg-white rounded-xl border border-stone-200 p-4 sm:p-6 space-y-4">
+      <Card className="p-5 sm:p-6 space-y-5">
         {/* Header & Primary Actions */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-stone-200">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-line">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-extrabold text-[#0f3e2e]">Error Logs &amp; Diagnostics</h2>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#EBF4EE] text-[#0f3e2e] border border-emerald-200">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-[20px] font-semibold text-ink tracking-[-0.02em]">
+                Error Logs &amp; Diagnostics
+              </h2>
+              <Badge tone="brand">
                 {isLiveDatabase ? 'Live DB + Local Buffer' : 'Local Buffer'}
-              </span>
+              </Badge>
             </div>
-            <p className="text-xs text-stone-500 mt-1">
+            <p className="text-[14px] text-ink-muted mt-1.5 leading-[1.5]">
               Automatically captures checkout failures, database/RLS errors, React crashes, and uncaught runtime errors. Paste any customer{' '}
-              <span className="font-mono font-bold text-stone-700">ERR-XXXXXXXX</span> code to inspect exact details.
+              <span className="font-mono font-medium text-ink">ERR-XXXXXXXX</span> code to inspect exact details.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={handleRefresh}
-              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3 py-2 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={isRefreshing} onClick={handleRefresh}>
+              <RotateCcw
+                className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                strokeWidth={1.75}
+              />
               <span>Refresh</span>
-            </button>
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={isLoggingTest}
               onClick={handleTestError}
-              className="bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold px-3 py-2 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors"
               title="Record a harmless test error to verify the live logging pipeline"
             >
-              <FlaskConical className="w-3.5 h-3.5 text-[#C85A17]" />
+              <FlaskConical className="w-3.5 h-3.5 text-ink-secondary" strokeWidth={1.75} />
               <span>Log Test Error</span>
-            </button>
+            </Button>
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold px-3 py-2 rounded-lg inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
+            <Button variant="secondary" size="sm" onClick={handleExportCsv}>
+              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
               <span>Export CSV</span>
-            </button>
+            </Button>
 
             {stats.resolved > 0 && (
-              <button
-                type="button"
-                onClick={() => handleClear('resolved')}
-                className="bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 font-semibold px-3 py-2 rounded-lg inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
+              <Button variant="secondary" size="sm" onClick={() => handleClear('resolved')}>
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Clear Resolved</span>
-              </button>
+              </Button>
             )}
 
             {stats.total > 0 && (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => handleClear('all')}
-                className="bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold px-3 py-2 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                className="text-status-danger border-status-danger-border bg-status-danger-bg hover:bg-status-danger-bg"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Clear All</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>
 
         {/* Search & Filter Row */}
-        <div className="flex flex-col md:flex-row gap-2.5 text-xs">
+        <div className="flex flex-col lg:flex-row gap-3">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
+            <Search
+              className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
+            <Input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search ERR-XXXXXXXX, route (/shop), context, or message..."
-              className="w-full pl-8 pr-3 py-2 rounded-lg border border-stone-300 text-xs focus:outline-none focus:border-[#0f3e2e]"
+              aria-label="Search error logs"
+              className="pl-10"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 font-bold">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-control border border-line bg-subtle p-1 text-[13px] font-medium">
               {(['all', 'open', 'resolved'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1.5 rounded-md capitalize transition-colors ${
+                  className={`min-h-[34px] px-3 rounded-control capitalize transition-colors ${
                     statusFilter === st
-                      ? 'bg-[#0f3e2e] text-white'
-                      : 'text-stone-600 hover:text-stone-900'
+                      ? 'bg-brand text-ink-inverse'
+                      : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
                   {st}
@@ -362,29 +374,36 @@ export const AdminErrorLogPanel: React.FC = () => {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Filter className="w-3.5 h-3.5 text-stone-400 hidden sm:inline" />
-              <select
+            <div className="flex flex-wrap items-center gap-2">
+              <Filter className="w-4 h-4 text-ink-muted hidden sm:inline" strokeWidth={1.75} />
+              <Select
                 value={severityFilter}
                 onChange={(e) => setSeverityFilter(e.target.value as 'all' | ErrorLogSeverity)}
                 aria-label="Filter by severity"
-                className="px-2.5 py-2 rounded-lg border border-stone-300 bg-white font-semibold text-stone-700 focus:outline-none focus:border-[#0f3e2e]"
+                className="w-auto min-w-[140px]"
               >
                 <option value="all">All Severities</option>
                 <option value="critical">Critical Only</option>
                 <option value="error">Errors</option>
                 <option value="warning">Warnings</option>
-              </select>
+              </Select>
 
-              <select
+              <Select
                 value={categoryFilter}
                 onChange={(e) =>
                   setCategoryFilter(
-                    e.target.value as 'all' | 'checkout' | 'auth' | 'database' | 'upload' | 'runtime' | 'other'
+                    e.target.value as
+                      | 'all'
+                      | 'checkout'
+                      | 'auth'
+                      | 'database'
+                      | 'upload'
+                      | 'runtime'
+                      | 'other'
                   )
                 }
                 aria-label="Filter by area"
-                className="px-2.5 py-2 rounded-lg border border-stone-300 bg-white font-semibold text-stone-700 focus:outline-none focus:border-[#0f3e2e]"
+                className="w-auto min-w-[160px]"
               >
                 <option value="all">All Areas</option>
                 <option value="checkout">Checkout &amp; Orders</option>
@@ -393,26 +412,26 @@ export const AdminErrorLogPanel: React.FC = () => {
                 <option value="upload">Uploads &amp; Photos</option>
                 <option value="runtime">Runtime &amp; UI Crashes</option>
                 <option value="other">Other</option>
-              </select>
+              </Select>
             </div>
           </div>
         </div>
 
         {/* Log Entries */}
         {filteredLogs.length === 0 ? (
-          <div className="p-8 rounded-xl bg-[#FAF8F4] border border-stone-200 text-center space-y-2">
-            <div className="w-10 h-10 rounded-full bg-emerald-100 text-[#0f3e2e] flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <p className="text-sm font-bold text-stone-800">
-              {stats.total === 0 ? 'All Systems Healthy — Zero Errors Logged' : 'No Matching Error Logs'}
-            </p>
-            <p className="text-xs text-stone-500 max-w-md mx-auto">
-              {stats.total === 0
+          <StatePanel
+            icon={<CheckCircle2 className="w-5 h-5 text-status-success" strokeWidth={1.75} />}
+            title={
+              stats.total === 0
+                ? 'All Systems Healthy — Zero Errors Logged'
+                : 'No Matching Error Logs'
+            }
+            description={
+              stats.total === 0
                 ? 'Whenever a customer or staff member hits an error, its exact stack trace, route, and Reference ID appear here automatically. Use "Log Test Error" above to test the pipeline anytime.'
-                : 'Try clearing your search query or switching the status/severity filter.'}
-            </p>
-          </div>
+                : 'Try clearing your search query or switching the status/severity filter.'
+            }
+          />
         ) : (
           <div className="space-y-3">
             {filteredLogs.map((log) => {
@@ -427,12 +446,12 @@ export const AdminErrorLogPanel: React.FC = () => {
               return (
                 <div
                   key={log.errorId}
-                  className={`rounded-xl border transition-colors text-xs overflow-hidden ${
+                  className={`rounded-card border transition-colors text-[14px] overflow-hidden ${
                     isResolved
-                      ? 'border-stone-200 bg-stone-50/70'
+                      ? 'border-line bg-subtle/40'
                       : log.severity === 'critical'
-                      ? 'border-rose-200 bg-rose-50/30'
-                      : 'border-stone-200 bg-[#FAF8F4]'
+                      ? 'border-status-danger-border bg-status-danger-bg/40'
+                      : 'border-line bg-surface'
                   }`}
                 >
                   {/* Summary Row */}
@@ -446,105 +465,98 @@ export const AdminErrorLogPanel: React.FC = () => {
                         setExpandedId(isExpanded ? null : log.errorId);
                       }
                     }}
-                    className="p-3.5 sm:p-4 cursor-pointer space-y-2"
+                    className="p-4 cursor-pointer space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono font-extrabold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[13px] font-semibold text-status-danger bg-status-danger-bg border border-status-danger-border px-2 py-0.5 rounded-control">
                           {log.errorId}
                         </span>
-                        <span
-                          className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded border ${severityBadgeClass(
-                            log.severity
-                          )}`}
-                        >
+                        <Badge tone={severityTone(log.severity)} className="uppercase">
                           {log.severity}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                            isResolved
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'bg-stone-900 text-white'
-                          }`}
-                        >
+                        </Badge>
+                        <Badge tone={isResolved ? 'success' : 'neutral'}>
                           {isResolved ? 'Resolved' : 'Open'}
-                        </span>
-                        <span className="font-mono text-[11px] font-semibold text-[#0f3e2e] bg-[#EBF4EE] px-2 py-0.5 rounded">
+                        </Badge>
+                        <span className="font-mono text-[12px] font-medium text-brand bg-brand-soft px-2 py-0.5 rounded-control">
                           {log.context}
                         </span>
                         {route && (
-                          <span className="font-mono text-[10px] text-stone-600 bg-white border border-stone-200 px-2 py-0.5 rounded">
+                          <span className="font-mono text-[12px] text-ink-secondary bg-subtle border border-line px-2 py-0.5 rounded-control">
                             {route}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 text-[11px] text-stone-500 shrink-0">
+                      <div className="flex items-center gap-2 text-[12px] text-ink-muted shrink-0">
                         <span className="num">{new Date(log.createdAt).toLocaleString()}</span>
                         <ChevronDown
-                          className={`w-4 h-4 text-stone-400 transition-transform ${
+                          className={`w-4 h-4 text-ink-muted transition-transform ${
                             isExpanded ? 'rotate-180' : ''
                           }`}
+                          strokeWidth={1.75}
                         />
                       </div>
                     </div>
 
                     <p
-                      className={`font-semibold break-words ${
-                        isResolved ? 'text-stone-500 line-through' : 'text-stone-900'
+                      className={`font-medium break-words ${
+                        isResolved ? 'text-ink-muted line-through' : 'text-ink'
                       } ${isExpanded ? '' : 'line-clamp-2'}`}
                     >
                       {log.rawMessage}
                     </p>
 
                     {log.resolutionNote && !isExpanded && (
-                      <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                        <strong>Note:</strong> {log.resolutionNote}
+                      <p className="text-[13px] text-status-success bg-status-success-bg border border-status-success-border px-3 py-1.5 rounded-control">
+                        <strong className="font-semibold">Note:</strong> {log.resolutionNote}
                       </p>
                     )}
                   </div>
 
                   {/* Expanded Technical Details & Triage Controls */}
                   {isExpanded && (
-                    <div className="border-t border-stone-200 bg-white p-3.5 sm:p-4 space-y-3">
-                      <div className="space-y-1">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    <div className="border-t border-line bg-surface p-4 space-y-4">
+                      <div className="space-y-1.5">
+                        <p className="text-[12px] font-medium text-ink-muted">
                           Full Technical Message / Stack Trace
                         </p>
-                        <pre className="p-3 rounded-lg bg-stone-950 text-emerald-100 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap break-words max-h-60">
+                        <pre className="p-3.5 rounded-control bg-ink text-white text-[12px] font-mono overflow-x-auto whitespace-pre-wrap break-words max-h-60">
                           {log.rawMessage}
                         </pre>
                       </div>
 
                       {log.details && Object.keys(log.details).length > 0 && (
-                        <div className="space-y-1">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                            Captured Request &amp; Device Metadata ({log.source === 'local' ? 'Local Buffer' : 'Supabase DB'})
+                        <div className="space-y-1.5">
+                          <p className="text-[12px] font-medium text-ink-muted">
+                            Captured Request &amp; Device Metadata (
+                            {log.source === 'local' ? 'Local Buffer' : 'Supabase DB'})
                           </p>
-                          <pre className="p-2.5 rounded-lg bg-[#FAF8F4] border border-stone-200 text-[10px] text-stone-700 overflow-x-auto font-mono">
+                          <pre className="p-3 rounded-control bg-subtle border border-line text-[12px] text-ink-secondary overflow-x-auto font-mono">
                             {JSON.stringify(log.details, null, 2)}
                           </pre>
                         </div>
                       )}
 
                       {/* Resolution Note & Action Buttons */}
-                      <div className="pt-2 border-t border-stone-100 space-y-2.5">
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={draftNote}
-                            onChange={(e) =>
-                              setNoteDrafts((prev) => ({ ...prev, [log.errorId]: e.target.value }))
-                            }
-                            placeholder="Optional resolution note (e.g. Fixed SQL grant / Retried order)..."
-                            className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-stone-300 text-xs focus:outline-none focus:border-[#0f3e2e]"
-                          />
-                        </div>
+                      <div className="pt-3 border-t border-line space-y-3">
+                        <Input
+                          type="text"
+                          value={draftNote}
+                          onChange={(e) =>
+                            setNoteDrafts((prev) => ({
+                              ...prev,
+                              [log.errorId]: e.target.value,
+                            }))
+                          }
+                          placeholder="Optional resolution note (e.g. Fixed SQL grant / Retried order)..."
+                        />
 
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
+                            <Button
+                              variant={isResolved ? 'secondary' : 'primary'}
+                              size="sm"
                               onClick={() =>
                                 resolveErrorLog(
                                   log.errorId,
@@ -552,52 +564,48 @@ export const AdminErrorLogPanel: React.FC = () => {
                                   draftNote
                                 )
                               }
-                              className={`font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition-colors ${
-                                isResolved
-                                  ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
-                                  : 'bg-[#0f3e2e] hover:bg-[#16533f] text-white'
-                              }`}
                             >
                               {isResolved ? (
                                 <>
-                                  <AlertTriangle className="w-3.5 h-3.5" />
+                                  <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} />
                                   <span>Reopen Error</span>
                                 </>
                               ) : (
                                 <>
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                                  <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                                   <span>Mark Resolved</span>
                                 </>
                               )}
-                            </button>
+                            </Button>
 
-                            <button
-                              type="button"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => handleCopyDebugReport(log)}
-                              className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition-colors"
                             >
                               {copiedId === log.errorId ? (
                                 <>
-                                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                  <Check className="w-3.5 h-3.5 text-status-success" strokeWidth={1.75} />
                                   <span>Copied</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3.5 h-3.5" />
+                                  <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
                                   <span>Copy Debug Report</span>
                                 </>
                               )}
-                            </button>
+                            </Button>
                           </div>
 
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             onClick={() => deleteErrorLog(log.errorId)}
-                            className="bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                            className="text-status-danger border-status-danger-border bg-status-danger-bg hover:bg-status-danger-bg"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                             <span>Delete</span>
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     </div>
@@ -607,7 +615,7 @@ export const AdminErrorLogPanel: React.FC = () => {
             })}
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 };

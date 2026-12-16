@@ -4,6 +4,17 @@ import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { getSupportWhatsAppHref } from '../lib/businessConfig';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
 import {
+  Badge,
+  Button,
+  Card,
+  FieldLabel,
+  Input,
+  Modal,
+  Select,
+  StatePanel,
+  Textarea,
+} from './ui';
+import {
   Package,
   ClipboardList,
   MapPin,
@@ -23,7 +34,6 @@ import {
   Edit3,
   Plus,
   Trash2,
-  X,
   RefreshCw,
   HelpCircle,
   Bell,
@@ -349,42 +359,39 @@ export const AccountPage: React.FC = () => {
       <div
         className={
           isMobileInline
-            ? 'border-t border-stone-200 bg-[#FAF8F4] p-4 space-y-4 animate-fade-in'
-            : 'bg-white rounded-xl p-6 border border-stone-200 space-y-5'
+            ? 'border-t border-line bg-subtle/60 p-4 space-y-4 animate-fade-in'
+            : 'bg-surface rounded-card p-6 border border-line shadow-card space-y-5'
         }
       >
         {/* 1. Current Status & Compact Progress Bar */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
-                Step {currentStepIdx + 1} of {ORDER_STEPS.length} &middot; {isLiveDatabase ? 'Live Updates' : 'Tracking'}
+              <p className="text-[12px] font-medium text-ink-muted">
+                Step {currentStepIdx + 1} of {ORDER_STEPS.length} &middot;{' '}
+                {isLiveDatabase ? 'Live Updates' : 'Tracking'}
               </p>
-              <h3 className="text-base sm:text-lg font-extrabold text-[#0f3e2e] mt-0.5">
+              <h3 className="text-[18px] sm:text-[20px] font-semibold text-ink tracking-[-0.02em] mt-0.5">
                 {currentStep.label}
               </h3>
-              <p className="text-xs text-stone-600 mt-0.5">
+              <p className="text-[14px] text-ink-secondary mt-0.5">
                 {latestUpdate ? latestUpdate.note : currentStep.desc}
               </p>
             </div>
-            <span className="font-mono text-xs font-bold text-stone-700 bg-white border border-stone-200 px-2.5 py-1 rounded-lg">
+            <span className="font-mono text-[13px] font-medium text-ink bg-subtle border border-line px-2.5 py-1 rounded-control">
               {order.orderNumber}
             </span>
           </div>
 
-          {/* Slim Visual Progress Bar with Live Glowing Tip */}
+          {/* Solid Tokenized Progress Bar */}
           <div className="space-y-1.5">
-            <div className="h-2.5 w-full bg-stone-200 rounded-full overflow-hidden p-0.5">
+            <div className="h-2 w-full bg-subtle rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  order.orderStatus === 'delivered'
-                    ? 'bg-[#0f3e2e]'
-                    : 'bg-gradient-to-r from-[#0f3e2e] via-emerald-600 to-[#E67E22]'
-                }`}
+                className="h-full rounded-full bg-brand transition-all duration-500 ease-smooth"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <div className="flex justify-between text-[10px] font-medium text-stone-400">
+            <div className="flex justify-between text-[12px] text-ink-muted">
               <span>Order Paid</span>
               <span>Shopping</span>
               <span>On the Way</span>
@@ -395,14 +402,17 @@ export const AccountPage: React.FC = () => {
 
         {/* 1b. Pending Payment Banner (ONLY while order is still at order_received awaiting confirmation) */}
         {order.paymentStatus === 'pending' && order.orderStatus === 'order_received' && (
-          <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="space-y-0.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#C85A17]">
-                Payment Confirmation Pending · ₦{order.total.toLocaleString()}
+          <div className="p-4 rounded-card border border-status-warning-border bg-status-warning-bg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[14px]">
+            <div className="space-y-1">
+              <p className="text-[12px] font-semibold text-status-warning num">
+                Payment Confirmation Pending &middot; ₦{order.total.toLocaleString()}
               </p>
-              <p className="text-stone-700 leading-relaxed">
-                Your order <strong>#{order.orderNumber}</strong> is logged via{' '}
-                <strong>{order.paymentMethod.replace('paystack_', '').toUpperCase()}</strong> and queued for payment confirmation.
+              <p className="text-ink-secondary leading-[1.5]">
+                Your order <strong className="font-semibold text-ink">#{order.orderNumber}</strong> is logged via{' '}
+                <strong className="font-semibold text-ink">
+                  {order.paymentMethod.replace('paystack_', '').toUpperCase()}
+                </strong>{' '}
+                and queued for payment confirmation.
               </p>
             </div>
             <a
@@ -411,9 +421,9 @@ export const AccountPage: React.FC = () => {
               )}
               target="_blank"
               rel="noopener noreferrer"
-              className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              className="min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse font-medium text-[13px] px-4 py-2 rounded-control inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
+              <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
               <span>Confirm on WhatsApp</span>
             </a>
           </div>
@@ -421,48 +431,40 @@ export const AccountPage: React.FC = () => {
 
         {/* 2. Delivered Confirmation Card OR Active Dispatch Rider Card */}
         {order.orderStatus === 'delivered' ? (
-          <div className="p-4 rounded-xl border border-emerald-200 bg-[#EBF4EE] space-y-3 text-xs">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-5 h-5 text-[#0f3e2e] shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#0f3e2e]">
-                    Delivery Completed
-                  </p>
-                  <p className="font-bold text-stone-900 text-sm mt-0.5">
-                    Safely delivered to {order.customer.district}
-                  </p>
-                  <p className="text-[11px] text-stone-600 mt-0.5">
-                    {latestUpdate
-                      ? `${new Date(latestUpdate.timestamp).toLocaleDateString()} at ${new Date(
-                          latestUpdate.timestamp
-                        ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                      : 'Thank you for shopping fresh with Food Basket.'}
-                    {order.assignedRider?.name ? ` · Rider: ${order.assignedRider.name}` : ''}
-                  </p>
-                </div>
+          <div className="p-4 rounded-card border border-status-success-border bg-status-success-bg space-y-3 text-[14px]">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-status-success shrink-0 mt-0.5" strokeWidth={1.75} />
+              <div>
+                <p className="text-[12px] font-semibold text-status-success">Delivery Completed</p>
+                <p className="font-semibold text-ink text-[15px] mt-0.5">
+                  Safely delivered to {order.customer.district}
+                </p>
+                <p className="text-[13px] text-ink-secondary mt-0.5">
+                  {latestUpdate
+                    ? `${new Date(latestUpdate.timestamp).toLocaleDateString()} at ${new Date(
+                        latestUpdate.timestamp
+                      ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Thank you for shopping fresh with Food Basket.'}
+                  {order.assignedRider?.name ? ` · Rider: ${order.assignedRider.name}` : ''}
+                </p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleReorderDeliveredOrder(order)}
-                className="flex-1 sm:flex-none bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-emerald-200" />
+              <Button size="sm" onClick={() => handleReorderDeliveredOrder(order)}>
+                <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>{order.isCustomListOrder ? 'New Custom List' : 'Order Again'}</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                   setActiveTab('contact');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="flex-1 sm:flex-none bg-white hover:bg-stone-50 text-stone-700 border border-stone-300 font-semibold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-stone-500" />
+                <HelpCircle className="w-3.5 h-3.5 text-ink-muted" strokeWidth={1.75} />
                 <span>Need Help?</span>
-              </button>
+              </Button>
               <a
                 href={getSupportWhatsAppHref(
                   `Hello Food Basket! I need help with my delivered order #${order.orderNumber}.`
@@ -470,43 +472,47 @@ export const AccountPage: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="flex-1 sm:flex-none bg-[#EBF4EE] hover:bg-[#dceee2] text-[#0f3e2e] border border-emerald-200 font-bold px-3.5 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[40px] sm:min-h-[36px] bg-surface hover:bg-canvas text-ink border border-line-strong font-medium text-[13px] px-3.5 py-2 rounded-control inline-flex items-center justify-center gap-1.5 transition-colors"
               >
-                <MessageCircle className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                <MessageCircle className="w-3.5 h-3.5 text-brand" strokeWidth={1.75} />
                 <span>WhatsApp Desk</span>
               </a>
             </div>
           </div>
         ) : (
           <div
-            className={`p-3.5 rounded-xl border text-xs ${
+            className={`p-4 rounded-card border text-[14px] ${
               order.assignedRider
-                ? 'bg-[#EBF4EE] border-emerald-200'
-                : 'bg-white border-stone-200'
+                ? 'bg-brand-soft border-brand-border'
+                : 'bg-surface border-line'
             }`}
           >
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                  <Truck className="w-3.5 h-3.5 text-[#E67E22]" />
+                <p className="text-[12px] font-medium text-ink-muted flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-brand" strokeWidth={1.75} />
                   <span>Dispatch Rider</span>
                 </p>
                 {order.assignedRider ? (
                   <div className="mt-1 space-y-0.5">
-                    <p className="font-bold text-stone-900 text-sm">{order.assignedRider.name}</p>
-                    <p className="text-[11px] text-stone-600">
-                      {[order.assignedRider.vehicleType, order.assignedRider.vehiclePlate, order.assignedRider.eta ? `ETA ${order.assignedRider.eta}` : null]
+                    <p className="font-semibold text-ink text-[15px]">{order.assignedRider.name}</p>
+                    <p className="text-[13px] text-ink-secondary">
+                      {[
+                        order.assignedRider.vehicleType,
+                        order.assignedRider.vehiclePlate,
+                        order.assignedRider.eta ? `ETA ${order.assignedRider.eta}` : null,
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
                     {order.assignedRider.dispatchNote && (
-                      <p className="text-[11px] text-emerald-900 pt-0.5">
+                      <p className="text-[13px] text-ink pt-0.5">
                         {order.assignedRider.dispatchNote}
                       </p>
                     )}
                   </div>
                 ) : (
-                  <p className="text-stone-500 mt-1">
+                  <p className="text-[13px] text-ink-muted mt-1">
                     Rider will be assigned as soon as your basket is packed.
                   </p>
                 )}
@@ -516,26 +522,25 @@ export const AccountPage: React.FC = () => {
                 <a
                   href={`tel:${order.assignedRider.phone}`}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-3.5 py-2.5 rounded-lg inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                  className="min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse text-[13px] font-medium px-3.5 py-2 rounded-control inline-flex items-center gap-1.5 shrink-0 transition-colors"
                 >
-                  <Phone className="w-3.5 h-3.5 text-emerald-200" />
+                  <Phone className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>Call Rider</span>
                 </a>
               )}
             </div>
 
-            {/* 4-Digit Proof-of-Delivery Confirmation PIN (Customer shares ONLY at physical handover) */}
+            {/* 4-Digit Proof-of-Delivery Confirmation PIN */}
             {!['cancelled', 'refunded'].includes(order.orderStatus) && (
-              <div className="mt-3 pt-3 border-t border-stone-200/80 flex items-center justify-between gap-3">
+              <div className="mt-3.5 pt-3.5 border-t border-line flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#C85A17]">
-                    Delivery Confirmation PIN
-                  </p>
-                  <p className="text-[11px] text-stone-600 leading-snug mt-0.5">
-                    Share this 4-digit code with the rider <strong>only when your basket arrives</strong>.
+                  <p className="text-[12px] font-semibold text-ink">Delivery Confirmation PIN</p>
+                  <p className="text-[13px] text-ink-secondary leading-[1.45] mt-0.5">
+                    Share this 4-digit code with the rider{' '}
+                    <strong className="font-semibold text-ink">only when your basket arrives</strong>.
                   </p>
                 </div>
-                <span className="font-mono text-base font-extrabold tracking-[0.22em] bg-[#0f3e2e] text-white px-3.5 py-1.5 rounded-lg shrink-0 select-all">
+                <span className="font-mono text-[16px] font-semibold tracking-[0.2em] bg-brand text-ink-inverse px-3.5 py-2 rounded-control shrink-0 select-all">
                   {getOrderDeliveryPin(order)}
                 </span>
               </div>
@@ -543,47 +548,50 @@ export const AccountPage: React.FC = () => {
           </div>
         )}
 
-        {/* 3. Full 7-Step Timeline (Collapsible on Mobile to avoid vertical clutter) */}
-        <div className="border-t border-stone-200/80 pt-3">
+        {/* 3. Full 7-Step Timeline */}
+        <div className="border-t border-line pt-3.5">
           {isMobileInline && (
             <button
               type="button"
               onClick={() => toggleTimeline(order.id)}
-              className="w-full flex items-center justify-between text-xs font-bold text-stone-700 py-1"
+              className="w-full min-h-[40px] flex items-center justify-between text-[13px] font-medium text-ink py-1"
             >
-              <span>{isTimelineExpanded ? 'Hide full step timeline' : 'View full 7-step timeline'}</span>
+              <span>
+                {isTimelineExpanded ? 'Hide full step timeline' : 'View full 7-step timeline'}
+              </span>
               <ChevronDown
-                className={`w-4 h-4 text-stone-400 transition-transform ${
+                className={`w-4 h-4 text-ink-muted transition-transform ${
                   isTimelineExpanded ? 'rotate-180' : ''
                 }`}
+                strokeWidth={1.75}
               />
             </button>
           )}
 
           {isTimelineExpanded && (
-            <div className="relative pl-5 space-y-3.5 mt-3 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-stone-200">
+            <div className="relative pl-5 space-y-3.5 mt-3 before:content-[''] before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-px before:bg-line">
               {ORDER_STEPS.map((s, idx) => {
                 const isDone = currentStepIdx >= idx;
                 const isCurrent = currentStepIdx === idx;
                 const stepEvent = order.statusHistory?.filter((h) => h.status === s.key).slice(-1)[0];
 
                 return (
-                  <div key={s.key} className="relative text-xs">
+                  <div key={s.key} className="relative text-[13px]">
                     <span
-                      className={`absolute -left-5 top-1 w-3.5 h-3.5 rounded-full border-2 ${
+                      className={`absolute -left-5 top-1 w-3 h-3 rounded-full border-2 ${
                         isCurrent
-                          ? 'bg-[#E67E22] border-[#E67E22]'
+                          ? 'bg-brand border-brand ring-4 ring-brand/15'
                           : isDone
-                          ? 'bg-[#0f3e2e] border-[#0f3e2e]'
-                          : 'bg-white border-stone-300'
+                          ? 'bg-brand border-brand'
+                          : 'bg-surface border-line-strong'
                       }`}
                     />
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className={`font-bold ${isDone ? 'text-stone-900' : 'text-stone-400'}`}>
+                      <p className={`font-medium ${isDone ? 'text-ink' : 'text-ink-muted'}`}>
                         {s.label}
                       </p>
                       {stepEvent && (
-                        <span className="text-[10px] text-stone-400 num shrink-0">
+                        <span className="text-[12px] text-ink-muted num shrink-0">
                           {new Date(stepEvent.timestamp).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -591,7 +599,7 @@ export const AccountPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-stone-600 mt-0.5 leading-relaxed whitespace-pre-wrap break-words">
+                    <p className="text-[13px] text-ink-secondary mt-0.5 leading-[1.45] whitespace-pre-wrap break-words">
                       {stepEvent ? stepEvent.note : s.desc}
                     </p>
                   </div>
@@ -602,57 +610,58 @@ export const AccountPage: React.FC = () => {
         </div>
 
         {/* 4. Ordered Foodstuffs & Delivery Summary */}
-        <div className="border-t border-stone-200/80 pt-3 space-y-2.5 text-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+        <div className="border-t border-line pt-3.5 space-y-3 text-[14px]">
+          <p className="text-[13px] font-semibold text-ink-secondary">
             Items ({order.items.length})
           </p>
-          <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          <div className="bg-surface border border-line rounded-card divide-y divide-line">
             {order.items.map((item) => (
-              <div key={item.id} className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+              <div key={item.id} className="px-4 py-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-bold text-stone-900">{item.productName}</p>
-                  <p className="text-[11px] text-[#C85A17]">
+                  <p className="font-medium text-ink">{item.productName}</p>
+                  <p className="text-[13px] text-ink-muted">
                     {item.variantName} &times; {item.quantity}
                   </p>
                   {item.instructions && (
-                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1 whitespace-pre-wrap break-words leading-relaxed">
+                    <p className="text-[12px] text-ink-secondary bg-subtle border border-line rounded-control px-2.5 py-1.5 mt-1.5 whitespace-pre-wrap break-words leading-[1.45]">
                       Shopper Note: {item.instructions}
                     </p>
                   )}
                 </div>
-                <span className="font-bold text-[#0f3e2e] num shrink-0">
+                <span className="font-semibold text-ink num shrink-0">
                   ₦{item.subtotal.toLocaleString()}
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-stone-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[13px] text-ink-secondary">
             <span className="num">
               Items ₦{order.subtotal.toLocaleString()} + Delivery ({order.customer.district}) ₦
               {order.deliveryFee.toLocaleString()}
             </span>
-            <span className="font-extrabold text-sm text-[#0f3e2e] num">
+            <span className="font-semibold text-[16px] text-ink num">
               Total: ₦{order.total.toLocaleString()}
             </span>
           </div>
 
-          <p className="text-[11px] text-stone-500 pt-1">
-            <strong className="text-stone-700">Deliver to:</strong> {order.customer.address},{' '}
+          <p className="text-[13px] text-ink-muted pt-1">
+            <strong className="font-medium text-ink">Deliver to:</strong> {order.customer.address},{' '}
             {order.customer.district}, Abuja
             {order.customer.landmark ? ` (${order.customer.landmark})` : ''}
           </p>
         </div>
 
         {isMobileInline && (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setExpandedMobileOrderId(null)}
-            className="w-full py-2.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-300 text-xs font-bold text-stone-700 flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full"
           >
-            <ChevronUp className="w-4 h-4 text-[#0f3e2e]" />
+            <ChevronUp className="w-4 h-4" strokeWidth={1.75} />
             <span>Hide Tracker</span>
-          </button>
+          </Button>
         )}
       </div>
     );
@@ -669,60 +678,57 @@ export const AccountPage: React.FC = () => {
       <div
         id={`order-card-${o.id}`}
         key={o.id}
-        className={`rounded-xl border overflow-hidden transition-all bg-white scroll-mt-24 ${
+        className={`rounded-card border overflow-hidden transition-all bg-surface shadow-card scroll-mt-24 ${
           isActiveOrder
-            ? 'border-[#0f3e2e] active-activity-glow'
+            ? 'border-brand active-activity-glow'
             : isSelected || isMobileExpanded
-            ? 'border-[#0f3e2e] ring-1 ring-[#0f3e2e]/20'
-            : 'border-stone-200 hover:border-stone-300'
+            ? 'border-brand'
+            : 'border-line hover:border-line-strong'
         }`}
       >
         <button
           type="button"
           onClick={() => handleOrderCardClick(o)}
           aria-expanded={isMobileExpanded}
-          className="w-full text-left p-4 hover:bg-[#FAF8F4]/70 focus:outline-none transition-colors"
+          className="w-full text-left p-4 hover:bg-subtle/40 transition-colors"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs font-bold text-stone-900 flex items-center gap-2">
+            <span className="font-mono text-[13px] font-semibold text-ink flex items-center gap-2">
               {isActiveOrder && (
-                <span className="relative flex h-2.5 w-2.5 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600" />
-                </span>
+                <span className="w-2 h-2 rounded-full bg-status-success shrink-0" aria-hidden="true" />
               )}
               <span>{o.orderNumber}</span>
             </span>
-            <span
-              className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded shrink-0 ${
+            <Badge
+              tone={
                 isDelivered
-                  ? 'bg-[#EBF4EE] text-[#0f3e2e]'
+                  ? 'success'
                   : o.orderStatus === 'out_for_delivery'
-                  ? 'bg-blue-50 text-blue-800'
-                  : 'bg-amber-50 text-[#C85A17]'
-              }`}
+                  ? 'info'
+                  : 'warning'
+              }
             >
               {currentStep.shortLabel}
-            </span>
+            </Badge>
           </div>
 
-          <div className="mt-2 text-xs text-stone-600 flex items-center justify-between gap-2">
+          <div className="mt-2 text-[14px] text-ink-secondary flex items-center justify-between gap-2">
             <span className="truncate">
               {o.items.length} {o.items.length === 1 ? 'item' : 'items'} &middot; {o.customer.district}
             </span>
-            <span className="font-extrabold text-[#0f3e2e] text-sm num shrink-0">
+            <span className="font-semibold text-ink text-[15px] num shrink-0">
               ₦{o.total.toLocaleString()}
             </span>
           </div>
 
-          <div className="mt-2.5 pt-2.5 border-t border-stone-100 text-[11px] text-stone-400 flex items-center justify-between gap-2">
+          <div className="mt-2.5 pt-2.5 border-t border-line text-[12px] text-ink-muted flex items-center justify-between gap-2">
             <span>{new Date(o.createdAt).toLocaleDateString()}</span>
 
             <span
-              className={`lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-colors ${
+              className={`lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-control text-[12px] font-medium shrink-0 transition-colors ${
                 isMobileExpanded
-                  ? 'bg-[#0f3e2e] text-white'
-                  : 'bg-[#EBF4EE] text-[#0f3e2e]'
+                  ? 'bg-brand text-ink-inverse'
+                  : 'bg-brand-soft text-brand'
               }`}
             >
               <span>{isMobileExpanded ? 'Hide' : 'Track Live'}</span>
@@ -730,6 +736,7 @@ export const AccountPage: React.FC = () => {
                 className={`w-3.5 h-3.5 transition-transform duration-200 ${
                   isMobileExpanded ? 'rotate-180' : ''
                 }`}
+                strokeWidth={1.75}
               />
             </span>
           </div>
@@ -765,137 +772,135 @@ export const AccountPage: React.FC = () => {
     return (
       <div
         key={req.id}
-        className={`rounded-xl border overflow-hidden bg-white transition-all ${
+        className={`rounded-card border overflow-hidden bg-surface shadow-card transition-all ${
           isAwaitingApproval
-            ? 'border-[#E67E22] active-action-glow'
+            ? 'border-status-warning active-action-glow'
             : isActiveList
-            ? 'border-[#0f3e2e] active-activity-glow'
+            ? 'border-brand active-activity-glow'
             : isExpanded
-            ? 'border-[#0f3e2e]'
-            : 'border-stone-200'
+            ? 'border-brand'
+            : 'border-line'
         }`}
       >
-        {/* Summary Card Header — Tapping anywhere opens the Live List Tracker directly! */}
-        <div className="p-4 sm:p-5 space-y-3">
+        <div className="p-4 sm:p-5 space-y-3.5">
           <button
             type="button"
             onClick={() => setExpandedListId(isExpanded ? null : req.id)}
             aria-expanded={isExpanded}
-            className="w-full text-left flex items-start justify-between gap-3 focus:outline-none"
+            className="w-full text-left flex items-start justify-between gap-3"
           >
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-bold text-stone-900 flex items-center gap-2">
+                <span className="font-mono text-[13px] font-semibold text-ink flex items-center gap-2">
                   {(isAwaitingApproval || isActiveList) && (
-                    <span className="relative flex h-2.5 w-2.5 shrink-0">
-                      <span
-                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                          isAwaitingApproval ? 'bg-[#E67E22]' : 'bg-emerald-400'
-                        }`}
-                      />
-                      <span
-                        className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                          isAwaitingApproval ? 'bg-[#E67E22]' : 'bg-emerald-600'
-                        }`}
-                      />
-                    </span>
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isAwaitingApproval ? 'bg-status-warning' : 'bg-status-success'
+                      }`}
+                      aria-hidden="true"
+                    />
                   )}
                   <span>{req.requestNumber}</span>
                 </span>
-                <span
-                  className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                <Badge
+                  tone={
                     isApproved && linkedOrder?.orderStatus === 'delivered'
-                      ? 'bg-emerald-100 text-emerald-900'
+                      ? 'success'
                       : isApproved
-                      ? 'bg-[#EBF4EE] text-[#0f3e2e]'
+                      ? 'brand'
                       : isAwaitingApproval
-                      ? 'bg-amber-100 text-[#C85A17]'
+                      ? 'warning'
                       : req.status === 'declined'
-                      ? 'bg-rose-50 text-rose-800'
-                      : 'bg-stone-100 text-stone-700'
-                  }`}
+                      ? 'danger'
+                      : 'neutral'
+                  }
                 >
                   {isApproved && linkedOrder?.orderStatus === 'delivered'
                     ? 'Delivered'
                     : formatCustomStatus(req.status)}
-                </span>
+                </Badge>
                 {Boolean(req.editCount && req.editCount > 0) && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-[#C85A17] border border-amber-200">
+                  <Badge tone="warning">
                     Edited{req.hasUnreadEdit ? ' · Shopper Notified' : ''}
-                  </span>
+                  </Badge>
                 )}
               </div>
 
-              <p className="text-xs text-stone-800 font-medium line-clamp-1">
+              <p className="text-[14px] text-ink font-medium line-clamp-1">
                 {req.items.length} {req.items.length === 1 ? 'item' : 'items'}:{' '}
                 {req.items.map((i) => i.foodstuffName).slice(0, 3).join(', ')}
                 {req.items.length > 3 ? ` +${req.items.length - 3} more` : ''}
               </p>
 
-              <p className="text-[11px] text-stone-400">
+              <p className="text-[13px] text-ink-muted">
                 {new Date(req.createdAt).toLocaleDateString()} &middot; {req.district}
               </p>
             </div>
 
             <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold shrink-0 transition-colors ${
-                isExpanded
-                  ? 'bg-[#0f3e2e] text-white'
-                  : 'bg-[#EBF4EE] text-[#0f3e2e]'
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-control text-[12px] font-medium shrink-0 transition-colors ${
+                isExpanded ? 'bg-brand text-ink-inverse' : 'bg-brand-soft text-brand'
               }`}
             >
               <span>{isExpanded ? 'Hide' : 'Track Live'}</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                strokeWidth={1.75}
               />
             </span>
           </button>
 
-          {/* Clear Action Buttons Directly Visible (Edit List even while being viewed by shopper, Review & Pay Quote, or Jump to Live Order Tracker!) */}
           {(isAwaitingApproval ||
             isApprovedAwaitingQuote ||
             (isApproved && linkedOrder) ||
-            ['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status)) && (
-            <div className="pt-1 flex flex-wrap gap-2">
+            ['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(
+              req.status
+            )) && (
+            <div className="pt-1 flex flex-wrap gap-2.5">
               {hasQuotation && isAwaitingApproval && (
-                <button
+                <Button
+                  size="sm"
+                  fullWidthOnMobile
                   onClick={() => setActiveQuotationForModal(req.quotation!)}
-                  className="w-full sm:w-auto bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-2 num shadow-sm"
+                  className="num"
                 >
-                  <Eye className="w-4 h-4" />
+                  <Eye className="w-4 h-4" strokeWidth={1.75} />
                   <span>
                     {req.status === 'approved'
                       ? `Approved · Make Payment (₦${req.quotation?.totalPayable.toLocaleString()})`
                       : `Review, Approve & Pay (₦${req.quotation?.totalPayable.toLocaleString()})`}
                   </span>
-                </button>
+                </Button>
               )}
 
               {isApprovedAwaitingQuote && (
-                <div className="w-full p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 flex items-center justify-between gap-2">
-                  <span>
-                    <strong>List Approved:</strong> Our Abuja desk is finalizing your itemized price total so you can make payment shortly.
-                  </span>
+                <div className="w-full p-3 rounded-control bg-status-warning-bg border border-status-warning-border text-[13px] text-ink">
+                  <strong className="font-semibold">List Approved:</strong> Our Abuja desk is finalizing your itemized price total so you can make payment shortly.
                 </div>
               )}
 
-              {['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(req.status) && !linkedOrder && (
-                <button
-                  type="button"
-                  onClick={() => openEditListModal(req)}
-                  className="w-full sm:w-auto bg-white hover:bg-[#FAF8F4] text-[#0f3e2e] border border-[#0f3e2e]/30 text-xs font-bold px-3.5 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-[#E67E22]" />
-                  <span>Edit List</span>
-                </button>
-              )}
+              {['submitted', 'under_review', 'market_survey', 'quotation_ready'].includes(
+                req.status
+              ) &&
+                !linkedOrder && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    fullWidthOnMobile
+                    onClick={() => openEditListModal(req)}
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-brand" strokeWidth={1.75} />
+                    <span>Edit List</span>
+                  </Button>
+                )}
 
               {linkedOrder && (
-                <button
+                <Button
+                  size="sm"
+                  fullWidthOnMobile
                   onClick={() => jumpDirectlyToOrderTracker(linkedOrder)}
-                  className="w-full sm:w-auto bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-4 py-2.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <Truck className="w-3.5 h-3.5 text-emerald-200" />
+                  <Truck className="w-4 h-4" strokeWidth={1.75} />
                   <span>
                     {linkedOrder.orderStatus === 'delivered'
                       ? `View Delivered Receipt (${linkedOrder.orderNumber})`
@@ -903,7 +908,7 @@ export const AccountPage: React.FC = () => {
                       ? `Open Order & Payment Status (${linkedOrder.orderNumber})`
                       : `Open Live Order Tracker (${linkedOrder.orderNumber})`}
                   </span>
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -911,19 +916,19 @@ export const AccountPage: React.FC = () => {
 
         {/* Expanded Linear Progress & Updates */}
         {isExpanded && (
-          <div className="border-t border-stone-200 bg-[#FAF8F4] p-4 sm:p-5 space-y-4 animate-fade-in">
+          <div className="border-t border-line bg-subtle/60 p-4 sm:p-5 space-y-4 animate-fade-in">
             {req.status !== 'declined' && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-bold text-[#0f3e2e]">
+                <div className="flex items-center justify-between text-[13px]">
+                  <span className="font-medium text-ink">
                     Stage {currentStageIdx + 1} of {CUSTOM_LIST_STEPS.length}:{' '}
                     {CUSTOM_LIST_STEPS[currentStageIdx]?.label}
                   </span>
-                  <span className="text-stone-400 num">{progressPct}%</span>
+                  <span className="text-ink-muted num">{progressPct}%</span>
                 </div>
-                <div className="h-2 w-full bg-stone-200 rounded-full overflow-hidden">
+                <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#0f3e2e] rounded-full transition-all duration-500"
+                    className="h-full bg-brand rounded-full transition-all duration-500"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -931,15 +936,15 @@ export const AccountPage: React.FC = () => {
             )}
 
             {/* Requested Items */}
-            <div className="space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+            <div className="space-y-2">
+              <p className="text-[13px] font-semibold text-ink-secondary">
                 Requested Foodstuffs ({req.items.length})
               </p>
-              <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100 text-xs">
+              <div className="bg-surface rounded-card border border-line divide-y divide-line text-[14px]">
                 {req.items.map((item) => (
-                  <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                    <span className="font-semibold text-stone-900">{item.foodstuffName}</span>
-                    <span className="text-[11px] text-stone-500 shrink-0">
+                  <div key={item.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink">{item.foodstuffName}</span>
+                    <span className="text-[13px] text-ink-muted shrink-0">
                       {item.quantity} {item.unit}
                     </span>
                   </div>
@@ -947,25 +952,23 @@ export const AccountPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Attached Handwritten List Photo (ONLY shown if a genuine image was uploaded) */}
+            {/* Attached Handwritten List Photo */}
             {Boolean(
               req.attachedPhotoUrl &&
                 (req.attachedPhotoUrl.trim().startsWith('data:image/') ||
                   req.attachedPhotoUrl.trim().startsWith('https://'))
             ) && (
-              <div className="space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                  Attached List Photo
-                </p>
-                <div className="bg-white rounded-lg border border-stone-200 p-2.5 flex items-center gap-3">
+              <div className="space-y-2">
+                <p className="text-[13px] font-semibold text-ink-secondary">Attached List Photo</p>
+                <div className="bg-surface rounded-card border border-line p-3 flex items-center gap-3">
                   <img
                     src={req.attachedPhotoUrl}
                     alt={`Uploaded shopping list for ${req.requestNumber}`}
-                    className="w-20 h-20 rounded-lg object-cover border border-stone-200 shrink-0 bg-stone-100"
+                    className="w-20 h-20 rounded-control object-cover border border-line shrink-0 bg-subtle"
                   />
-                  <div className="text-xs space-y-0.5 min-w-0">
-                    <p className="font-bold text-[#0f3e2e]">Photo shared with shopper</p>
-                    <p className="text-[11px] text-stone-500">
+                  <div className="text-[13px] space-y-0.5 min-w-0">
+                    <p className="font-semibold text-ink">Photo shared with shopper</p>
+                    <p className="text-ink-muted">
                       Our Abuja personal shopper can view this image directly while preparing your quote.
                     </p>
                   </div>
@@ -973,13 +976,13 @@ export const AccountPage: React.FC = () => {
               </div>
             )}
 
-            {/* Full Shopper Instructions (Unclipped) */}
+            {/* Full Shopper Instructions */}
             {req.additionalInstructions && (
               <div className="space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#C85A17]">
+                <p className="text-[13px] font-semibold text-ink-secondary">
                   Shopper Instructions
                 </p>
-                <div className="bg-amber-50 rounded-lg border border-amber-200 p-3 text-xs text-amber-950 leading-relaxed whitespace-pre-wrap break-words">
+                <div className="bg-surface rounded-card border border-line p-3.5 text-[14px] text-ink-secondary leading-[1.5] whitespace-pre-wrap break-words">
                   {req.additionalInstructions}
                 </div>
               </div>
@@ -987,22 +990,22 @@ export const AccountPage: React.FC = () => {
 
             {/* Live Order Desk Updates */}
             {req.statusHistory && req.statusHistory.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+              <div className="space-y-2">
+                <p className="text-[13px] font-semibold text-ink-secondary">
                   Live Activity Updates ({req.statusHistory.length})
                 </p>
-                <div className="bg-white rounded-lg border border-stone-200 divide-y divide-stone-100 text-xs">
+                <div className="bg-surface rounded-card border border-line divide-y divide-line text-[13px]">
                   {[...req.statusHistory].reverse().map((update, idx) => (
-                    <div key={idx} className="px-3 py-2.5 space-y-1">
+                    <div key={idx} className="px-3.5 py-3 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-[#0f3e2e]">
+                        <span className="font-semibold text-ink">
                           {formatCustomStatus(update.status)}
                         </span>
-                        <span className="text-[10px] text-stone-400 shrink-0 num">
+                        <span className="text-[12px] text-ink-muted shrink-0 num">
                           {new Date(update.timestamp).toLocaleString()}
                         </span>
                       </div>
-                      <p className="text-stone-700 leading-relaxed whitespace-pre-wrap break-words">
+                      <p className="text-ink-secondary leading-[1.5] whitespace-pre-wrap break-words">
                         {update.note}
                       </p>
                     </div>
@@ -1017,68 +1020,61 @@ export const AccountPage: React.FC = () => {
   };
 
   return (
-    <div className="py-8 sm:py-12 bg-[#FCFAF6] min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
-        {/* 1. Compact Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-stone-200">
+    <div className="py-10 sm:py-14 bg-canvas min-h-screen">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* 1. Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-line">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
-              {customerProfile ? `Welcome back, ${customerProfile.name.split(' ')[0]}` : 'Live Tracking · No Signup Required'}
+            <p className="text-[13px] font-medium text-ink-muted">
+              {customerProfile
+                ? `Welcome back, ${customerProfile.name.split(' ')[0]}`
+                : 'Live Tracking · No Signup Required'}
             </p>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0f3e2e] font-display tracking-tight mt-0.5">
+            <h1 className="text-[24px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] mt-1">
               My Orders &amp; Market Lists
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={toggleStorefrontAlerts}
               title={
                 storefrontAlertsEnabled
                   ? 'Live sound & vibration alerts are ON for updates from Food Basket'
                   : 'Live sound & vibration alerts are muted'
               }
-              className={`text-xs font-bold px-3 py-2.5 rounded-lg border transition-colors inline-flex items-center justify-center gap-1.5 ${
-                storefrontAlertsEnabled
-                  ? 'bg-[#EBF4EE] text-[#0f3e2e] border-emerald-200 hover:bg-[#dceee2]'
-                  : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
-              }`}
+              className={storefrontAlertsEnabled ? 'border-brand-border bg-brand-soft text-brand' : ''}
             >
               {storefrontAlertsEnabled ? (
-                <Bell className="w-3.5 h-3.5 text-[#0f3e2e]" />
+                <Bell className="w-4 h-4" strokeWidth={1.75} />
               ) : (
-                <BellOff className="w-3.5 h-3.5 text-stone-500" />
+                <BellOff className="w-4 h-4 text-ink-muted" strokeWidth={1.75} />
               )}
               <span>{storefrontAlertsEnabled ? 'Live Alerts On' : 'Alerts Muted'}</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('custom-list')}
-              className="flex-1 sm:flex-none bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5"
-            >
-              <ClipboardList className="w-3.5 h-3.5" />
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setActiveTab('custom-list')}>
+              <ClipboardList className="w-4 h-4 text-brand" strokeWidth={1.75} />
               <span>New Custom List</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('shop')}
-              className="flex-1 sm:flex-none bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5"
-            >
-              <ShoppingBag className="w-3.5 h-3.5 text-emerald-200" />
+            </Button>
+            <Button size="sm" onClick={() => setActiveTab('shop')}>
+              <ShoppingBag className="w-4 h-4" strokeWidth={1.75} />
               <span>Shop</span>
-            </button>
+            </Button>
           </div>
         </div>
 
-        {/* 2. Top Action-Needed Banner (Only appears if a Quotation is Ready to Approve!) */}
+        {/* 2. Top Action-Needed Banner */}
         {readyQuoteRequests.length > 0 && (
-          <div className="bg-[#0f3e2e] text-white rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-brand text-ink-inverse rounded-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <Clock className="w-5 h-5 text-[#F39C4F] shrink-0 mt-0.5" />
+              <Clock className="w-5 h-5 text-white/80 shrink-0 mt-0.5" strokeWidth={1.75} />
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#F39C4F]">
+                <p className="text-[12px] font-medium text-white/75">
                   Action Needed &middot; Quotation Ready
                 </p>
-                <p className="text-sm font-bold mt-0.5">
+                <p className="text-[15px] font-semibold mt-0.5">
                   List {readyQuoteRequests[0].requestNumber} is priced at{' '}
                   <span className="num">
                     ₦{readyQuoteRequests[0].quotation?.totalPayable.toLocaleString()}
@@ -1087,47 +1083,51 @@ export const AccountPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
+            <Button
+              variant="secondary"
+              fullWidthOnMobile
               onClick={() => setActiveQuotationForModal(readyQuoteRequests[0].quotation!)}
-              className="bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
+              className="bg-surface text-ink border-transparent hover:bg-subtle shrink-0"
             >
               <span>Review, Approve &amp; Pay</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+            </Button>
           </div>
         )}
 
-        {/* 3. Smart-Ordered 3-Tab Segmented Switcher (Lists goes FIRST if user used Lists; Orders goes FIRST if user used Orders!) */}
+        {/* 3. Smart-Ordered 3-Tab Switcher */}
         <div
           role="tablist"
-          className="grid grid-cols-3 bg-[#EFECE4] p-1 rounded-xl border border-stone-200/90 text-[11px] sm:text-xs font-bold gap-0.5"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 border-b border-line"
         >
           {(listsFirst
             ? (['quotations', 'orders', 'addresses'] as const)
             : (['orders', 'quotations', 'addresses'] as const)
           ).map((tabKey) => {
             if (tabKey === 'orders') {
+              const active = activeAccountTab === 'orders';
               return (
                 <button
                   key="orders"
+                  type="button"
                   role="tab"
-                  aria-selected={activeAccountTab === 'orders'}
+                  aria-selected={active}
                   onClick={() => {
                     setActiveAccountTab('orders');
                     setAccountInitialTab('orders');
                   }}
-                  className={`relative min-w-0 py-2.5 px-1 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
-                    activeAccountTab === 'orders'
-                      ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
-                      : 'text-stone-600 hover:text-stone-900'
+                  className={`relative min-h-[44px] px-4 py-2.5 text-[14px] whitespace-nowrap shrink-0 flex items-center gap-2 border-b-2 -mb-px transition-colors ${
+                    active
+                      ? 'border-brand text-ink font-semibold'
+                      : 'border-transparent text-ink-muted hover:text-ink font-medium'
                   }`}
                 >
-                  <Package className="hidden min-[360px]:inline-block w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate num">Orders ({orders.length})</span>
+                  <Package className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span className="num">Orders ({orders.length})</span>
                   {activeOrders.length > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"
+                      className="w-1.5 h-1.5 rounded-full bg-status-success shrink-0"
                     />
                   )}
                 </button>
@@ -1135,6 +1135,7 @@ export const AccountPage: React.FC = () => {
             }
 
             if (tabKey === 'quotations') {
+              const active = activeAccountTab === 'quotations';
               const hasActiveLists = customRequests.some((r) => {
                 if (r.status === 'declined') return false;
                 if (r.status !== 'approved' && r.quotation?.status !== 'approved_and_paid') return true;
@@ -1146,64 +1147,67 @@ export const AccountPage: React.FC = () => {
               return (
                 <button
                   key="quotations"
+                  type="button"
                   role="tab"
-                  aria-selected={activeAccountTab === 'quotations'}
+                  aria-selected={active}
                   onClick={() => {
                     setActiveAccountTab('quotations');
                     setAccountInitialTab('quotations');
                   }}
-                  className={`relative min-w-0 py-2.5 px-1 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
-                    activeAccountTab === 'quotations'
-                      ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
-                      : 'text-stone-600 hover:text-stone-900'
+                  className={`relative min-h-[44px] px-4 py-2.5 text-[14px] whitespace-nowrap shrink-0 flex items-center gap-2 border-b-2 -mb-px transition-colors ${
+                    active
+                      ? 'border-brand text-ink font-semibold'
+                      : 'border-transparent text-ink-muted hover:text-ink font-medium'
                   }`}
                 >
-                  <ClipboardList className="hidden min-[360px]:inline-block w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate num">Lists ({customRequests.length})</span>
+                  <ClipboardList className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span className="num">Lists ({customRequests.length})</span>
                   {readyQuoteRequests.length > 0 ? (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E67E22] animate-ping"
+                      className="w-2 h-2 rounded-full bg-status-warning shrink-0"
                     />
                   ) : hasActiveLists ? (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"
+                      className="w-1.5 h-1.5 rounded-full bg-status-success shrink-0"
                     />
                   ) : null}
                 </button>
               );
             }
 
+            const active = activeAccountTab === 'addresses';
             return (
               <button
                 key="addresses"
+                type="button"
                 role="tab"
-                aria-selected={activeAccountTab === 'addresses'}
+                aria-selected={active}
                 onClick={() => setActiveAccountTab('addresses')}
-                className={`min-w-0 py-2.5 px-1 sm:px-2 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 transition-all ${
-                  activeAccountTab === 'addresses'
-                    ? 'bg-white text-[#0f3e2e] shadow-xs ring-1 ring-[#0f3e2e]/15'
-                    : 'text-stone-600 hover:text-stone-900'
+                className={`min-h-[44px] px-4 py-2.5 text-[14px] whitespace-nowrap shrink-0 flex items-center gap-2 border-b-2 -mb-px transition-colors ${
+                  active
+                    ? 'border-brand text-ink font-semibold'
+                    : 'border-transparent text-ink-muted hover:text-ink font-medium'
                 }`}
               >
-                <MapPin className="hidden min-[360px]:inline-block w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">My Details</span>
+                <MapPin className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>My Details</span>
               </button>
             );
           })}
         </div>
 
-        {/* 4. Order Lookup Bar (Shows "Restore with Phone + Email" ONLY if user is not yet recognized/restored) */}
-        <div className="bg-white rounded-xl border border-stone-200 overflow-hidden">
+        {/* 4. Order Lookup Bar */}
+        <Card className="overflow-hidden">
           <button
             type="button"
             onClick={() => setIsFinderOpen(!isFinderOpen)}
             aria-expanded={isFinderOpen}
-            className="w-full px-4 py-3 flex items-center justify-between gap-3 text-xs hover:bg-[#FAF8F4] transition-colors"
+            className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-[14px] hover:bg-subtle/50 transition-colors"
           >
-            <span className="flex items-center gap-2 font-semibold text-stone-700">
-              <Search className="w-3.5 h-3.5 text-[#0f3e2e] shrink-0" />
+            <span className="flex items-center gap-2 font-medium text-ink">
+              <Search className="w-4 h-4 text-brand shrink-0" strokeWidth={1.75} />
               <span>
                 {isRecognizedUser
                   ? 'Track an order or list by reference code'
@@ -1211,24 +1215,24 @@ export const AccountPage: React.FC = () => {
               </span>
             </span>
             <ChevronDown
-              className={`w-4 h-4 text-stone-400 shrink-0 transition-transform ${
+              className={`w-4 h-4 text-ink-muted shrink-0 transition-transform ${
                 isFinderOpen ? 'rotate-180' : ''
               }`}
+              strokeWidth={1.75}
             />
           </button>
 
           {isFinderOpen && (
-            <div className="border-t border-stone-200 p-4 bg-[#FAF8F4] space-y-3.5 animate-fade-in">
-              {/* Show 2-option toggle ONLY when user is NOT yet restored/recognized */}
+            <div className="border-t border-line p-4 bg-subtle/60 space-y-3.5 animate-fade-in">
               {!isRecognizedUser && (
-                <div className="inline-flex bg-white p-0.5 rounded-lg border border-stone-200 text-xs font-semibold">
+                <div className="inline-flex bg-surface p-1 rounded-control border border-line text-[13px] font-medium">
                   <button
                     type="button"
                     onClick={() => setFinderMode('restore')}
-                    className={`px-3 py-1.5 rounded-md transition-colors ${
+                    className={`px-3 py-1.5 rounded-control transition-colors ${
                       finderMode === 'restore'
-                        ? 'bg-[#0f3e2e] text-white'
-                        : 'text-stone-600 hover:text-stone-900'
+                        ? 'bg-brand text-ink-inverse'
+                        : 'text-ink-secondary hover:text-ink'
                     }`}
                   >
                     Restore with Phone + Email
@@ -1236,10 +1240,10 @@ export const AccountPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setFinderMode('code')}
-                    className={`px-3 py-1.5 rounded-md transition-colors ${
+                    className={`px-3 py-1.5 rounded-control transition-colors ${
                       finderMode === 'code'
-                        ? 'bg-[#0f3e2e] text-white'
-                        : 'text-stone-600 hover:text-stone-900'
+                        ? 'bg-brand text-ink-inverse'
+                        : 'text-ink-secondary hover:text-ink'
                     }`}
                   >
                     Track by Reference Code
@@ -1248,55 +1252,51 @@ export const AccountPage: React.FC = () => {
               )}
 
               {isRecognizedUser || finderMode === 'code' ? (
-                <form onSubmit={handleTrackLookup} className="flex flex-col sm:flex-row gap-2">
-                  <input
+                <form onSubmit={handleTrackLookup} className="flex flex-col sm:flex-row gap-2.5">
+                  <Input
                     type="text"
                     value={trackingCodeInput}
                     onChange={(e) => setTrackingCodeInput(e.target.value)}
                     placeholder="Enter MB-ABJ-... or REQ-ABJ-..."
-                    className="flex-1 px-3 py-2.5 text-xs font-mono rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
+                    className="flex-1 font-mono"
                   />
-                  <button
-                    type="submit"
-                    disabled={isLookingUp}
-                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-50"
-                  >
+                  <Button type="submit" disabled={isLookingUp} fullWidthOnMobile>
                     {isLookingUp ? 'Checking...' : 'Track Now'}
-                  </button>
+                  </Button>
                 </form>
               ) : (
-                <form onSubmit={handleRestoreHistory} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                  <input
+                <form onSubmit={handleRestoreHistory} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <Input
                     type="tel"
                     required
                     value={restorePhone}
                     onChange={(e) => setRestorePhone(e.target.value)}
                     placeholder="WhatsApp Phone (e.g. 0803 123 4567)"
-                    className="sm:col-span-4 px-3 py-2.5 rounded-lg text-xs bg-white border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
+                    className="sm:col-span-4"
                   />
-                  <input
+                  <Input
                     type="email"
                     required
                     value={restoreEmail}
                     onChange={(e) => setRestoreEmail(e.target.value)}
                     placeholder="Email used on previous order"
-                    className="sm:col-span-5 px-3 py-2.5 rounded-lg text-xs bg-white border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
+                    className="sm:col-span-5"
                   />
-                  <button
+                  <Button
                     type="submit"
                     disabled={isRestoring}
-                    className="sm:col-span-3 bg-[#E67E22] hover:bg-[#D35400] text-white font-bold text-xs px-4 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="sm:col-span-3 w-full"
                   >
-                    <UserCheck className="w-3.5 h-3.5" />
+                    <UserCheck className="w-4 h-4" strokeWidth={1.75} />
                     <span>{isRestoring ? 'Restoring...' : 'Restore'}</span>
-                  </button>
+                  </Button>
                 </form>
               )}
 
               {(isRecognizedUser || finderMode === 'code') && trackingFeedback && (
                 <p
-                  className={`text-xs font-medium ${
-                    trackingFeedback.ok ? 'text-emerald-800' : 'text-amber-800'
+                  className={`text-[13px] font-medium ${
+                    trackingFeedback.ok ? 'text-status-success' : 'text-status-warning'
                   }`}
                 >
                   {trackingFeedback.text}
@@ -1305,8 +1305,8 @@ export const AccountPage: React.FC = () => {
 
               {!isRecognizedUser && finderMode === 'restore' && restoreFeedback && (
                 <p
-                  className={`text-xs font-medium ${
-                    restoreFeedback.ok ? 'text-emerald-800' : 'text-amber-800'
+                  className={`text-[13px] font-medium ${
+                    restoreFeedback.ok ? 'text-status-success' : 'text-status-warning'
                   }`}
                 >
                   {restoreFeedback.text}
@@ -1314,34 +1314,32 @@ export const AccountPage: React.FC = () => {
               )}
             </div>
           )}
-        </div>
+        </Card>
 
-        {/* TAB 1: ORDERS (Active First -> Past Below; Inline Mobile Dropdown + Desktop Split Pane) */}
+        {/* TAB 1: ORDERS */}
         {activeAccountTab === 'orders' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-5 space-y-5">
               {orders.length === 0 ? (
-                <div className="p-8 bg-white rounded-xl border border-stone-200 text-center space-y-3">
-                  <p className="text-sm font-bold text-stone-900">No orders on this device yet</p>
-                  <p className="text-xs text-stone-500 max-w-xs mx-auto">
-                    Place a fresh order from our catalogue, or use the finder above to restore past orders.
-                  </p>
-                  <button
-                    onClick={() => setActiveTab('shop')}
-                    className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors"
-                  >
-                    Browse Abuja Foodstuffs
-                  </button>
-                </div>
+                <StatePanel
+                  icon={<Package className="w-5 h-5" strokeWidth={1.75} />}
+                  title="No orders on this device yet"
+                  description="Place a fresh order from our catalogue, or use the finder above to restore past orders."
+                  action={
+                    <Button onClick={() => setActiveTab('shop')}>Browse Abuja Foodstuffs</Button>
+                  }
+                />
               ) : (
                 <>
                   {activeOrders.length > 0 && (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#0f3e2e]">
+                        <h2 className="text-[13px] font-semibold text-ink">
                           Active Orders ({activeOrders.length})
                         </h2>
-                        <span className="lg:hidden text-[11px] text-stone-400">Tap to track live</span>
+                        <span className="lg:hidden text-[12px] text-ink-muted">
+                          Tap to track live
+                        </span>
                       </div>
                       {activeOrders.map(renderOrderCard)}
                     </div>
@@ -1349,7 +1347,7 @@ export const AccountPage: React.FC = () => {
 
                   {pastOrders.length > 0 && (
                     <div className="space-y-3">
-                      <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                      <h2 className="text-[13px] font-semibold text-ink-muted">
                         Past Orders ({pastOrders.length})
                       </h2>
                       {pastOrders.map(renderOrderCard)}
@@ -1359,35 +1357,33 @@ export const AccountPage: React.FC = () => {
               )}
             </div>
 
-            {/* Desktop Split Tracking Pane */}
             <div className="hidden lg:block lg:col-span-7">
               {selectedOrder ? (
                 renderOrderTrackerContent(selectedOrder, false)
               ) : (
-                <div className="bg-white rounded-xl p-10 text-center text-stone-400 border border-stone-200 text-xs">
-                  Select an order on the left to view live progress and dispatch rider details.
-                </div>
+                <StatePanel
+                  title="Select an order"
+                  description="Select an order on the left to view live progress and dispatch rider details."
+                />
               )}
             </div>
           </div>
         )}
 
-        {/* TAB 2: CUSTOM LISTS & QUOTATIONS (Matching Clean Tap-to-Expand Cards) */}
+        {/* TAB 2: CUSTOM LISTS & QUOTATIONS */}
         {activeAccountTab === 'quotations' && (
-          <div className="space-y-4 max-w-4xl">
+          <div className="space-y-4">
             {customRequests.length === 0 ? (
-              <div className="p-8 bg-white rounded-xl border border-stone-200 text-center space-y-3">
-                <p className="text-sm font-bold text-stone-900">No custom shopping lists yet</p>
-                <p className="text-xs text-stone-500 max-w-sm mx-auto">
-                  Send us your list of foodstuffs and we will return an itemized quotation for your approval before you pay anything.
-                </p>
-                <button
-                  onClick={() => setActiveTab('custom-list')}
-                  className="bg-[#E67E22] hover:bg-[#D35400] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors"
-                >
-                  Create Custom Shopping List
-                </button>
-              </div>
+              <StatePanel
+                icon={<ClipboardList className="w-5 h-5" strokeWidth={1.75} />}
+                title="No custom shopping lists yet"
+                description="Send us your list of foodstuffs and we will return an itemized quotation for your approval before you pay anything."
+                action={
+                  <Button onClick={() => setActiveTab('custom-list')}>
+                    Create Custom Shopping List
+                  </Button>
+                }
+              />
             ) : (
               customRequests.map(renderCustomListCard)
             )}
@@ -1396,318 +1392,292 @@ export const AccountPage: React.FC = () => {
 
         {/* TAB 3: SAVED DELIVERY DETAILS */}
         {activeAccountTab === 'addresses' && (
-          <div className="bg-white rounded-xl border border-stone-200 p-5 sm:p-8 max-w-3xl space-y-5">
+          <Card className="p-6 sm:p-8 max-w-3xl space-y-5">
             <div>
-              <h2 className="text-base font-extrabold text-[#0f3e2e]">Saved Abuja Delivery Details</h2>
-              <p className="text-xs text-stone-500 mt-0.5">
+              <h2 className="text-[20px] font-semibold text-ink tracking-[-0.02em]">
+                Saved Abuja Delivery Details
+              </h2>
+              <p className="text-[14px] text-ink-muted mt-1">
                 Save your contact and address once — future checkouts pre-fill automatically with zero signup.
               </p>
             </div>
 
-            <form onSubmit={handleSaveDeliveryDetails} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <form
+              onSubmit={handleSaveDeliveryDetails}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+            >
               <div>
-                <label className="block font-semibold text-stone-700 mb-1.5">Full Name *</label>
-                <input
+                <FieldLabel htmlFor="acct-name">Full Name *</FieldLabel>
+                <Input
+                  id="acct-name"
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   placeholder="e.g. Chinedu Okafor"
-                  className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-stone-700 mb-1.5">WhatsApp Phone *</label>
-                <input
+                <FieldLabel htmlFor="acct-phone">WhatsApp Phone *</FieldLabel>
+                <Input
+                  id="acct-phone"
                   type="tel"
                   required
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
                   placeholder="e.g. 0803 123 4567"
-                  className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-stone-700 mb-1.5">Email Address *</label>
-                <input
+                <FieldLabel htmlFor="acct-email">Email Address *</FieldLabel>
+                <Input
+                  id="acct-email"
                   type="email"
                   required
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
                   placeholder="e.g. you@example.com"
-                  className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-stone-700 mb-1.5">Abuja District *</label>
-                <select
+                <FieldLabel htmlFor="acct-district">Abuja District *</FieldLabel>
+                <Select
+                  id="acct-district"
                   value={editDistrict}
                   onChange={(e) => setEditDistrict(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-stone-300 bg-white font-medium focus:outline-none focus:border-[#0f3e2e]"
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.name}>
                       {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block font-semibold text-stone-700 mb-1.5">Street Address / Estate *</label>
-                <input
+                <FieldLabel htmlFor="acct-address">Street Address / Estate *</FieldLabel>
+                <Input
+                  id="acct-address"
                   type="text"
                   required
                   value={editAddress}
                   onChange={(e) => setEditAddress(e.target.value)}
                   placeholder="e.g. House 14, 3rd Avenue, Gwarinpa Estate"
-                  className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block font-semibold text-stone-700 mb-1.5">Nearby Landmark (Optional)</label>
-                <input
+                <FieldLabel htmlFor="acct-landmark">Nearby Landmark (Optional)</FieldLabel>
+                <Input
+                  id="acct-landmark"
                   type="text"
                   value={editLandmark}
                   onChange={(e) => setEditLandmark(e.target.value)}
                   placeholder="e.g. Behind Sahad Stores or Near Banex Plaza"
-                  className="w-full px-3 py-2.5 rounded-lg border border-stone-300 focus:outline-none focus:border-[#0f3e2e]"
                 />
               </div>
 
-              <div className="sm:col-span-2 pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100">
+              <div className="sm:col-span-2 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-line">
                 {customerProfile ? (
                   <button
                     type="button"
                     onClick={clearCustomerProfile}
-                    className="text-xs text-stone-400 hover:text-rose-600 inline-flex items-center gap-1 transition-colors"
+                    className="text-[13px] text-ink-muted hover:text-status-danger inline-flex items-center gap-1.5 transition-colors"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
                     <span>Clear saved profile on this device</span>
                   </button>
                 ) : (
                   <span />
                 )}
 
-                <button
-                  type="submit"
-                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white font-bold px-6 py-2.5 rounded-lg transition-colors inline-flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                <Button type="submit" fullWidthOnMobile>
+                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
                   <span>Save Delivery Details</span>
-                </button>
+                </Button>
               </div>
             </form>
-          </div>
+          </Card>
         )}
 
-        {/* LIVE EDIT CUSTOM LIST MODAL (Customers can edit even while shopper is viewing) */}
-        {editingRequest && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5">
-            <form
-              onSubmit={handleSaveListEdit}
-              className="bg-white rounded-2xl w-full max-w-2xl border border-stone-200 shadow-2xl overflow-hidden"
-            >
-              <div className="px-5 py-4 border-b border-stone-200 bg-[#FCFAF6] flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
-                    Live Edit · Shopper Notified Instantly
-                  </p>
-                  <h3 className="text-base font-extrabold text-[#0f3e2e] font-display">
-                    Edit Shopping List {editingRequest.requestNumber}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingRequest(null)}
-                  className="p-1.5 rounded-full hover:bg-stone-200/70 text-stone-500"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+        {/* LIVE EDIT CUSTOM LIST MODAL */}
+        <Modal
+          open={Boolean(editingRequest)}
+          onClose={() => setEditingRequest(null)}
+          maxWidthClass="max-w-2xl"
+          title={editingRequest ? `Edit Shopping List ${editingRequest.requestNumber}` : ''}
+          subtitle="Live Edit · Shopper Notified Instantly"
+        >
+          {editingRequest && (
+            <form onSubmit={handleSaveListEdit} className="space-y-4">
+              <div className="p-3.5 rounded-card bg-status-warning-bg border border-status-warning-border text-[13px] text-ink leading-[1.5]">
+                {editingRequest.status === 'quotation_ready'
+                  ? 'A quotation was already sent for this list. Saving edits will immediately alert our shopper to send you a refreshed quote.'
+                  : 'You can add, remove, or change items even while our shopper is viewing your list. They will get an instant "Edited" alert.'}
               </div>
 
-              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 leading-relaxed">
-                  {editingRequest.status === 'quotation_ready'
-                    ? 'A quotation was already sent for this list. Saving edits will immediately alert our shopper to send you a refreshed quote.'
-                    : 'You can add, remove, or change items even while our shopper is viewing your list. They will get an instant "Edited" alert.'}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-semibold text-ink-secondary">
+                    Foodstuff Items ({editListItems.length})
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setEditListItems((prev) => [
+                        ...prev,
+                        {
+                          id: `ri-${Date.now()}-${prev.length}`,
+                          foodstuffName: '',
+                          quantity: '1',
+                          unit: 'paint bucket',
+                          qualityVariety: '',
+                          notes: '',
+                        },
+                      ])
+                    }
+                  >
+                    <Plus className="w-4 h-4 text-brand" strokeWidth={1.75} />
+                    <span>Add Item</span>
+                  </Button>
                 </div>
 
-                {/* Editable Items */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold uppercase tracking-wider text-stone-600 text-[11px]">
-                      Foodstuff Items ({editListItems.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditListItems((prev) => [
-                          ...prev,
-                          {
-                            id: `ri-${Date.now()}-${prev.length}`,
-                            foodstuffName: '',
-                            quantity: '1',
-                            unit: 'paint bucket',
-                            qualityVariety: '',
-                            notes: '',
-                          },
-                        ])
-                      }
-                      className="text-[#0f3e2e] hover:text-[#E67E22] font-bold inline-flex items-center gap-1"
+                <div className="space-y-3">
+                  {editListItems.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className="p-3.5 rounded-card border border-line bg-subtle/60 space-y-2.5"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Item</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {editListItems.map((item, idx) => (
-                      <div
-                        key={item.id}
-                        className="p-3 rounded-xl border border-stone-200 bg-[#FAF8F4] space-y-2"
-                      >
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            required
-                            maxLength={120}
-                            value={item.foodstuffName}
-                            onChange={(e) =>
-                              setEditListItems((prev) =>
-                                prev.map((it, i) =>
-                                  i === idx ? { ...it, foodstuffName: e.target.value } : it
-                                )
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="text"
+                          required
+                          maxLength={120}
+                          value={item.foodstuffName}
+                          onChange={(e) =>
+                            setEditListItems((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, foodstuffName: e.target.value } : it
                               )
+                            )
+                          }
+                          placeholder="Foodstuff name (e.g. Benue Yam, Fresh Tomatoes)"
+                          className="flex-1 font-medium"
+                        />
+                        {editListItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditListItems((prev) => prev.filter((_, i) => i !== idx))
                             }
-                            placeholder="Foodstuff name (e.g. Benue Yam, Fresh Tomatoes)"
-                            className="flex-1 px-3 py-2 rounded-lg border border-stone-300 bg-white font-semibold focus:outline-none focus:border-[#0f3e2e]"
-                          />
-                          {editListItems.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditListItems((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="p-2 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50"
-                              title="Remove item"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            required
-                            maxLength={40}
-                            value={item.quantity}
-                            onChange={(e) =>
-                              setEditListItems((prev) =>
-                                prev.map((it, i) =>
-                                  i === idx ? { ...it, quantity: e.target.value } : it
-                                )
-                              )
-                            }
-                            placeholder="Qty (e.g. 2)"
-                            className="px-2.5 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
-                          />
-                          <input
-                            type="text"
-                            required
-                            maxLength={40}
-                            value={item.unit}
-                            onChange={(e) =>
-                              setEditListItems((prev) =>
-                                prev.map((it, i) =>
-                                  i === idx ? { ...it, unit: e.target.value } : it
-                                )
-                              )
-                            }
-                            placeholder="Unit (e.g. tubers, derica)"
-                            className="px-2.5 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
-                          />
-                          <input
-                            type="text"
-                            maxLength={150}
-                            value={item.qualityVariety || ''}
-                            onChange={(e) =>
-                              setEditListItems((prev) =>
-                                prev.map((it, i) =>
-                                  i === idx ? { ...it, qualityVariety: e.target.value } : it
-                                )
-                              )
-                            }
-                            placeholder="Preference (optional)"
-                            className="col-span-2 sm:col-span-1 px-2.5 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
-                          />
-                        </div>
+                            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-control text-ink-muted hover:text-status-danger hover:bg-status-danger-bg"
+                            title="Remove item"
+                            aria-label="Remove item"
+                          >
+                            <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                          </button>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Delivery District, Address & Notes */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-200">
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Abuja District</label>
-                    <select
-                      value={editListDistrict}
-                      onChange={(e) => setEditListDistrict(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
-                    >
-                      {districts.map((d) => (
-                        <option key={d.id} value={d.name}>
-                          {d.name} (₦{d.deliveryFee.toLocaleString()})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Delivery Address</label>
-                    <input
-                      type="text"
-                      maxLength={400}
-                      value={editListAddress}
-                      onChange={(e) => setEditListAddress(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-stone-700 mb-1">
-                      Additional Shopper Instructions
-                    </label>
-                    <textarea
-                      rows={2}
-                      maxLength={1000}
-                      value={editListInstructions}
-                      onChange={(e) => setEditListInstructions(e.target.value)}
-                      placeholder="Any special fresh-picking or packing notes..."
-                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0f3e2e]"
-                    />
-                  </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <Input
+                          type="text"
+                          required
+                          maxLength={40}
+                          value={item.quantity}
+                          onChange={(e) =>
+                            setEditListItems((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, quantity: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Qty (e.g. 2)"
+                        />
+                        <Input
+                          type="text"
+                          required
+                          maxLength={40}
+                          value={item.unit}
+                          onChange={(e) =>
+                            setEditListItems((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, unit: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Unit (e.g. tubers, derica)"
+                        />
+                        <Input
+                          type="text"
+                          maxLength={150}
+                          value={item.qualityVariety || ''}
+                          onChange={(e) =>
+                            setEditListItems((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, qualityVariety: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Preference (optional)"
+                          className="col-span-2 sm:col-span-1"
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              <div className="px-5 py-3.5 border-t border-stone-200 bg-[#FCFAF6] flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingRequest(null)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-stone-600 hover:bg-stone-200/70"
-                >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-line">
+                <div>
+                  <FieldLabel htmlFor="edit-list-district">Abuja District</FieldLabel>
+                  <Select
+                    id="edit-list-district"
+                    value={editListDistrict}
+                    onChange={(e) => setEditListDistrict(e.target.value)}
+                  >
+                    {districts.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name} (₦{d.deliveryFee.toLocaleString()})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <FieldLabel htmlFor="edit-list-address">Delivery Address</FieldLabel>
+                  <Input
+                    id="edit-list-address"
+                    type="text"
+                    maxLength={400}
+                    value={editListAddress}
+                    onChange={(e) => setEditListAddress(e.target.value)}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <FieldLabel htmlFor="edit-list-notes">Additional Shopper Instructions</FieldLabel>
+                  <Textarea
+                    id="edit-list-notes"
+                    rows={2}
+                    maxLength={1000}
+                    value={editListInstructions}
+                    onChange={(e) => setEditListInstructions(e.target.value)}
+                    placeholder="Any special fresh-picking or packing notes..."
+                  />
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-line flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5">
+                <Button variant="ghost" fullWidthOnMobile onClick={() => setEditingRequest(null)}>
                   Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingListEdit}
-                  className="bg-[#0f3e2e] hover:bg-[#16533f] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                  <span>{isSavingListEdit ? 'Updating Shopper...' : 'Save Changes & Notify Shopper'}</span>
-                </button>
+                </Button>
+                <Button type="submit" disabled={isSavingListEdit} fullWidthOnMobile>
+                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                  <span>
+                    {isSavingListEdit ? 'Updating Shopper...' : 'Save Changes & Notify Shopper'}
+                  </span>
+                </Button>
               </div>
             </form>
-          </div>
-        )}
+          )}
+        </Modal>
       </div>
     </div>
   );

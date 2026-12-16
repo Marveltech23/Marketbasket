@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { Card } from './ui';
 import { ArrowRight } from 'lucide-react';
 
 export const HowItWorksSection: React.FC = () => {
@@ -29,59 +30,56 @@ export const HowItWorksSection: React.FC = () => {
   ];
 
   return (
-    <section className="py-16 sm:py-24 bg-white border-b border-stone-200/90">
+    <section className="py-16 sm:py-24 bg-surface border-b border-line">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Asymmetric Header */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-10 mb-10 border-b border-stone-200 items-end">
+        {/* Section Header (Left-aligned) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-8 mb-10 border-b border-line items-end">
           <div className="lg:col-span-6">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
-              How It Works
-            </p>
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
+            <p className="text-[13px] font-medium text-ink-muted mb-1.5">How It Works</p>
+            <h2 className="text-[24px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
               From Shopping List to Kitchen, Effortlessly
             </h2>
           </div>
-          <div className="lg:col-span-6 lg:text-right">
-            <p className="text-sm text-stone-600 max-w-md lg:ml-auto leading-relaxed">
+          <div className="lg:col-span-6">
+            <p className="text-[15px] text-ink-secondary max-w-[52ch] lg:ml-auto leading-[1.5]">
               Skip heavy traffic, crowded aisles, and tedious haggling. We make stocking your Abuja kitchen as straightforward as sending a message.
             </p>
           </div>
         </div>
 
-        {/* Hairline-Ruled Horizontal 4-Step Editorial Strip (no repetitive card boxes) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-0 lg:divide-x lg:divide-stone-200">
-          {steps.map((item, index) => (
-            <div
-              key={item.step}
-              className={`${index > 0 ? 'lg:pl-8' : ''} ${index < 3 ? 'lg:pr-8' : ''} pt-2 sm:pt-0 space-y-3`}
-            >
-              <span className="block text-3xl sm:text-4xl font-extrabold text-[#0f3e2e]/20 font-display num">
-                {item.step}
-              </span>
-              <h3 className="text-base font-bold text-stone-900">
-                {item.title}
-              </h3>
-              <p className="text-xs sm:text-[13px] text-stone-600 leading-relaxed">
-                {item.desc}
-              </p>
-            </div>
+        {/* 4-Column Step Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {steps.map((item) => (
+            <Card key={item.step} variant="subtle" className="p-6 flex flex-col justify-between gap-5">
+              <span className="text-[14px] font-semibold text-brand num">{item.step}</span>
+              <div>
+                <h3 className="text-[18px] font-semibold text-ink tracking-[-0.02em] leading-[1.25]">
+                  {item.title}
+                </h3>
+                <p className="text-[14px] text-ink-secondary mt-2 leading-[1.55]">{item.desc}</p>
+              </div>
+            </Card>
           ))}
         </div>
 
-        {/* Clean Action Bar */}
-        <div className="mt-12 pt-8 border-t border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <p className="text-xs text-stone-500">
-            <strong className="text-stone-900">Substitution Guarantee:</strong> If an item doesn&apos;t meet our freshness standard, we contact you first or refund it in full.
+        {/* Action Bar */}
+        <div className="mt-10 pt-6 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <p className="text-[14px] text-ink-secondary">
+            <strong className="font-semibold text-ink">Substitution Guarantee:</strong> If an item doesn&apos;t meet our freshness standard, we contact you first or refund it in full.
           </p>
           <button
+            type="button"
             onClick={() => {
               setActiveTab('shop');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="inline-flex items-center gap-2 text-xs font-bold text-[#0f3e2e] hover:text-[#E67E22] transition-colors shrink-0 group"
+            className="inline-flex items-center gap-1.5 min-h-[40px] text-[14px] font-medium text-brand hover:text-brand-hover transition-colors shrink-0 self-start sm:self-auto group"
           >
             <span>Start Shopping Now</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+            <ArrowRight
+              className="w-4 h-4 transition-transform duration-200 ease-smooth group-hover:translate-x-0.5"
+              strokeWidth={1.75}
+            />
           </button>
         </div>
       </div>

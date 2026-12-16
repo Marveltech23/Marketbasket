@@ -2,16 +2,76 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Surfaces */
+  --bg-canvas: #faf8f3;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3efe6;
+  --bg-muted: #ebe5d8;
+
+  /* Ink / Typography */
+  --text-primary: #171715;
+  --text-secondary: #4a4842;
+  --text-muted: #6f6c64;
+  --text-inverse: #ffffff;
+
+  /* Borders */
+  --border-subtle: #e7e2d8;
+  --border-strong: #d4cdc0;
+
+  /* Single Brand Accent (Deep Forest Green from Food Basket identity) */
+  --brand-primary: #0f3e2e;
+  --brand-primary-hover: #16533f;
+  --brand-soft: #eef5f1;
+  --brand-border: #c9dfd3;
+
+  /* Semantic Status Colors (used strictly where they carry meaning) */
+  --status-success: #15623a;
+  --status-success-bg: #eef7f1;
+  --status-success-border: #c6e5d2;
+
+  --status-info: #1e4b8a;
+  --status-info-bg: #eff4fb;
+  --status-info-border: #c9dbf2;
+
+  --status-warning: #9a510c;
+  --status-warning-bg: #fdf5ea;
+  --status-warning-border: #f0d7b5;
+
+  --status-danger: #a82424;
+  --status-danger-bg: #fdf1f1;
+  --status-danger-border: #f2c8c8;
+
+  /* Radius Scale */
+  --radius-control: 0.5rem;   /* 8px — buttons, inputs, selects */
+  --radius-card: 0.75rem;     /* 12px — cards, panels, drawers */
+  --radius-panel: 1rem;       /* 16px — bento compartments, modals */
+
+  /* Soft Ambient Shadow Language (same direction, warm neutral tint) */
+  --shadow-subtle: 0 1px 2px rgba(23, 23, 21, 0.04);
+  --shadow-card: 0 2px 8px rgba(23, 23, 21, 0.04), 0 1px 2px rgba(23, 23, 21, 0.03);
+  --shadow-elevated: 0 12px 28px -6px rgba(23, 23, 21, 0.10), 0 4px 10px -2px rgba(23, 23, 21, 0.05);
+}
+
 @layer base {
   html {
+    font-family: 'Figtree', ui-sans-serif, system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
     overflow-x: clip;
     max-width: 100%;
+    color: var(--text-primary);
+    background-color: var(--bg-canvas);
   }
 
   body {
-    @apply bg-[#FCFAF6] text-[#1C1B18] antialiased font-sans;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-family: 'Figtree', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--text-primary);
+    background-color: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-x: clip;
     max-width: 100%;
     overflow-wrap: break-word;
@@ -24,8 +84,16 @@
     max-width: 100%;
   }
 
-  h1, h2, h3, h4 {
-    @apply tracking-tight;
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Figtree', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
   }
 }
 
@@ -55,38 +123,36 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-slide-left {
-  animation: slideLeft 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: slideLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Subtle breathing highlight around the user's active order / custom list */
-@keyframes activeEmeraldGlow {
-  0%, 100% {
-    box-shadow: 0 0 0 1px rgba(15, 62, 46, 0.28), 0 0 0 4px rgba(16, 185, 129, 0.14);
-  }
-  50% {
-    box-shadow: 0 0 0 1.5px rgba(15, 62, 46, 0.55), 0 0 16px 3px rgba(16, 185, 129, 0.28);
-  }
-}
-
-@keyframes activeAmberGlow {
-  0%, 100% {
-    box-shadow: 0 0 0 1px rgba(230, 126, 34, 0.38), 0 0 0 4px rgba(230, 126, 34, 0.14);
-  }
-  50% {
-    box-shadow: 0 0 0 1.5px rgba(230, 126, 34, 0.72), 0 0 18px 4px rgba(230, 126, 34, 0.30);
-  }
-}
-
+/* Crisp, non-glowing active-state markers for live orders and pending quotations */
 .active-activity-glow {
-  animation: activeEmeraldGlow 2.6s ease-in-out infinite;
+  border-color: var(--brand-primary) !important;
+  box-shadow: inset 3px 0 0 0 var(--brand-primary), var(--shadow-card);
 }
 
 .active-action-glow {
-  animation: activeAmberGlow 2.2s ease-in-out infinite;
+  border-color: var(--status-warning) !important;
+  box-shadow: inset 3px 0 0 0 var(--status-warning), var(--shadow-card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -95,14 +161,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #F4EFE6;
+  background: var(--bg-subtle);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CFC7B8;
+  background: var(--border-strong);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A89F8F;
+  background: var(--text-muted);
 }

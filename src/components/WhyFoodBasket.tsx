@@ -1,11 +1,12 @@
 import React from 'react';
+import { Card } from './ui';
 import {
   ShieldCheck,
   Scale,
   Truck,
   ChefHat,
   SearchCheck,
-  Sparkles,
+  Clock,
 } from 'lucide-react';
 
 export const WhyFoodBasket: React.FC = () => {
@@ -13,74 +14,79 @@ export const WhyFoodBasket: React.FC = () => {
     {
       title: 'Zero Market Stress',
       desc: 'Skip heavy traffic, scorching sun, crowded aisles, and parking hassles. We handle the entire legwork for you.',
-      icon: <Sparkles className="w-4 h-4 text-[#0f3e2e]" />,
+      icon: Clock,
+      span: 'lg:col-span-7',
     },
     {
       title: 'Transparent Pricing',
       desc: 'Fair, honest daily foodstuff rates with clear itemized breakdowns and zero hidden supermarket inflation.',
-      icon: <Scale className="w-4 h-4 text-[#0f3e2e]" />,
+      icon: Scale,
+      span: 'lg:col-span-5',
     },
     {
       title: 'Flexible Custom Lists',
       desc: 'Need a specific variety of garri, fresh snails, or regional soup leaves? Specify exactly how you like your food.',
-      icon: <SearchCheck className="w-4 h-4 text-[#0f3e2e]" />,
+      icon: SearchCheck,
+      span: 'lg:col-span-4',
     },
     {
       title: 'Inspected Before Dispatch',
       desc: 'Every tuber is tested for firmness, grains are checked clean, and fresh peppers are hand-sorted before packing.',
-      icon: <ShieldCheck className="w-4 h-4 text-[#0f3e2e]" />,
+      icon: ShieldCheck,
+      span: 'lg:col-span-4',
     },
     {
       title: 'Abuja-Wide Doorstep Delivery',
       desc: 'From Maitama and Wuse to Gwarinpa, Apo, and Kubwa, our dispatch network coordinates timely drop-offs.',
-      icon: <Truck className="w-4 h-4 text-[#0f3e2e]" />,
+      icon: Truck,
+      span: 'lg:col-span-4',
     },
     {
       title: 'Homes & Commercial Kitchens',
       desc: 'Whether cooking for a family of four or restocking a restaurant kitchen, we handle both retail measures and bulk bags.',
-      icon: <ChefHat className="w-4 h-4 text-[#0f3e2e]" />,
+      icon: ChefHat,
+      span: 'lg:col-span-12',
     },
   ];
 
   return (
-    <section className="py-16 sm:py-24 bg-[#FCFAF6] border-b border-stone-200/90">
+    <section className="py-16 sm:py-24 bg-canvas border-b border-line">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Asymmetric 12-Col Editorial Split (No 6 Identical Cards!) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
-          {/* Sticky Left Thesis (4 cols) */}
-          <div className="lg:col-span-4 lg:sticky lg:top-28 space-y-4">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17]">
-              Why Food Basket
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f3e2e] font-display tracking-tight leading-[1.15]">
-              The Thoughtful Way to Buy Foodstuffs in Abuja
-            </h2>
-            <p className="text-sm text-stone-600 leading-relaxed">
-              We treat your food shopping with the care of family — honest weights and measures, genuine freshness, and respect for your time.
-            </p>
-          </div>
+        {/* Section Header */}
+        <div className="max-w-2xl mb-10 sm:mb-12">
+          <p className="text-[13px] font-medium text-ink-muted mb-1.5">Why Food Basket</p>
+          <h2 className="text-[24px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
+            The Thoughtful Way to Buy Foodstuffs in Abuja
+          </h2>
+          <p className="text-[15px] text-ink-secondary mt-2.5 leading-[1.55] max-w-[56ch]">
+            We treat your food shopping with the care of family — honest weights and measures, genuine freshness, and respect for your time.
+          </p>
+        </div>
 
-          {/* Right Hairline-Divided 2-Col Spec List (8 cols) */}
-          <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-0">
-            {benefits.map((b, idx) => (
-              <div
-                key={idx}
-                className="py-6 border-t border-stone-200 flex items-start gap-3.5"
+        {/* Asymmetrical Bento Feature Grid (Collapses to 1-col on mobile) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
+          {benefits.map((b) => {
+            const Icon = b.icon;
+            return (
+              <Card
+                key={b.title}
+                variant="bento"
+                className={`p-6 sm:p-7 flex flex-col justify-between gap-5 ${b.span}`}
               >
-                <div className="w-8 h-8 rounded-lg bg-[#EBF4EE] flex items-center justify-center shrink-0 mt-0.5">
-                  {b.icon}
+                <div className="w-10 h-10 rounded-control bg-brand-soft border border-brand-border flex items-center justify-center text-brand shrink-0">
+                  <Icon className="w-5 h-5" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm sm:text-[15px] text-stone-900">
+                  <h3 className="text-[18px] font-semibold text-ink tracking-[-0.02em] leading-[1.25]">
                     {b.title}
                   </h3>
-                  <p className="text-xs sm:text-[13px] text-stone-600 mt-1 leading-relaxed">
+                  <p className="text-[14px] text-ink-secondary mt-2 leading-[1.55] max-w-[62ch]">
                     {b.desc}
                   </p>
                 </div>
-              </div>
-            ))}
-          </div>
+              </Card>
+            );
+          })}
         </div>
       </div>
     </section>

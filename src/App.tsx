@@ -75,10 +75,10 @@ const AppShell: React.FC = () => {
   // Dedicated Private Admin Route (/admin or #admin) — never exposed in storefront UI
   if (isAdminRoute) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-stone-800 font-sans">
+      <div className="min-h-screen flex flex-col bg-canvas text-ink font-sans">
         <Suspense
           fallback={
-            <div className="min-h-screen flex items-center justify-center bg-[#0f3e2e] text-white text-sm font-semibold">
+            <div className="min-h-screen flex items-center justify-center bg-brand text-ink-inverse text-[14px] font-medium">
               Loading Food Basket Operations Desk...
             </div>
           }
@@ -92,7 +92,7 @@ const AppShell: React.FC = () => {
 
   // Public Customer Storefront
   return (
-    <div className="min-h-screen flex flex-col bg-[#FCFAF6] text-stone-800 font-sans pb-[60px] lg:pb-0 overflow-x-clip max-w-full">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink font-sans pb-[68px] lg:pb-0 overflow-x-clip max-w-full">
       <Header />
       <div className="flex-1">
         <StorefrontContent />

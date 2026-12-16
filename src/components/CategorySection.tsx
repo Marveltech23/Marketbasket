@@ -13,34 +13,38 @@ export const CategorySection: React.FC = () => {
   };
 
   return (
-    <section id="categories-section" className="py-16 sm:py-20 bg-[#FCFAF6]">
+    <section id="categories-section" className="py-16 sm:py-24 bg-canvas">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Editorial Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-8 border-b border-stone-200">
+        {/* Section Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-10 border-b border-line">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C85A17] mb-1.5">
+            <p className="text-[13px] font-medium text-ink-muted mb-1.5">
               Catalogue Departments
             </p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f3e2e] font-display tracking-tight">
+            <h2 className="text-[24px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
               Shop by Category
             </h2>
           </div>
 
           <button
+            type="button"
             onClick={() => {
               setSelectedCategory(null);
               setActiveTab('shop');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f3e2e] hover:text-[#E67E22] transition-colors self-start sm:self-end group"
+            className="inline-flex items-center gap-1.5 min-h-[40px] text-[14px] font-medium text-brand hover:text-brand-hover transition-colors self-start sm:self-end group"
           >
             <span>Browse Full Catalogue</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+            <ArrowRight
+              className="w-4 h-4 transition-transform duration-200 ease-smooth group-hover:translate-x-0.5"
+              strokeWidth={1.75}
+            />
           </button>
         </div>
 
-        {/* Clean Borderless-Feel Editorial Grid (5 cols desktop, 2 cols mobile) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-7 sm:gap-x-5 sm:gap-y-8">
+        {/* Consistent Card-Based Category Grid */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
           {categories.map((cat) => {
             const liveCount = products.filter(
               (p) => p.category === cat.id || p.category === cat.slug
@@ -51,30 +55,33 @@ export const CategorySection: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryClick(cat.slug)}
-                className="group text-left flex flex-col focus:outline-none"
+                className="group text-left flex flex-col bg-surface border border-line rounded-card overflow-hidden shadow-card hover:border-line-strong hover:shadow-elevated transition-all duration-200 ease-smooth"
               >
-                <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-stone-200/80 border border-stone-200/80">
+                <div className="aspect-[4/3] w-full bg-subtle overflow-hidden">
                   <ResilientImage
                     src={cat.image}
                     alt={cat.name}
                     fallbackLabel={cat.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-smooth group-hover:scale-[1.03]"
                     loading="lazy"
                   />
                 </div>
 
-                <div className="pt-2.5 flex items-start justify-between gap-2">
+                <div className="p-3.5 sm:p-4 flex items-start justify-between gap-2 flex-1">
                   <div className="min-w-0">
-                    <h3 className="font-bold text-xs sm:text-sm text-stone-900 group-hover:text-[#0f3e2e] transition-colors leading-snug">
+                    <h3 className="font-medium text-[14px] sm:text-[15px] text-ink group-hover:text-brand transition-colors leading-[1.3]">
                       {cat.name}
                     </h3>
-                    <p className="text-[11px] text-stone-500 mt-0.5 num">
+                    <p className="text-[13px] text-ink-muted mt-1 num">
                       {liveCount > 0
                         ? `${liveCount} ${liveCount === 1 ? 'item' : 'items'}`
                         : 'Available on order'}
                     </p>
                   </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-stone-300 group-hover:text-[#E67E22] group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                  <ArrowRight
+                    className="w-4 h-4 text-ink-muted group-hover:text-brand group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5"
+                    strokeWidth={1.75}
+                  />
                 </div>
               </button>
             );
