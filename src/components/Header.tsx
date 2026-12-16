@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { getAbujaOperatingStatus } from '../lib/abujaHours';
 import {
@@ -49,6 +49,36 @@ export const Header: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
+  const districtPickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isDistrictPickerOpen && !showSearchInput && !isMobileMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        isDistrictPickerOpen &&
+        districtPickerRef.current &&
+        !districtPickerRef.current.contains(event.target as Node)
+      ) {
+        setIsDistrictPickerOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsDistrictPickerOpen(false);
+        setShowSearchInput(false);
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isDistrictPickerOpen, showSearchInput, isMobileMenuOpen]);
 
   const pendingQuotationCount = customRequests.filter(
     (r) => r.status === 'quotation_ready' && r.quotation?.status === 'awaiting_customer_approval'
@@ -60,6 +90,8 @@ export const Header: React.FC = () => {
   const handleNavClick = (tab: string) => {
     setActiveTab(tab);
     setIsMobileMenuOpen(false);
+    setIsDistrictPickerOpen(false);
+    setShowSearchInput(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -74,9 +106,9 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-canvas border-b border-line">
-      {/* Quiet Utility Announcement Bar */}
+      {/* Quiet Utility Announcement Bar + Abuja Delivery Location */}
       <div className="bg-subtle text-ink-secondary text-[12px] py-2 px-4 sm:px-6 lg:px-8 border-b border-line">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -87,72 +119,24 @@ export const Header: React.FC = () => {
             <span className="truncate">{abujaHours.shortBanner}</span>
           </div>
 
-          <div className="hidden sm:flex items-center gap-5 text-ink-secondary">
-            <a
-              href={getSupportPhoneHref()}
-              className="inline-flex items-center gap-1.5 font-medium num hover:text-ink transition-colors"
-            >
-              <Phone className="w-3.5 h-3.5 text-ink-muted" strokeWidth={1.75} />
-              <span>Order Desk: {BUSINESS_CONFIG.supportPhoneDisplay}</span>
-            </a>
-            <a
-              href={getSupportWhatsAppHref()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-medium text-brand hover:text-brand-hover transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>WhatsApp</span>
-            </a>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Navigation Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 lg:h-[72px] gap-3">
-          {/* Brand Wordmark & Desktop District Selector */}
-          <div className="flex items-center gap-4 min-w-0">
-            <button
-              type="button"
-              onClick={() => handleNavClick('home')}
-              className="flex items-center gap-2.5 text-left group shrink-0 min-h-[44px]"
-            >
-              <div className="w-9 h-9 rounded-control bg-brand flex items-center justify-center text-ink-inverse group-hover:bg-brand-hover transition-colors shrink-0">
-                <ShoppingBag className="w-4 h-4" strokeWidth={1.75} />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-[16px] sm:text-[18px] font-semibold tracking-[-0.02em] text-ink whitespace-nowrap">
-                    Food Basket
-                  </span>
-                  <span className="hidden md:inline-block text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted">
-                    Abuja
-                  </span>
-                </div>
-                <p className="hidden sm:block text-[12px] text-ink-muted leading-tight whitespace-nowrap">
-                  Your Market, Delivered.
-                </p>
-              </div>
-            </button>
-
-            <span className="hidden lg:block h-5 w-px bg-line" aria-hidden="true" />
-
-            {/* Desktop Location Selector */}
-            <div className="relative hidden lg:block">
+          <div className="hidden md:flex items-center gap-4 lg:gap-5 text-ink-secondary shrink-0">
+            {/* Desktop / Tablet Delivery Location Selector */}
+            <div ref={districtPickerRef} className="relative">
               <button
                 type="button"
-                onClick={() => setIsDistrictPickerOpen(!isDistrictPickerOpen)}
+                onClick={() => setIsDistrictPickerOpen((prev) => !prev)}
                 aria-expanded={isDistrictPickerOpen}
-                className="flex items-center gap-2 min-h-[40px] px-3 py-1.5 rounded-control text-[13px] font-medium text-ink-secondary hover:text-ink hover:bg-subtle border border-line bg-surface transition-colors whitespace-nowrap"
+                aria-haspopup="listbox"
+                className="inline-flex items-center gap-2 h-8 px-3 rounded-control text-[12px] font-medium text-ink-secondary hover:text-ink hover:bg-canvas border border-line bg-surface transition-colors whitespace-nowrap"
                 title={`Delivering to ${selectedDistrict.name} (₦${selectedDistrict.deliveryFee.toLocaleString()}) — Click to change or auto-detect district`}
               >
                 {isDetectingLocation ? (
                   <Loader2 className="w-3.5 h-3.5 text-brand animate-spin shrink-0" strokeWidth={1.75} />
                 ) : (
-                  <MapPin className="w-3.5 h-3.5 text-ink-muted shrink-0" strokeWidth={1.75} />
+                  <MapPin className="w-3.5 h-3.5 text-brand shrink-0" strokeWidth={1.75} />
                 )}
-                <span className="font-medium text-ink max-w-[120px] truncate">
+                <span className="text-ink-muted hidden xl:inline">Delivering to</span>
+                <span className="font-semibold text-ink max-w-[140px] truncate">
                   {isDetectingLocation ? 'Locating...' : selectedDistrict.name}
                 </span>
                 {districtSource === 'gps' && !isDetectingLocation && (
@@ -161,11 +145,16 @@ export const Header: React.FC = () => {
                     title="Auto-detected from your location"
                   />
                 )}
-                <ChevronDown className="w-3.5 h-3.5 text-ink-muted shrink-0" strokeWidth={1.75} />
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform ${
+                    isDistrictPickerOpen ? 'rotate-180' : ''
+                  }`}
+                  strokeWidth={1.75}
+                />
               </button>
 
               {isDistrictPickerOpen && (
-                <div className="absolute left-0 mt-2 w-80 bg-surface rounded-card shadow-elevated border border-line p-2 z-50 animate-fade-in">
+                <div className="absolute right-0 mt-2 w-80 bg-surface rounded-card shadow-elevated border border-line p-2 z-50 animate-fade-in">
                   <div className="px-3 py-2.5 border-b border-line mb-1.5 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -228,10 +217,61 @@ export const Header: React.FC = () => {
                 </div>
               )}
             </div>
+
+            <span className="hidden lg:block h-3.5 w-px bg-line-strong" aria-hidden="true" />
+
+            <a
+              href={getSupportPhoneHref()}
+              className="hidden lg:inline-flex items-center gap-1.5 font-medium num hover:text-ink transition-colors whitespace-nowrap"
+            >
+              <Phone className="w-3.5 h-3.5 text-ink-muted shrink-0" strokeWidth={1.75} />
+              <span>Order Desk: {BUSINESS_CONFIG.supportPhoneDisplay}</span>
+            </a>
+            <a
+              href={getSupportWhatsAppHref()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-medium text-brand hover:text-brand-hover transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span>WhatsApp</span>
+            </a>
           </div>
+        </div>
+      </div>
+
+      {/* Main Navigation Bar */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 lg:h-[72px] gap-4 lg:gap-6">
+          {/* Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => handleNavClick('home')}
+            className="flex items-center gap-2.5 text-left group shrink-0 min-h-[44px]"
+          >
+            <div className="w-9 h-9 rounded-control bg-brand flex items-center justify-center text-ink-inverse group-hover:bg-brand-hover transition-colors shrink-0">
+              <ShoppingBag className="w-4 h-4" strokeWidth={1.75} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[16px] sm:text-[18px] font-semibold tracking-[-0.02em] text-ink whitespace-nowrap">
+                  Food Basket
+                </span>
+                <span className="hidden sm:inline-block text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted">
+                  Abuja
+                </span>
+              </div>
+              <p className="hidden sm:block text-[12px] text-ink-muted leading-tight whitespace-nowrap">
+                Your Market, Delivered.
+              </p>
+            </div>
+          </button>
 
           {/* Desktop Navigation */}
-          <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1 xl:gap-2 shrink-0 h-full">
+          <nav
+            aria-label="Primary navigation"
+            className="hidden lg:flex items-center gap-0.5 xl:gap-1.5 shrink-0 h-full"
+          >
             {[
               { id: 'home', label: 'Home' },
               { id: 'shop', label: 'Shop' },
@@ -240,7 +280,7 @@ export const Header: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`h-full px-3 text-[14px] whitespace-nowrap border-b-2 transition-colors ${
+                className={`h-full px-2.5 xl:px-3.5 text-[13.5px] xl:text-[14px] whitespace-nowrap border-b-2 transition-colors ${
                   activeTab === item.id
                     ? 'border-brand text-ink font-semibold'
                     : 'border-transparent text-ink-secondary hover:text-ink font-medium'
@@ -258,14 +298,14 @@ export const Header: React.FC = () => {
                   el?.scrollIntoView({ behavior: 'smooth' });
                 }, 100);
               }}
-              className="h-full px-3 text-[14px] font-medium whitespace-nowrap border-b-2 border-transparent text-ink-secondary hover:text-ink transition-colors"
+              className="h-full px-2.5 xl:px-3.5 text-[13.5px] xl:text-[14px] font-medium whitespace-nowrap border-b-2 border-transparent text-ink-secondary hover:text-ink transition-colors"
             >
               Categories
             </button>
             <button
               type="button"
               onClick={() => handleNavClick('custom-list')}
-              className={`h-full px-3 text-[14px] whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
+              className={`h-full px-2.5 xl:px-3.5 text-[13.5px] xl:text-[14px] whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
                 activeTab === 'custom-list'
                   ? 'border-brand text-ink font-semibold'
                   : 'border-transparent text-ink-secondary hover:text-ink font-medium'
@@ -277,7 +317,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => handleNavClick('how-it-works')}
-              className={`h-full px-3 text-[14px] whitespace-nowrap border-b-2 transition-colors ${
+              className={`h-full px-2.5 xl:px-3.5 text-[13.5px] xl:text-[14px] whitespace-nowrap border-b-2 transition-colors ${
                 activeTab === 'how-it-works'
                   ? 'border-brand text-ink font-semibold'
                   : 'border-transparent text-ink-secondary hover:text-ink font-medium'
@@ -288,7 +328,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => handleNavClick('contact')}
-              className={`h-full px-3 text-[14px] whitespace-nowrap border-b-2 transition-colors ${
+              className={`h-full px-2.5 xl:px-3.5 text-[13.5px] xl:text-[14px] whitespace-nowrap border-b-2 transition-colors ${
                 activeTab === 'contact'
                   ? 'border-brand text-ink font-semibold'
                   : 'border-transparent text-ink-secondary hover:text-ink font-medium'
@@ -299,51 +339,32 @@ export const Header: React.FC = () => {
           </nav>
 
           {/* Right Action Controls (Mobile: Basket + Menu only; Desktop: Search, Account, Basket) */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Desktop Search */}
-            <div className="hidden lg:flex items-center">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Desktop Search Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowSearchInput((prev) => !prev)}
+              aria-expanded={showSearchInput}
+              className={`hidden lg:inline-flex min-h-[40px] min-w-[40px] rounded-control items-center justify-center transition-colors ${
+                showSearchInput
+                  ? 'bg-subtle text-ink'
+                  : 'text-ink-secondary hover:text-ink hover:bg-subtle'
+              }`}
+              title="Search foodstuffs"
+              aria-label="Search foodstuffs"
+            >
               {showSearchInput ? (
-                <form onSubmit={handleSearchSubmit} className="relative flex items-center">
-                  <Search
-                    className="w-4 h-4 text-ink-muted absolute left-3 pointer-events-none"
-                    strokeWidth={1.75}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Search foodstuffs..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    autoFocus
-                    aria-label="Search foodstuffs"
-                    className="w-56 pl-9 pr-8 h-10 text-[14px] rounded-control border border-line-strong focus:outline-none focus:border-brand bg-surface text-ink placeholder:text-ink-muted"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSearchInput(false)}
-                    aria-label="Close search"
-                    className="absolute right-2.5 text-ink-muted hover:text-ink p-1"
-                  >
-                    <X className="w-4 h-4" strokeWidth={1.75} />
-                  </button>
-                </form>
+                <X className="w-[18px] h-[18px]" strokeWidth={1.75} />
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowSearchInput(true)}
-                  className="min-h-[40px] min-w-[40px] rounded-control inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-subtle transition-colors"
-                  title="Search foodstuffs"
-                  aria-label="Search foodstuffs"
-                >
-                  <Search className="w-[18px] h-[18px]" strokeWidth={1.75} />
-                </button>
+                <Search className="w-[18px] h-[18px]" strokeWidth={1.75} />
               )}
-            </div>
+            </button>
 
             {/* Desktop Account / Tracking */}
             <button
               type="button"
               onClick={() => handleNavClick('account')}
-              className={`hidden lg:inline-flex relative items-center gap-2 min-h-[40px] px-2.5 rounded-control transition-colors ${
+              className={`hidden lg:inline-flex items-center gap-2 min-h-[40px] px-2.5 rounded-control transition-colors ${
                 activeTab === 'account'
                   ? 'bg-brand text-ink-inverse'
                   : 'text-ink-secondary hover:text-ink hover:bg-subtle'
@@ -355,17 +376,21 @@ export const Header: React.FC = () => {
               }
               aria-label="My Orders and Lists"
             >
-              <User className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+              <span className="relative inline-flex shrink-0">
+                <User className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                {(pendingQuotationCount > 0 || activeOrdersCount > 0) && (
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 w-2 h-2 bg-status-warning rounded-full ring-2 ${
+                      activeTab === 'account' ? 'ring-brand' : 'ring-canvas'
+                    }`}
+                    aria-label="Active orders or quotations"
+                  />
+                )}
+              </span>
               {firstName && (
-                <span className="hidden 2xl:inline text-[13px] font-medium max-w-[90px] truncate">
+                <span className="hidden xl:inline text-[13px] font-medium max-w-[96px] truncate">
                   {firstName}
                 </span>
-              )}
-              {(pendingQuotationCount > 0 || activeOrdersCount > 0) && (
-                <span
-                  className="absolute top-2 right-2 w-2 h-2 bg-status-warning rounded-full ring-2 ring-canvas"
-                  aria-label="Active orders or quotations"
-                />
               )}
             </button>
 
@@ -374,9 +399,9 @@ export const Header: React.FC = () => {
               type="button"
               onClick={() => setIsCartOpen(true)}
               aria-label={`Open basket, ${cartCount} items, ₦${cartSubtotal.toLocaleString()}`}
-              className="inline-flex items-center gap-2.5 min-h-[44px] lg:min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse px-3.5 rounded-control transition-colors active:scale-[0.985]"
+              className="inline-flex items-center gap-2 sm:gap-2.5 min-h-[44px] lg:min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse px-3 sm:px-3.5 rounded-control transition-colors active:scale-[0.985] whitespace-nowrap"
             >
-              <span className="relative inline-flex items-center">
+              <span className="relative inline-flex items-center shrink-0">
                 <ShoppingBag className="w-4 h-4" strokeWidth={1.75} />
                 {cartCount > 0 && (
                   <span className="ml-1.5 text-[12px] font-semibold bg-white/15 text-ink-inverse px-1.5 py-0.5 rounded-full leading-none num">
@@ -394,7 +419,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-control text-ink hover:bg-subtle border border-line bg-surface transition-colors"
+              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-control text-ink hover:bg-subtle border border-line bg-surface transition-colors shrink-0"
               aria-label="Toggle menu"
               aria-expanded={isMobileMenuOpen}
             >
@@ -408,9 +433,47 @@ export const Header: React.FC = () => {
         </div>
       </div>
 
+      {/* Desktop Drop-down Search Bar (Never shifts or squeezes navigation links) */}
+      {showSearchInput && (
+        <div className="hidden lg:block border-t border-line bg-surface animate-fade-in">
+          <div className="max-w-7xl mx-auto px-6 lg:px-8 py-3">
+            <form onSubmit={handleSearchSubmit} className="max-w-xl mx-auto flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search
+                  className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  placeholder="Search foodstuffs..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  autoFocus
+                  aria-label="Search foodstuffs"
+                  className="w-full pl-10 pr-9 h-10 text-[14px] rounded-control border border-line-strong focus:outline-none focus:border-brand bg-canvas text-ink placeholder:text-ink-muted"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-1"
+                  >
+                    <X className="w-4 h-4" strokeWidth={1.75} />
+                  </button>
+                )}
+              </div>
+              <Button type="submit" size="md">
+                Search
+              </Button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Drawer Menu (Search, District Picker, Navigation, Contact) */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden border-t border-line bg-surface shadow-elevated animate-fade-in">
+        <div className="lg:hidden border-t border-line bg-surface shadow-elevated max-h-[calc(100dvh-100px)] overflow-y-auto animate-fade-in">
           {/* Mobile Search */}
           <div className="px-4 pt-4 pb-3 border-b border-line">
             <form onSubmit={handleSearchSubmit} className="relative flex items-center gap-2">
