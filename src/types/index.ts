@@ -16,8 +16,10 @@ export interface ProductVariant {
   name: string; // e.g., "1 Large Tuber", "3 Medium Tubers", "1 Paint Bucket (4kg)", "1 Derica"
   unit: MeasurementUnit;
   unitAmount: number; // e.g. 1, 4, 25
-  price: number; // in NGN (Nigerian Naira)
-  marketPurchaseEstCost?: number; // Estimated market sourcing cost for margin tracking
+  price: number; // Customer selling price in NGN (OBM price + Marvab tiered markup)
+  marketPurchaseEstCost?: number; // Estimated market stall cost paid by OBM shopper
+  obmSupplyPrice?: number; // OBM Foods shopper supply price before Marvab markup
+  marvabMarkup?: number; // Marvab Technology platform gain per unit (NGN)
   inStock: boolean;
 }
 
@@ -86,32 +88,64 @@ export type PaymentStatus =
   | 'failed'
   | 'refunded';
 
+export type DeliveryProvider =
+  | 'Bolt'
+  | 'inDrive'
+  | 'Bike Rider'
+  | 'Logistics Company'
+  | 'Pay Driver on Arrival';
+
+export type MarvabSettlementStatus = 'unsettled' | 'transfer_logged' | 'settled';
+
 export interface OrderItem {
   id: string;
   productId?: string;
   productName: string;
   variantName: string;
   unit: string;
-  unitPrice: number; // Locked price at order time
+  unitPrice: number; // Locked customer price at order time
   quantity: number;
   subtotal: number;
   instructions?: string;
-  // Sourcing tracking
-  actualMarketCost?: number;
+  // Sourcing & Split tracking
+  actualMarketCost?: number; // Per-unit or line market stall cost
+  obmSupplyPrice?: number; // Per-unit OBM shopper price before Marvab markup
+  marvabMarkup?: number; // Per-unit Marvab Technology platform gain
   sourcingNotes?: string;
   substitutionStatus?: 'original' | 'substituted_approved' | 'refunded';
 }
 
 export interface OrderSourcingRecord {
   marketLocation: string; // e.g. "Utako Market", "Wuse Market"
-  shopperName: string;
+  shopperName: string; // Defaults to "OBM Foods"
   actualMarketTotalCost: number;
   packagingCost: number;
-  riderDeliveryFeePaid: number;
-  customerDeliveryFeeCollected: number;
+  riderDeliveryFeePaid: number; // Actual Bolt / inDrive / rider fare paid
+  customerDeliveryFeeCollected: number; // Stand-alone delivery summed in customer total (NOT in OBM/Marvab earnings)
+  deliveryProvider?: DeliveryProvider;
   productRevenue: number;
   netContribution: number; // productRevenue - actualMarketTotalCost - packagingCost
+  // Explicit Marvab vs OBM Shopper Accounting Fields
+  obmSupplyTotal?: number; // Total OBM shopper supply price across food items
+  obmEarnings?: number; // OBM Foods net shopper earning (obmSupplyTotal - actualMarketTotalCost - packagingCost)
+  marvabEarnings?: number; // Marvab Technology earning (productRevenue - obmSupplyTotal)
+  marvabSettlementStatus?: MarvabSettlementStatus;
+  marvabSettlementRef?: string; // Moniepoint transfer reference from OBM to Marvab
+  marvabSettledAt?: string;
   internalStaffNotes?: string;
+}
+
+export interface MarvabSettlementRecord {
+  id: string;
+  amount: number;
+  moniepointReference: string;
+  orderIds: string[];
+  orderNumbers: string[];
+  note?: string;
+  loggedBy: 'OBM Foods' | 'Marvab Technology';
+  status: 'pending_confirmation' | 'confirmed';
+  createdAt: string;
+  confirmedAt?: string;
 }
 
 export interface Order {
@@ -180,8 +214,11 @@ export interface QuotationLineItem {
   quantityRequested: string;
   quantityQuoted: string;
   unit: string;
-  unitPrice: number;
+  unitPrice: number; // Customer selling unit price (OBM price + Marvab tiered markup)
   itemSubtotal: number;
+  marketCost?: number; // Unit market stall cost paid by OBM shopper
+  obmSupplyPrice?: number; // Unit OBM shopper price before Marvab markup
+  marvabMarkup?: number; // Unit Marvab Technology platform gain
   availability: 'available' | 'seasonal_high' | 'unavailable' | 'substituted';
   sourcingMarket: string; // e.g. "Wuse Market"
   staffComment?: string;

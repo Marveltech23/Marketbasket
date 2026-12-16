@@ -77,6 +77,51 @@ const ensureChannelSubscribed = (
   });
 };
 
+const ACCT_META_PREFIX = '\n[ACCT_META:';
+
+interface AccountingMetaTrailer {
+  dp?: OrderSourcingRecord['deliveryProvider'];
+  ost?: number;
+  oe?: number;
+  me?: number;
+  ss?: OrderSourcingRecord['marvabSettlementStatus'];
+  sr?: string;
+  sa?: string;
+}
+
+const parseAccountingMeta = (
+  rawNotes?: string | null
+): { cleanNotes?: string; meta: AccountingMetaTrailer } => {
+  if (!rawNotes) return { cleanNotes: undefined, meta: {} };
+  const idx = rawNotes.indexOf(ACCT_META_PREFIX);
+  if (idx === -1) return { cleanNotes: rawNotes, meta: {} };
+  const cleanNotes = rawNotes.slice(0, idx).trim() || undefined;
+  const trailer = rawNotes.slice(idx + ACCT_META_PREFIX.length);
+  const endIdx = trailer.lastIndexOf(']');
+  if (endIdx === -1) return { cleanNotes, meta: {} };
+  try {
+    const parsed = JSON.parse(trailer.slice(0, endIdx));
+    return { cleanNotes, meta: typeof parsed === 'object' && parsed ? parsed : {} };
+  } catch {
+    return { cleanNotes, meta: {} };
+  }
+};
+
+const serializeAccountingMeta = (sourcing: OrderSourcingRecord): string | null => {
+  const cleanNotes = parseAccountingMeta(sourcing.internalStaffNotes).cleanNotes || '';
+  const meta: AccountingMetaTrailer = {};
+  if (sourcing.deliveryProvider) meta.dp = sourcing.deliveryProvider;
+  if (sourcing.obmSupplyTotal !== undefined) meta.ost = Math.round(sourcing.obmSupplyTotal);
+  if (sourcing.obmEarnings !== undefined) meta.oe = Math.round(sourcing.obmEarnings);
+  if (sourcing.marvabEarnings !== undefined) meta.me = Math.round(sourcing.marvabEarnings);
+  if (sourcing.marvabSettlementStatus) meta.ss = sourcing.marvabSettlementStatus;
+  if (sourcing.marvabSettlementRef) meta.sr = sourcing.marvabSettlementRef;
+  if (sourcing.marvabSettledAt) meta.sa = sourcing.marvabSettledAt;
+
+  if (Object.keys(meta).length === 0) return cleanNotes || null;
+  return `${cleanNotes}${ACCT_META_PREFIX}${JSON.stringify(meta)}]`;
+};
+
 const mapDbOrderToAppOrder = (row: any): Order => {
   const sourcingRow = Array.isArray(row.order_sourcing_records)
     ? row.order_sourcing_records[0]
@@ -126,28 +171,52 @@ const mapDbOrderToAppOrder = (row: any): Order => {
     paymentReference: row.payment_reference || undefined,
     isCustomListOrder: Boolean(row.is_custom_list_order),
     quotationId: row.quotation_id || undefined,
-    sourcing: sourcingRow
-      ? {
+    sourcing: (() => {
+      if (sourcingRow) {
+        const { cleanNotes, meta } = parseAccountingMeta(sourcingRow.internal_staff_notes);
+        return {
           marketLocation: sourcingRow.market_location || 'Abuja Operations Hub',
-          shopperName: sourcingRow.shopper_name || 'Assigned Shopper Team',
+          shopperName: sourcingRow.shopper_name || 'OBM Foods',
           actualMarketTotalCost: Number(sourcingRow.actual_market_total_cost || 0),
-          packagingCost: Number(sourcingRow.packaging_cost || 500),
-          riderDeliveryFeePaid: Number(sourcingRow.rider_delivery_fee_paid || 0),
-          customerDeliveryFeeCollected: Number(sourcingRow.customer_delivery_fee_collected || deliveryFee),
+          packagingCost: Number(sourcingRow.packaging_cost ?? 0),
+          riderDeliveryFeePaid: Number(sourcingRow.rider_delivery_fee_paid ?? deliveryFee),
+          customerDeliveryFeeCollected: Number(sourcingRow.customer_delivery_fee_collected ?? deliveryFee),
+          deliveryProvider: (sourcingRow.delivery_provider || meta.dp || 'Bolt') as OrderSourcingRecord['deliveryProvider'],
           productRevenue: Number(sourcingRow.product_revenue || subtotal),
           netContribution: Number(sourcingRow.net_contribution || 0),
-          internalStaffNotes: sourcingRow.internal_staff_notes || undefined,
-        }
-      : {
-          marketLocation: 'Abuja Operations Hub',
-          shopperName: 'Assigned Shopper Team',
-          actualMarketTotalCost: Math.round(subtotal * 0.78),
-          packagingCost: 500,
-          riderDeliveryFeePaid: Math.max(1000, deliveryFee - 200),
-          customerDeliveryFeeCollected: deliveryFee,
-          productRevenue: subtotal,
-          netContribution: Math.round(subtotal * 0.22 - 500),
-        },
+          obmSupplyTotal:
+            sourcingRow.obm_supply_total !== null && sourcingRow.obm_supply_total !== undefined
+              ? Number(sourcingRow.obm_supply_total)
+              : meta.ost,
+          obmEarnings:
+            sourcingRow.obm_earnings !== null && sourcingRow.obm_earnings !== undefined
+              ? Number(sourcingRow.obm_earnings)
+              : meta.oe,
+          marvabEarnings:
+            sourcingRow.marvab_earnings !== null && sourcingRow.marvab_earnings !== undefined
+              ? Number(sourcingRow.marvab_earnings)
+              : meta.me,
+          marvabSettlementStatus: (sourcingRow.marvab_settlement_status ||
+            meta.ss ||
+            'unsettled') as OrderSourcingRecord['marvabSettlementStatus'],
+          marvabSettlementRef: sourcingRow.marvab_settlement_ref || meta.sr || undefined,
+          marvabSettledAt: sourcingRow.marvab_settled_at || meta.sa || undefined,
+          internalStaffNotes: cleanNotes,
+        };
+      }
+      return {
+        marketLocation: 'Abuja Operations Hub',
+        shopperName: 'OBM Foods',
+        actualMarketTotalCost: Math.round(subtotal * 0.78),
+        packagingCost: 0,
+        riderDeliveryFeePaid: deliveryFee,
+        customerDeliveryFeeCollected: deliveryFee,
+        deliveryProvider: 'Bolt' as OrderSourcingRecord['deliveryProvider'],
+        productRevenue: subtotal,
+        netContribution: Math.round(subtotal * 0.22),
+        marvabSettlementStatus: 'unsettled' as OrderSourcingRecord['marvabSettlementStatus'],
+      };
+    })(),
   };
 };
 
@@ -273,6 +342,14 @@ export const supabaseService = {
             unitAmount: Number(v.unit_amount || 1),
             price: Number(v.price || 0),
             marketPurchaseEstCost: Number(v.market_purchase_est_cost || 0),
+            obmSupplyPrice:
+              v.obm_supply_price !== null && v.obm_supply_price !== undefined
+                ? Number(v.obm_supply_price)
+                : undefined,
+            marvabMarkup:
+              v.marvab_markup !== null && v.marvab_markup !== undefined
+                ? Number(v.marvab_markup)
+                : undefined,
             inStock: Boolean(v.in_stock),
           }))
           .sort((a: any, b: any) => a.price - b.price || a.id.localeCompare(b.id)),
@@ -361,7 +438,7 @@ export const supabaseService = {
           await supabase.from('product_variants').delete().in('id', idsToRemove);
         }
 
-        const variantPayload = product.variants.map((v) => ({
+        const extendedVariantPayload = product.variants.map((v) => ({
           id: v.id,
           product_id: product.id,
           name: v.name,
@@ -369,13 +446,35 @@ export const supabaseService = {
           unit_amount: v.unitAmount,
           price: v.price,
           market_purchase_est_cost: v.marketPurchaseEstCost ?? null,
+          obm_supply_price: v.obmSupplyPrice ?? null,
+          marvab_markup: v.marvabMarkup ?? null,
           in_stock: Boolean(v.inStock),
         }));
 
-        const { data: savedVars, error: varErr } = await supabase
+        let { data: savedVars, error: varErr } = await supabase
           .from('product_variants')
-          .upsert(variantPayload, { onConflict: 'id' })
+          .upsert(extendedVariantPayload, { onConflict: 'id' })
           .select('id');
+
+        // Graceful fallback if 004_accounting_and_settlements.sql hasn't been executed on Supabase yet
+        if (varErr && /obm_supply_price|marvab_markup|column|PGRST204/i.test(`${varErr.code || ''} ${varErr.message || ''}`)) {
+          const coreVariantPayload = product.variants.map((v) => ({
+            id: v.id,
+            product_id: product.id,
+            name: v.name,
+            unit: v.unit,
+            unit_amount: v.unitAmount,
+            price: v.price,
+            market_purchase_est_cost: v.marketPurchaseEstCost ?? null,
+            in_stock: Boolean(v.inStock),
+          }));
+          const retryRes = await supabase
+            .from('product_variants')
+            .upsert(coreVariantPayload, { onConflict: 'id' })
+            .select('id');
+          savedVars = retryRes.data;
+          varErr = retryRes.error;
+        }
 
         if (varErr) {
           const masked = reportAndMaskError(
@@ -839,21 +938,49 @@ export const supabaseService = {
     if (!this.isConnected() || !supabase) return { ok: false };
 
     try {
-      const { error } = await supabase.from('order_sourcing_records').upsert(
-        {
-          order_id: orderId,
-          market_location: sourcing.marketLocation,
-          shopper_name: sourcing.shopperName,
-          actual_market_total_cost: sourcing.actualMarketTotalCost,
-          packaging_cost: sourcing.packagingCost,
-          rider_delivery_fee_paid: sourcing.riderDeliveryFeePaid,
-          customer_delivery_fee_collected: sourcing.customerDeliveryFeeCollected,
-          product_revenue: sourcing.productRevenue,
-          net_contribution: sourcing.netContribution,
-          internal_staff_notes: sourcing.internalStaffNotes || null,
-        },
-        { onConflict: 'order_id' }
-      );
+      const cleanNotes = parseAccountingMeta(sourcing.internalStaffNotes).cleanNotes || null;
+      const corePayload = {
+        order_id: orderId,
+        market_location: sourcing.marketLocation,
+        shopper_name: sourcing.shopperName || 'OBM Foods',
+        actual_market_total_cost: sourcing.actualMarketTotalCost,
+        packaging_cost: sourcing.packagingCost,
+        rider_delivery_fee_paid: sourcing.riderDeliveryFeePaid,
+        customer_delivery_fee_collected: sourcing.customerDeliveryFeeCollected,
+        product_revenue: sourcing.productRevenue,
+        net_contribution: sourcing.netContribution,
+      };
+
+      const extendedPayload = {
+        ...corePayload,
+        delivery_provider: sourcing.deliveryProvider || 'Bolt',
+        obm_supply_total: sourcing.obmSupplyTotal ?? null,
+        obm_earnings: sourcing.obmEarnings ?? null,
+        marvab_earnings: sourcing.marvabEarnings ?? null,
+        marvab_settlement_status: sourcing.marvabSettlementStatus || 'unsettled',
+        marvab_settlement_ref: sourcing.marvabSettlementRef || null,
+        marvab_settled_at: sourcing.marvabSettledAt || null,
+        internal_staff_notes: cleanNotes,
+      };
+
+      let { error } = await supabase
+        .from('order_sourcing_records')
+        .upsert(extendedPayload, { onConflict: 'order_id' });
+
+      // Graceful fallback if 004_accounting_and_settlements.sql hasn't been executed yet:
+      // persist all accounting fields safely inside internal_staff_notes trailer so zero data is lost.
+      if (error && /delivery_provider|obm_|marvab_|column|PGRST204/i.test(`${error.code || ''} ${error.message || ''}`)) {
+        const fallbackRes = await supabase
+          .from('order_sourcing_records')
+          .upsert(
+            {
+              ...corePayload,
+              internal_staff_notes: serializeAccountingMeta(sourcing),
+            },
+            { onConflict: 'order_id' }
+          );
+        error = fallbackRes.error;
+      }
 
       if (error) {
         console.error('Error saving sourcing record in Supabase:', error);

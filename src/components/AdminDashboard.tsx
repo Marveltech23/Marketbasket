@@ -3,6 +3,13 @@ import { useApp } from '../context/AppContext';
 import { uploadCatalogImage } from '../services/supabaseService';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { AdminErrorLogPanel } from './AdminErrorLogPanel';
+import { AdminAccountingSection } from './AdminAccountingSection';
+import {
+  DELIVERY_PROVIDERS,
+  applyCustomListPricingMode,
+  calculateTieredPricing,
+  decomposeCustomerPrice,
+} from '../lib/pricingTiers';
 import {
  getCustomerWhatsAppHref,
  buildOrderWhatsAppMessage,
@@ -15,6 +22,7 @@ import {
  Product,
  ProductVariant,
  Category,
+ DeliveryProvider,
  MeasurementUnit,
  Order,
  OrderStatus,
@@ -648,8 +656,10 @@ export const AdminDashboard: React.FC = () => {
  // Order detail, sourcing & dispatch rider modal state (works across Orders AND Delivery tabs)
  const [selectedAdminOrder, setSelectedAdminOrder] = useState<Order | null>(null);
  const [marketCostInput, setMarketCostInput] = useState<number>(0);
- const [packagingCostInput, setPackagingCostInput] = useState<number>(500);
+ const [packagingCostInput, setPackagingCostInput] = useState<number>(0);
  const [riderFeePaidInput, setRiderFeePaidInput] = useState<number>(0);
+ const [deliveryProviderInput, setDeliveryProviderInput] = useState<DeliveryProvider>('Bolt');
+ const [quotePricingMode, setQuotePricingMode] = useState<'per_item' | 'whole_list_bulk'>('per_item');
  const [riderNameInput, setRiderNameInput] = useState('');
  const [riderPhoneInput, setRiderPhoneInput] = useState('');
  const [riderVehicleTypeInput, setRiderVehicleTypeInput] = useState('Dispatch Bike');
@@ -661,8 +671,9 @@ export const AdminDashboard: React.FC = () => {
  const openRiderAndSourcingModal = (o: Order) => {
  setSelectedAdminOrder(o);
  setMarketCostInput(o.sourcing?.actualMarketTotalCost || Math.round(o.subtotal * 0.78));
- setPackagingCostInput(o.sourcing?.packagingCost || 500);
- setRiderFeePaidInput(o.sourcing?.riderDeliveryFeePaid || Math.max(1000, o.deliveryFee - 200));
+ setPackagingCostInput(o.sourcing?.packagingCost ?? 0);
+ setRiderFeePaidInput(o.sourcing?.riderDeliveryFeePaid ?? o.deliveryFee);
+ setDeliveryProviderInput(o.sourcing?.deliveryProvider || 'Bolt');
  setRiderNameInput(o.assignedRider?.name || '');
  setRiderPhoneInput(o.assignedRider?.phone || '');
  setRiderVehicleTypeInput(o.assignedRider?.vehicleType || 'Dispatch Bike');
@@ -915,39 +926,72 @@ export const AdminDashboard: React.FC = () => {
  if (item.foodstuffName.toLowerCase().includes('rice')) estPrice = 6800;
       }
       
- const qtyNumber = parseFloat(item.quantity) || 1;
+  const qtyNumber = parseFloat(item.quantity) || 1;
+  const pricing = decomposeCustomerPrice(estPrice, Math.round(estPrice * 0.75));
 
- return {
- id: `qi-${idx}-${Date.now()}`,
- originalRequestItemId: item.id,
- foodstuffName: `${item.foodstuffName} ${item.qualityVariety ? `(${item.qualityVariety})` : ''}`.trim(),
- quantityRequested: `${item.quantity} ${item.unit}`,
- quantityQuoted: `${item.quantity} ${item.unit}`,
- unit: item.unit,
- unitPrice: estPrice,
- itemSubtotal: estPrice * qtyNumber,
- availability: 'available',
- sourcingMarket: 'Food Basket Network',
- staffComment: 'Inspected and priced from today\'s fresh supply',
-      };
-    });
+  return {
+  id: `qi-${idx}-${Date.now()}`,
+  originalRequestItemId: item.id,
+  foodstuffName: `${item.foodstuffName} ${item.qualityVariety ? `(${item.qualityVariety})` : ''}`.trim(),
+  quantityRequested: `${item.quantity} ${item.unit}`,
+  quantityQuoted: `${item.quantity} ${item.unit}`,
+  unit: item.unit,
+  unitPrice: estPrice,
+  itemSubtotal: estPrice * qtyNumber,
+  marketCost: pricing.marketCost,
+  obmSupplyPrice: pricing.obmSupplyPrice,
+  marvabMarkup: pricing.marvabMarkup,
+  availability: 'available',
+  sourcingMarket: 'OBM Foods Network',
+  staffComment: 'Inspected and priced from today\'s fresh supply',
+       };
+     });
 
- setQuoteItems(initialLineItems);
- setQuoteStaffNote(`Fresh daily pricing verified for ${req.customerName}. Valid 24 hours.`);
-  };
+  setQuotePricingMode('per_item');
+  setQuoteItems(initialLineItems);
+  setQuoteStaffNote(`Fresh daily pricing verified for ${req.customerName}. Valid 24 hours.`);
+   };
 
- const handleUpdateQuoteItemPrice = (id: string, newUnitPrice: number) => {
- setQuoteItems(prev => prev.map(item => {
- if (item.id === id) {
- const qtyNum = parseFloat(item.quantityQuoted) || 1;
- return {
+  const handleUpdateQuoteItemPrice = (id: string, newUnitPrice: number) => {
+  setQuoteItems(prev => prev.map(item => {
+  if (item.id === id) {
+  const qtyNum = parseFloat(item.quantityQuoted) || 1;
+  const safeObm = item.obmSupplyPrice ?? decomposeCustomerPrice(newUnitPrice, item.marketCost).obmSupplyPrice;
+  return {
+           ...item,
+  unitPrice: newUnitPrice,
+  marvabMarkup: Math.max(0, newUnitPrice - safeObm),
+  itemSubtotal: Math.round(newUnitPrice * qtyNum),
+         };
+       }
+  return item;
+     }));
+   };
+
+  const handleUpdateQuoteItemObmPrice = (id: string, newObmPrice: number) => {
+  setQuoteItems(prev => {
+    const updated = prev.map(item => {
+      if (item.id === id) {
+        const qtyNum = parseFloat(item.quantityQuoted) || 1;
+        const calc = calculateTieredPricing(newObmPrice, item.marketCost);
+        return {
           ...item,
- unitPrice: newUnitPrice,
- itemSubtotal: newUnitPrice * qtyNum,
+          obmSupplyPrice: calc.obmSupplyPrice,
+          marvabMarkup: calc.marvabMarkup,
+          unitPrice: calc.customerPrice,
+          itemSubtotal: Math.round(calc.customerPrice * qtyNum),
         };
       }
- return item;
-    }));
+      return item;
+    });
+    return quotePricingMode === 'whole_list_bulk'
+      ? applyCustomListPricingMode(updated, 'whole_list_bulk')
+      : updated;
+  });
+  };
+
+  const handleUpdateQuoteItemMarketCost = (id: string, newMarketCost: number) => {
+  setQuoteItems(prev => prev.map(item => (item.id === id ? { ...item, marketCost: Math.max(0, newMarketCost) } : item)));
   };
 
  const handleSendQuotationToCustomer = () => {
@@ -1011,7 +1055,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'delivery', label: 'Delivery & Dispatch', count: dispatchQueueOrders.length || orders.length, roles: ['lead', 'dispatcher'], icon: <Truck className="w-4 h-4" /> },
     { id: 'customers', label: 'Customers CRM', count: customers.length, roles: ['lead'], icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: 'Catalogue & Categories', count: products.length, roles: ['lead', 'shopper'], icon: <ShoppingBag className="w-4 h-4" /> },
-    { id: 'sourcing-margins', label: 'Margins & Costs', roles: ['lead'], icon: <DollarSign className="w-4 h-4" /> },
+    { id: 'sourcing-margins', label: 'Accounting & Split', roles: ['lead', 'shopper'], icon: <DollarSign className="w-4 h-4" /> },
     { id: 'error-logs', label: 'Error Logs', count: openErrorLogsCount, roles: ['lead'], icon: <BadgeAlert className="w-4 h-4" /> },
  ];
 
@@ -3260,139 +3304,268 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Pricing Items Table */}
-                  <div className="space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-bold text-ink uppercase tracking-wider">Itemize Foodstuff Prices (₦):</p>
-                      <button
- type="button"
- onClick={() =>
- setQuoteItems((prev) => [
-                            ...prev,
-                            {
- id: `qi-new-${Date.now()}`,
- originalRequestItemId: `manual-${Date.now()}`,
- foodstuffName: '',
- quantityRequested: '1 unit',
- quantityQuoted: '1 unit',
- unit: 'unit',
- unitPrice: 0,
- itemSubtotal: 0,
- availability: 'available',
- sourcingMarket: 'Food Basket Network',
- staffComment: 'Transcribed from customer list',
-                            },
- ])
-                        }
- className="text-brand hover:text-brand font-bold inline-flex items-center gap-1 text-[11px]"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Item from Photo / List</span>
-                      </button>
-                    </div>
-                    
-                    <div className="border border-line rounded-2xl overflow-hidden divide-y divide-line">
-                      {quoteItems.map((item) => (
-                        <div key={item.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="flex-1 space-y-1.5">
-                            <input
- type="text"
- value={item.foodstuffName}
- onChange={(e) =>
- setQuoteItems((prev) =>
- prev.map((q) =>
- q.id === item.id ? { ...q, foodstuffName: e.target.value } : q
-                                  )
-                                )
-                              }
- placeholder="Foodstuff item name..."
- className="w-full px-2.5 py-1.5 rounded-lg border border-line focus:border-brand focus:outline-none font-bold text-ink"
- />
-                            <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-                              <span>Qty / Measure:</span>
-                              <input
- type="text"
- value={item.quantityQuoted}
- onChange={(e) => {
- const nextQtyText = e.target.value;
- const qtyNum = parseFloat(nextQtyText) || 1;
- setQuoteItems((prev) =>
- prev.map((q) =>
- q.id === item.id
-                                        ? {
-                                            ...q,
- quantityQuoted: nextQtyText,
- itemSubtotal: q.unitPrice * qtyNum,
-                                          }
- : q
-                                    )
-                                  );
-                                }}
- className="w-32 px-2 py-1 rounded border border-line text-ink font-semibold"
- />
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <label className="text-ink-muted font-semibold">Unit Price (₦):</label>
-                            <input
- type="number"
- value={item.unitPrice}
- onChange={(e) => handleUpdateQuoteItemPrice(item.id, Number(e.target.value))}
- className="w-24 p-1.5 border border-line-strong rounded-lg text-right font-bold text-ink"
- />
-                            <span className="font-semibold text-sm text-brand min-w-[70px] text-right num">
-                              ₦{item.itemSubtotal.toLocaleString()}
-                            </span>
-                            {quoteItems.length > 1 && (
-                              <button
- type="button"
- onClick={() => setQuoteItems((prev) => prev.filter((q) => q.id !== item.id))}
- className="p-1 text-ink-muted hover:text-rose-600"
- title="Remove line item"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
+                  {/* Pricing Items Table with 7-Tier Auto-Markup */}
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-ink uppercase tracking-wider">
+                          Itemize Foodstuff Prices (OBM Shopper &rarr; Auto 7-Tier Buyer Price):
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          Enter OBM Market Cost &amp; OBM Price — Marvab&apos;s tiered markup adds automatically (still editable).
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex rounded-lg border border-line bg-subtle p-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuotePricingMode('per_item');
+                              setQuoteItems((prev) => applyCustomListPricingMode(prev, 'per_item'));
+                            }}
+                            className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                              quotePricingMode === 'per_item'
+                                ? 'bg-surface text-ink shadow-xs'
+                                : 'text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            Per-Item Tiers
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuotePricingMode('whole_list_bulk');
+                              setQuoteItems((prev) => applyCustomListPricingMode(prev, 'whole_list_bulk'));
+                            }}
+                            className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                              quotePricingMode === 'whole_list_bulk'
+                                ? 'bg-brand text-white shadow-xs'
+                                : 'text-ink-muted hover:text-ink'
+                            }`}
+                            title="Applies whole-list bulk tier (e.g. 5%/4%/3%) for large ₦50k-₦200k+ lists"
+                          >
+                            Bulk List Tier
+                          </button>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Delivery Fee & Staff Note */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-2">
-                    <div>
-                      <label className="block text-ink-secondary font-bold mb-1">
- Abuja Delivery Fee for {activeRequestForQuoting.district} (₦):
-                      </label>
-                      <input
- type="number"
- value={quoteDeliveryFee}
- onChange={(e) => setQuoteDeliveryFee(Number(e.target.value))}
- className="w-full p-2.5 rounded-xl border border-line-strong font-bold text-ink"
- />
-                    </div>
-
-                    <div>
-                      <label className="block text-ink-secondary font-bold mb-1">
- Total Payable by Customer:
-                      </label>
-                      <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-base font-semibold text-brand">
-                        ₦{(quoteItems.reduce((acc, i) => acc + i.itemSubtotal, 0) + quoteDeliveryFee).toLocaleString()}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQuoteItems((prev) => [
+                              ...prev,
+                              {
+                                id: `qi-new-${Date.now()}`,
+                                originalRequestItemId: `manual-${Date.now()}`,
+                                foodstuffName: '',
+                                quantityRequested: '1 unit',
+                                quantityQuoted: '1 unit',
+                                unit: 'unit',
+                                unitPrice: 0,
+                                marketCost: 0,
+                                obmSupplyPrice: 0,
+                                marvabMarkup: 0,
+                                itemSubtotal: 0,
+                                availability: 'available',
+                                sourcingMarket: 'OBM Foods Network',
+                                staffComment: 'Transcribed from customer list',
+                              },
+                            ])
+                          }
+                          className="text-brand hover:text-brand-hover font-bold inline-flex items-center gap-1 text-[11px]"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Item</span>
+                        </button>
                       </div>
                     </div>
 
-                    <div className="sm:col-span-2">
-                      <label className="block text-ink-secondary font-bold mb-1">Staff Sourcing Note for Customer:</label>
-                      <input
- type="text"
- value={quoteStaffNote}
- onChange={(e) => setQuoteStaffNote(e.target.value)}
- className="w-full p-2.5 rounded-xl border border-line-strong"
- />
+                    <div className="border border-line rounded-2xl overflow-hidden divide-y divide-line">
+                      {quoteItems.map((item) => {
+                        const qtyNum = parseFloat(item.quantityQuoted) || 1;
+                        const obmUnit =
+                          item.obmSupplyPrice ?? decomposeCustomerPrice(item.unitPrice, item.marketCost).obmSupplyPrice;
+                        const mktUnit = item.marketCost ?? 0;
+                        const marvabUnit = Math.max(0, item.unitPrice - obmUnit);
+                        const obmGainUnit = mktUnit > 0 ? obmUnit - mktUnit : 0;
+
+                        return (
+                          <div key={item.id} className="p-3.5 space-y-2.5 bg-surface">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <input
+                                type="text"
+                                value={item.foodstuffName}
+                                onChange={(e) =>
+                                  setQuoteItems((prev) =>
+                                    prev.map((q) =>
+                                      q.id === item.id ? { ...q, foodstuffName: e.target.value } : q
+                                    )
+                                  )
+                                }
+                                placeholder="Foodstuff item name..."
+                                className="flex-1 px-2.5 py-1.5 rounded-lg border border-line focus:border-brand focus:outline-none font-bold text-ink"
+                              />
+                              <div className="flex items-center gap-2 text-[11px] text-ink-muted shrink-0">
+                                <span>Qty:</span>
+                                <input
+                                  type="text"
+                                  value={item.quantityQuoted}
+                                  onChange={(e) => {
+                                    const nextQtyText = e.target.value;
+                                    const nextQty = parseFloat(nextQtyText) || 1;
+                                    setQuoteItems((prev) =>
+                                      prev.map((q) =>
+                                        q.id === item.id
+                                          ? {
+                                              ...q,
+                                              quantityQuoted: nextQtyText,
+                                              itemSubtotal: Math.round(q.unitPrice * nextQty),
+                                            }
+                                          : q
+                                      )
+                                    );
+                                  }}
+                                  className="w-28 px-2 py-1 rounded border border-line text-ink font-semibold"
+                                />
+                                {quoteItems.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuoteItems((prev) => prev.filter((q) => q.id !== item.id))}
+                                    className="p-1 text-ink-muted hover:text-rose-600"
+                                    title="Remove line item"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end bg-subtle p-2.5 rounded-xl border border-line">
+                              <div>
+                                <label className="block text-[10px] font-semibold text-ink-muted mb-0.5">
+                                  Market Cost (₦)
+                                </label>
+                                <input
+                                  type="number"
+                                  value={mktUnit}
+                                  onChange={(e) => handleUpdateQuoteItemMarketCost(item.id, Number(e.target.value))}
+                                  className="w-full p-1.5 border border-line rounded-lg bg-surface text-right font-medium text-ink num"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-ink-muted mb-0.5">
+                                  OBM Price (₦)
+                                </label>
+                                <input
+                                  type="number"
+                                  value={obmUnit}
+                                  onChange={(e) => handleUpdateQuoteItemObmPrice(item.id, Number(e.target.value))}
+                                  className="w-full p-1.5 border border-line-strong rounded-lg bg-surface text-right font-semibold text-ink num"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-brand mb-0.5">
+                                  Buyer Unit Price (₦)
+                                </label>
+                                <input
+                                  type="number"
+                                  value={item.unitPrice}
+                                  onChange={(e) => handleUpdateQuoteItemPrice(item.id, Number(e.target.value))}
+                                  className="w-full p-1.5 border border-brand/40 rounded-lg bg-surface text-right font-bold text-brand num"
+                                />
+                              </div>
+                              <div className="text-right">
+                                <span className="block text-[10px] text-ink-muted">Line Subtotal</span>
+                                <span className="font-semibold text-[13px] text-ink num">
+                                  ₦{item.itemSubtotal.toLocaleString()}
+                                </span>
+                                <span className="block text-[10px] text-ink-secondary num">
+                                  OBM: +₦{Math.round(obmGainUnit * qtyNum).toLocaleString()} &middot; Marvab: +₦
+                                  {Math.round(marvabUnit * qtyNum).toLocaleString()}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
+
+                  {/* Stand-Alone Delivery Fee, 3-Bucket Split Preview & Staff Note */}
+                  {(() => {
+                    const foodTotal = quoteItems.reduce((acc, i) => acc + i.itemSubtotal, 0);
+                    const totalObmSupply = quoteItems.reduce((acc, i) => {
+                      const q = parseFloat(i.quantityQuoted) || 1;
+                      const obmU = i.obmSupplyPrice ?? decomposeCustomerPrice(i.unitPrice, i.marketCost).obmSupplyPrice;
+                      return acc + Math.round(obmU * q);
+                    }, 0);
+                    const totalMarvab = Math.max(0, foodTotal - totalObmSupply);
+                    const totalMktCost = quoteItems.reduce((acc, i) => {
+                      const q = parseFloat(i.quantityQuoted) || 1;
+                      return acc + Math.round((i.marketCost ?? 0) * q);
+                    }, 0);
+                    const totalObmGain = totalMktCost > 0 ? totalObmSupply - totalMktCost : 0;
+
+                    return (
+                      <div className="space-y-3 text-xs pt-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-ink-secondary font-bold mb-1">
+                              Stand-Alone Delivery — Bolt / inDrive for {activeRequestForQuoting.district} (₦):
+                            </label>
+                            <input
+                              type="number"
+                              value={quoteDeliveryFee}
+                              onChange={(e) => setQuoteDeliveryFee(Number(e.target.value))}
+                              className="w-full p-2.5 rounded-xl border border-line-strong font-bold text-ink num"
+                            />
+                            <p className="text-[10px] text-ink-muted mt-1">
+                              Shown separately on buyer receipt &middot; kept stand-alone for paying the driver.
+                            </p>
+                          </div>
+
+                          <div>
+                            <label className="block text-ink-secondary font-bold mb-1">
+                              Total Payable by Customer (Food + Delivery):
+                            </label>
+                            <div className="p-2.5 bg-brand-soft/60 rounded-xl border border-brand/25 text-base font-semibold text-ink num">
+                              ₦{(foodTotal + quoteDeliveryFee).toLocaleString()}
+                            </div>
+                            <p className="text-[10px] text-ink-muted mt-1 num">
+                              Foodstuffs: ₦{foodTotal.toLocaleString()} + Delivery: ₦{quoteDeliveryFee.toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Internal 3-Bucket Split Preview (Never shown to customer) */}
+                        <div className="p-3 rounded-xl bg-subtle border border-line grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] num">
+                          <div>
+                            <span className="text-ink-muted block">OBM Shopper (Excl. Delivery)</span>
+                            <span className="font-semibold text-ink">
+                              ₦{totalObmSupply.toLocaleString()}
+                              {totalMktCost > 0 && ` (Earning: ₦${totalObmGain.toLocaleString()})`}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-ink-muted block">Marvab Technology Earning</span>
+                            <span className="font-semibold text-brand">₦{totalMarvab.toLocaleString()}</span>
+                          </div>
+                          <div>
+                            <span className="text-ink-muted block">Stand-Alone Delivery (Driver)</span>
+                            <span className="font-semibold text-ink">₦{quoteDeliveryFee.toLocaleString()}</span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-ink-secondary font-bold mb-1">Staff Sourcing Note for Customer:</label>
+                          <input
+                            type="text"
+                            value={quoteStaffNote}
+                            onChange={(e) => setQuoteStaffNote(e.target.value)}
+                            className="w-full p-2.5 rounded-xl border border-line-strong"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   </div>
 
@@ -4108,116 +4281,191 @@ export const AdminDashboard: React.FC = () => {
                     </label>
                   </div>
 
-                  {/* 3. Measurement Units & Pricing Variants */}
+                  {/* 3. Measurement Units & Auto 7-Tier Pricing Variants */}
                   <div className="space-y-2.5 pt-3 border-t border-line">
-                    <div className="flex items-center justify-between">
-                      <p className="font-bold text-ink uppercase tracking-wider">
- Measurement Units &amp; Selling Prices (₦)
-                      </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-ink uppercase tracking-wider">
+                          Measurement Units &amp; 7-Tier Auto Pricing (₦)
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          Enter OBM Price to auto-calculate Marvab&apos;s tiered markup &amp; Buyer Price (you can override Buyer Price anytime).
+                        </p>
+                      </div>
                       <button
- type="button"
- onClick={() => {
- const newVar: ProductVariant = {
- id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
- name: '',
- unit: 'paint bucket',
- unitAmount: 1,
- price: 0,
- marketPurchaseEstCost: 0,
- inStock: true,
+                        type="button"
+                        onClick={() => {
+                          const newVar: ProductVariant = {
+                            id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                            name: '',
+                            unit: 'paint bucket',
+                            unitAmount: 1,
+                            price: 0,
+                            marketPurchaseEstCost: 0,
+                            obmSupplyPrice: 0,
+                            marvabMarkup: 0,
+                            inStock: true,
                           };
- setFoodDraft({ ...foodDraft, variants: [...foodDraft.variants, newVar] });
+                          setFoodDraft({ ...foodDraft, variants: [...foodDraft.variants, newVar] });
                         }}
- className="bg-emerald-50 hover:bg-emerald-100 text-brand border border-emerald-300 px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1"
+                        className="bg-emerald-50 hover:bg-emerald-100 text-brand border border-emerald-300 px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Unit / Size</span>
                       </button>
                     </div>
 
-                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                      {foodDraft.variants.map((v, idx) => (
-                        <div
- key={v.id}
- className="p-3 rounded-xl bg-stone-50 border border-line grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
-                        >
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">Package Label *</label>
-                            <input
- type="text"
- value={v.name}
- onChange={(e) => {
- const updated = [...foodDraft.variants];
- updated[idx] = { ...v, name: e.target.value };
- setFoodDraft({ ...foodDraft, variants: updated });
-                              }}
- placeholder="e.g. 1 Paint Bucket"
- className="w-full p-2 rounded-lg border border-line-strong bg-white font-semibold"
- />
-                          </div>
-                          <div className="sm:col-span-3">
-                            <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">Unit Type</label>
-                            <select
- value={v.unit}
- onChange={(e) => {
- const updated = [...foodDraft.variants];
- updated[idx] = { ...v, unit: e.target.value as MeasurementUnit };
- setFoodDraft({ ...foodDraft, variants: updated });
-                              }}
- className="w-full p-2 rounded-lg border border-line-strong bg-white"
-                            >
-                              {MEASUREMENT_UNITS.map((u) => (
-                                <option key={u} value={u}>
-                                  {u}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">Price (₦) *</label>
-                            <input
- type="number"
- value={v.price}
- onChange={(e) => {
- const updated = [...foodDraft.variants];
- updated[idx] = { ...v, price: Number(e.target.value) };
- setFoodDraft({ ...foodDraft, variants: updated });
-                              }}
- className="w-full p-2 rounded-lg border border-line-strong bg-white font-bold text-brand"
- />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">Est. Cost (₦)</label>
-                            <input
- type="number"
- value={v.marketPurchaseEstCost || 0}
- onChange={(e) => {
- const updated = [...foodDraft.variants];
- updated[idx] = { ...v, marketPurchaseEstCost: Number(e.target.value) };
- setFoodDraft({ ...foodDraft, variants: updated });
-                              }}
- className="w-full p-2 rounded-lg border border-line-strong bg-white"
- />
-                          </div>
-                          <div className="sm:col-span-1 flex justify-end sm:pt-4">
-                            {foodDraft.variants.length > 1 && (
-                              <button
- type="button"
- onClick={() =>
- setFoodDraft({
-                                    ...foodDraft,
- variants: foodDraft.variants.filter((item) => item.id !== v.id),
-                                  })
-                                }
- className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
- title="Remove unit"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                      {foodDraft.variants.map((v, idx) => {
+                        const obmBase =
+                          v.obmSupplyPrice ?? decomposeCustomerPrice(v.price, v.marketPurchaseEstCost).obmSupplyPrice;
+                        const mktBase = v.marketPurchaseEstCost || 0;
+                        const marvabGain = Math.max(0, v.price - obmBase);
+                        const obmGain = mktBase > 0 ? obmBase - mktBase : 0;
+                        const tierInfo = calculateTieredPricing(obmBase, mktBase, v.price > 0 ? v.price : undefined);
+
+                        return (
+                          <div
+                            key={v.id}
+                            className="p-3 rounded-xl bg-stone-50 border border-line space-y-2.5"
+                          >
+                            {/* Row 1: Package Label + Unit Type + Remove */}
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                              <div className="sm:col-span-7">
+                                <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">
+                                  Package Label *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={v.name}
+                                  onChange={(e) => {
+                                    const updated = [...foodDraft.variants];
+                                    updated[idx] = { ...v, name: e.target.value };
+                                    setFoodDraft({ ...foodDraft, variants: updated });
+                                  }}
+                                  placeholder="e.g. 1 Paint Bucket"
+                                  className="w-full p-2 rounded-lg border border-line-strong bg-white font-semibold"
+                                />
+                              </div>
+                              <div className="sm:col-span-4">
+                                <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">
+                                  Unit Type
+                                </label>
+                                <select
+                                  value={v.unit}
+                                  onChange={(e) => {
+                                    const updated = [...foodDraft.variants];
+                                    updated[idx] = { ...v, unit: e.target.value as MeasurementUnit };
+                                    setFoodDraft({ ...foodDraft, variants: updated });
+                                  }}
+                                  className="w-full p-2 rounded-lg border border-line-strong bg-white"
+                                >
+                                  {MEASUREMENT_UNITS.map((u) => (
+                                    <option key={u} value={u}>
+                                      {u}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="sm:col-span-1 flex justify-end">
+                                {foodDraft.variants.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setFoodDraft({
+                                        ...foodDraft,
+                                        variants: foodDraft.variants.filter((item) => item.id !== v.id),
+                                      })
+                                    }
+                                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0"
+                                    title="Remove unit"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Row 2: Wide 3-Column Pricing Fields (fits ₦500,000+ with zero clipping) */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">
+                                  Market Cost (₦)
+                                </label>
+                                <input
+                                  type="number"
+                                  value={mktBase}
+                                  onChange={(e) => {
+                                    const updated = [...foodDraft.variants];
+                                    updated[idx] = { ...v, marketPurchaseEstCost: Number(e.target.value) };
+                                    setFoodDraft({ ...foodDraft, variants: updated });
+                                  }}
+                                  className="w-full p-2 rounded-lg border border-line-strong bg-white num"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">
+                                  OBM Price (₦)
+                                </label>
+                                <input
+                                  type="number"
+                                  value={obmBase}
+                                  onChange={(e) => {
+                                    const nextObm = Math.max(0, Number(e.target.value) || 0);
+                                    const calc = calculateTieredPricing(nextObm, mktBase);
+                                    const updated = [...foodDraft.variants];
+                                    updated[idx] = {
+                                      ...v,
+                                      obmSupplyPrice: calc.obmSupplyPrice,
+                                      marvabMarkup: calc.marvabMarkup,
+                                      price: calc.customerPrice,
+                                    };
+                                    setFoodDraft({ ...foodDraft, variants: updated });
+                                  }}
+                                  className="w-full p-2 rounded-lg border border-line-strong bg-white font-semibold num"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-brand font-semibold mb-0.5">
+                                  Buyer Price (₦) *
+                                </label>
+                                <input
+                                  type="number"
+                                  value={v.price}
+                                  onChange={(e) => {
+                                    const nextPrice = Math.max(0, Number(e.target.value) || 0);
+                                    const updated = [...foodDraft.variants];
+                                    updated[idx] = {
+                                      ...v,
+                                      price: nextPrice,
+                                      obmSupplyPrice: obmBase,
+                                      marvabMarkup: Math.max(0, nextPrice - obmBase),
+                                    };
+                                    setFoodDraft({ ...foodDraft, variants: updated });
+                                  }}
+                                  className="w-full p-2 rounded-lg border border-brand/40 bg-white font-bold text-brand num"
+                                />
+                              </div>
+                            </div>
+
+                            {v.price > 0 && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary bg-surface px-2.5 py-1.5 rounded-lg border border-line num">
+                                <span>
+                                  OBM Shopper Gain:{' '}
+                                  <strong className="text-ink">₦{obmGain.toLocaleString()}</strong>
+                                </span>
+                                <span>
+                                  Marvab ({tierInfo.tier.name} &middot; {tierInfo.effectiveMarkupPercent}%):{' '}
+                                  <strong className="text-brand">+₦{marvabGain.toLocaleString()}</strong>
+                                </span>
+                                <span>
+                                  Buyer Pays: <strong className="text-ink">₦{v.price.toLocaleString()}</strong>
+                                </span>
+                              </div>
                             )}
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -4469,83 +4717,15 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* SECTION 6: SOURCING & PROFIT TRACKING */}
+        {/* SECTION 6: MARVAB & OBM FOODS ACCOUNTING & SPLIT */}
         {activeSection === 'sourcing-margins' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl border border-line p-6 sm:p-8 space-y-6">
-              <div>
-                <h2 className="text-lg font-bold text-ink">Sourcing & Order Margin Analytics</h2>
-                <p className="text-xs text-ink-muted">
- Track actual market procurement costs vs customer product revenue. Distinguish delivery fees passed to riders.
-                </p>
-              </div>
-
-              {/* Financial Summary */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl bg-canvas border border-line">
-                  <span className="text-[11px] font-bold text-ink-muted uppercase">Gross Product Revenue</span>
-                  <p className="text-xl font-semibold text-brand mt-1">₦{totalRevenue.toLocaleString()}</p>
-                  <p className="text-[10px] text-ink-muted">Excludes delivery fees</p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-canvas border border-line">
-                  <span className="text-[11px] font-bold text-ink-muted uppercase">Actual Sourcing & Packaging</span>
-                  <p className="text-xl font-semibold text-rose-600 mt-1">₦{(totalMarketCost + totalPackaging).toLocaleString()}</p>
-                  <p className="text-[10px] text-ink-muted">Paid to Utako/Wuse stall vendors</p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-brand-soft border border-emerald-300">
-                  <span className="text-[11px] font-bold text-emerald-900 uppercase">Net Order Contribution</span>
-                  <p className="text-xl font-semibold text-emerald-700 mt-1">₦{totalGrossContribution.toLocaleString()}</p>
-                  <p className="text-[10px] text-emerald-800">
-                    {totalRevenue > 0 ? `${Math.round((totalGrossContribution / totalRevenue) * 100)}% Gross Margin` : '0%'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Order Sourcing Breakdown Table */}
-              <div className="border border-line rounded-2xl overflow-x-auto text-xs">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-stone-100 text-ink-secondary font-bold border-b border-line">
-                      <th className="p-3">Order</th>
-                      <th className="p-3">Market Location</th>
-                      <th className="p-3 text-right">Selling Price</th>
-                      <th className="p-3 text-right">Market Purchase Cost</th>
-                      <th className="p-3 text-right">Packaging</th>
-                      <th className="p-3 text-right">Rider Fee (Charged / Paid)</th>
-                      <th className="p-3 text-right font-semibold">Net Contribution</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {orders.map((o) => {
- const s = o.sourcing;
- return (
-                        <tr key={o.id} className="hover:bg-stone-50">
-                          <td className="p-3 font-mono font-bold text-ink">{o.orderNumber}</td>
-                          <td className="p-3 text-ink-secondary">{s?.marketLocation || 'Utako Market'}</td>
-                          <td className="p-3 text-right font-medium">₦{o.subtotal.toLocaleString()}</td>
-                          <td className="p-3 text-right text-rose-700 font-medium">
- -₦{(s?.actualMarketTotalCost || Math.round(o.subtotal * 0.78)).toLocaleString()}
-                          </td>
-                          <td className="p-3 text-right text-ink-muted font-medium">
- -₦{(s?.packagingCost || 500).toLocaleString()}
-                          </td>
-                          <td className="p-3 text-right text-ink-secondary">
-                            ₦{o.deliveryFee.toLocaleString()} / ₦{(s?.riderDeliveryFeePaid || o.deliveryFee).toLocaleString()}
-                          </td>
-                          <td className="p-3 text-right font-bold text-emerald-700">
-                            +₦{(s?.netContribution || Math.round(o.subtotal * 0.22 - 500)).toLocaleString()}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-            </div>
-          </div>
+          <AdminAccountingSection
+            orders={orders}
+            products={products}
+            staffRole={staffRole}
+            onUpdateOrderSourcing={updateOrderSourcing}
+            onNotify={showToast}
+          />
         )}
 
         {/* SECTION 7: CUSTOMERS & MARKETING LEADS (ZERO-SIGNUP CRM) */}
@@ -4925,34 +5105,49 @@ export const AdminDashboard: React.FC = () => {
                 </label>
               </div>
 
-              {/* Section 2: Sourcing Financials */}
+              {/* Section 2: Sourcing Financials & Stand-Alone Delivery */}
               <div className="space-y-3 text-xs pt-3 border-t border-line">
-                <h4 className="font-bold text-ink uppercase tracking-wider">2. Internal Sourcing Financials (Staff Only)</h4>
-                <div className="grid grid-cols-2 gap-3">
+                <h4 className="font-bold text-ink uppercase tracking-wider">2. OBM Shopper Costs &amp; Stand-Alone Delivery (Staff Only)</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-ink-secondary mb-1 font-semibold">Actual Market Cost (₦):</label>
+                    <label className="block text-ink-secondary mb-1 font-semibold">OBM Market Cost (₦):</label>
                     <input
- type="number"
- value={marketCostInput}
- onChange={(e) => setMarketCostInput(Number(e.target.value))}
- className="w-full p-2.5 rounded-xl border border-line-strong font-bold"
- />
+                      type="number"
+                      value={marketCostInput}
+                      onChange={(e) => setMarketCostInput(Number(e.target.value))}
+                      className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
+                    />
                   </div>
                   <div>
                     <label className="block text-ink-secondary mb-1 font-semibold">Packaging Expenses (₦):</label>
                     <input
- type="number"
- value={packagingCostInput}
- onChange={(e) => setPackagingCostInput(Number(e.target.value))}
- className="w-full p-2.5 rounded-xl border border-line-strong font-bold"
- />
+                      type="number"
+                      value={packagingCostInput}
+                      onChange={(e) => setPackagingCostInput(Number(e.target.value))}
+                      className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-ink-secondary mb-1 font-semibold">Stand-Alone Delivery Provider:</label>
+                    <select
+                      value={deliveryProviderInput}
+                      onChange={(e) => setDeliveryProviderInput(e.target.value as DeliveryProvider)}
+                      className="w-full p-2.5 rounded-xl border border-line-strong font-semibold bg-white"
+                    >
+                      {DELIVERY_PROVIDERS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
-                <div className="p-3 bg-stone-50 rounded-xl flex flex-wrap justify-between gap-2 font-bold text-xs">
-                  <span>Product Revenue: ₦{selectedAdminOrder.subtotal.toLocaleString()}</span>
+                <div className="p-3 bg-stone-50 rounded-xl flex flex-wrap justify-between gap-2 font-bold text-xs num">
+                  <span>Food Subtotal: ₦{selectedAdminOrder.subtotal.toLocaleString()}</span>
+                  <span>Stand-Alone Delivery ({deliveryProviderInput}): ₦{selectedAdminOrder.deliveryFee.toLocaleString()}</span>
                   <span className="text-emerald-700">
- Net Contribution: ₦{(selectedAdminOrder.subtotal - marketCostInput - packagingCostInput).toLocaleString()}
+                    Food Margin: ₦{(selectedAdminOrder.subtotal - marketCostInput - packagingCostInput).toLocaleString()}
                   </span>
                 </div>
               </div>
@@ -4960,19 +5155,21 @@ export const AdminDashboard: React.FC = () => {
               {/* Save button */}
               <div className="pt-3 border-t border-line flex justify-end gap-2">
                 <button
- type="button"
- onClick={() => setSelectedAdminOrder(null)}
- className="px-4 py-2.5 rounded-xl text-xs font-semibold text-ink-secondary hover:bg-stone-100"
+                  type="button"
+                  onClick={() => setSelectedAdminOrder(null)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-ink-secondary hover:bg-stone-100"
                 >
- Cancel
+                  Cancel
                 </button>
                 <button
- type="button"
- onClick={() => {
- updateOrderSourcing(selectedAdminOrder.id, {
- actualMarketTotalCost: marketCostInput,
- packagingCost: packagingCostInput,
- riderDeliveryFeePaid: riderFeePaidInput,
+                  type="button"
+                  onClick={() => {
+                    updateOrderSourcing(selectedAdminOrder.id, {
+                      shopperName: 'OBM Foods',
+                      actualMarketTotalCost: marketCostInput,
+                      packagingCost: packagingCostInput,
+                      riderDeliveryFeePaid: riderFeePaidInput,
+                      deliveryProvider: deliveryProviderInput,
                     });
  if (riderNameInput.trim()) {
  if (!riderPhoneInput.trim()) {
