@@ -15,7 +15,14 @@ import {
  buildOrderWhatsAppMessage,
  buildCustomListWhatsAppMessage,
 } from '../lib/businessConfig';
-import { sanitizeCsvCell, isSafeCustomListPhotoUrl } from '../lib/securityUtils';
+import {
+  sanitizeCsvCell,
+  isSafeCustomListPhotoUrl,
+  sanitizeNairaInput,
+  formatPositiveInputValue,
+  blockInvalidMoneyKeys,
+  parsePositiveQuantity,
+} from '../lib/securityUtils';
 import { playLiveAlertFeedback } from '../lib/liveAlerts';
 import { parseActivityHistoryLines } from '../lib/editDiff';
 import {
@@ -955,13 +962,14 @@ export const AdminDashboard: React.FC = () => {
   const handleUpdateQuoteItemPrice = (id: string, newUnitPrice: number) => {
   setQuoteItems(prev => prev.map(item => {
   if (item.id === id) {
-  const qtyNum = parseFloat(item.quantityQuoted) || 1;
-  const safeObm = item.obmSupplyPrice ?? decomposeCustomerPrice(newUnitPrice, item.marketCost).obmSupplyPrice;
+  const qtyNum = parsePositiveQuantity(item.quantityQuoted, 1);
+  const safePrice = sanitizeNairaInput(newUnitPrice);
+  const safeObm = item.obmSupplyPrice ?? decomposeCustomerPrice(safePrice, item.marketCost).obmSupplyPrice;
   return {
            ...item,
-  unitPrice: newUnitPrice,
-  marvabMarkup: Math.max(0, newUnitPrice - safeObm),
-  itemSubtotal: Math.round(newUnitPrice * qtyNum),
+  unitPrice: safePrice,
+  marvabMarkup: Math.max(0, safePrice - safeObm),
+  itemSubtotal: Math.round(safePrice * qtyNum),
          };
        }
   return item;
@@ -972,8 +980,9 @@ export const AdminDashboard: React.FC = () => {
   setQuoteItems(prev => {
     const updated = prev.map(item => {
       if (item.id === id) {
-        const qtyNum = parseFloat(item.quantityQuoted) || 1;
-        const calc = calculateTieredPricing(newObmPrice, item.marketCost);
+        const qtyNum = parsePositiveQuantity(item.quantityQuoted, 1);
+        const safeObm = sanitizeNairaInput(newObmPrice);
+        const calc = calculateTieredPricing(safeObm, item.marketCost);
         return {
           ...item,
           obmSupplyPrice: calc.obmSupplyPrice,
@@ -991,7 +1000,8 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleUpdateQuoteItemMarketCost = (id: string, newMarketCost: number) => {
-  setQuoteItems(prev => prev.map(item => (item.id === id ? { ...item, marketCost: Math.max(0, newMarketCost) } : item)));
+  const safeCost = sanitizeNairaInput(newMarketCost);
+  setQuoteItems(prev => prev.map(item => (item.id === id ? { ...item, marketCost: safeCost } : item)));
   };
 
  const handleSendQuotationToCustomer = () => {
@@ -1022,11 +1032,16 @@ export const AdminDashboard: React.FC = () => {
  if (!orderForSubstitution) return;
 
  if (substitutionAction === 'refund') {
+ const safeRefund = sanitizeNairaInput(refundAmount, orderForSubstitution.total);
+ if (safeRefund <= 0) {
+ showToast('Enter a refund amount greater than ₦0.', 'warning');
+ return;
+ }
  processOrderRefund(
  orderForSubstitution.id,
- refundAmount,
+ safeRefund,
  substitutionNote || 'Item unavailable / quality adjustment refund',
- refundAmount >= orderForSubstitution.subtotal
+ safeRefund >= orderForSubstitution.subtotal
       );
     } else {
  updateOrderStatus(
@@ -2463,12 +2478,17 @@ export const AdminDashboard: React.FC = () => {
                   ) : (
                     <div className="space-y-3">
                       <div>
-                        <label className="block text-ink-secondary font-semibold mb-1">Refund Amount to Credit Customer (₦):</label>
+                        <label className="block text-ink-secondary font-semibold mb-1">
+                          Refund Amount to Credit Customer (₦) &middot; Max ₦{orderForSubstitution.total.toLocaleString()}:
+                        </label>
                         <input
- type="number"
- value={refundAmount}
- onChange={(e) => setRefundAmount(Number(e.target.value))}
- className="w-full p-2.5 rounded-xl border border-line-strong font-bold text-rose-700 text-base"
+ type="text"
+ inputMode="numeric"
+ placeholder="Enter refund amount"
+ value={formatPositiveInputValue(refundAmount)}
+ onKeyDown={blockInvalidMoneyKeys}
+ onChange={(e) => setRefundAmount(sanitizeNairaInput(e.target.value, orderForSubstitution.total))}
+ className="w-full p-2.5 rounded-xl border border-line-strong font-bold text-rose-700 text-base num"
  />
                       </div>
                       <div>
@@ -3444,9 +3464,12 @@ export const AdminDashboard: React.FC = () => {
                                   Market Cost (₦)
                                 </label>
                                 <input
-                                  type="number"
-                                  value={mktUnit}
-                                  onChange={(e) => handleUpdateQuoteItemMarketCost(item.id, Number(e.target.value))}
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="e.g. 2600"
+                                  value={formatPositiveInputValue(mktUnit)}
+                                  onKeyDown={blockInvalidMoneyKeys}
+                                  onChange={(e) => handleUpdateQuoteItemMarketCost(item.id, sanitizeNairaInput(e.target.value))}
                                   className="w-full p-1.5 border border-line rounded-lg bg-surface text-right font-medium text-ink num"
                                 />
                               </div>
@@ -3455,9 +3478,12 @@ export const AdminDashboard: React.FC = () => {
                                   OBM Price (₦)
                                 </label>
                                 <input
-                                  type="number"
-                                  value={obmUnit}
-                                  onChange={(e) => handleUpdateQuoteItemObmPrice(item.id, Number(e.target.value))}
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="e.g. 3000"
+                                  value={formatPositiveInputValue(obmUnit)}
+                                  onKeyDown={blockInvalidMoneyKeys}
+                                  onChange={(e) => handleUpdateQuoteItemObmPrice(item.id, sanitizeNairaInput(e.target.value))}
                                   className="w-full p-1.5 border border-line-strong rounded-lg bg-surface text-right font-semibold text-ink num"
                                 />
                               </div>
@@ -3466,9 +3492,12 @@ export const AdminDashboard: React.FC = () => {
                                   Buyer Unit Price (₦)
                                 </label>
                                 <input
-                                  type="number"
-                                  value={item.unitPrice}
-                                  onChange={(e) => handleUpdateQuoteItemPrice(item.id, Number(e.target.value))}
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="e.g. 3450"
+                                  value={formatPositiveInputValue(item.unitPrice)}
+                                  onKeyDown={blockInvalidMoneyKeys}
+                                  onChange={(e) => handleUpdateQuoteItemPrice(item.id, sanitizeNairaInput(e.target.value))}
                                   className="w-full p-1.5 border border-brand/40 rounded-lg bg-surface text-right font-bold text-brand num"
                                 />
                               </div>
@@ -3512,9 +3541,12 @@ export const AdminDashboard: React.FC = () => {
                               Stand-Alone Delivery — Bolt / inDrive for {activeRequestForQuoting.district} (₦):
                             </label>
                             <input
-                              type="number"
-                              value={quoteDeliveryFee}
-                              onChange={(e) => setQuoteDeliveryFee(Number(e.target.value))}
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="Enter delivery fare"
+                              value={formatPositiveInputValue(quoteDeliveryFee)}
+                              onKeyDown={blockInvalidMoneyKeys}
+                              onChange={(e) => setQuoteDeliveryFee(sanitizeNairaInput(e.target.value))}
                               className="w-full p-2.5 rounded-xl border border-line-strong font-bold text-ink num"
                             />
                             <p className="text-[10px] text-ink-muted mt-1">
@@ -4393,11 +4425,14 @@ export const AdminDashboard: React.FC = () => {
                                   Market Cost (₦)
                                 </label>
                                 <input
-                                  type="number"
-                                  value={mktBase}
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="e.g. 2600"
+                                  value={formatPositiveInputValue(mktBase)}
+                                  onKeyDown={blockInvalidMoneyKeys}
                                   onChange={(e) => {
                                     const updated = [...foodDraft.variants];
-                                    updated[idx] = { ...v, marketPurchaseEstCost: Number(e.target.value) };
+                                    updated[idx] = { ...v, marketPurchaseEstCost: sanitizeNairaInput(e.target.value) };
                                     setFoodDraft({ ...foodDraft, variants: updated });
                                   }}
                                   className="w-full p-2 rounded-lg border border-line-strong bg-white num"
@@ -4408,10 +4443,13 @@ export const AdminDashboard: React.FC = () => {
                                   OBM Price (₦)
                                 </label>
                                 <input
-                                  type="number"
-                                  value={obmBase}
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="e.g. 3000"
+                                  value={formatPositiveInputValue(obmBase)}
+                                  onKeyDown={blockInvalidMoneyKeys}
                                   onChange={(e) => {
-                                    const nextObm = Math.max(0, Number(e.target.value) || 0);
+                                    const nextObm = sanitizeNairaInput(e.target.value);
                                     const calc = calculateTieredPricing(nextObm, mktBase);
                                     const updated = [...foodDraft.variants];
                                     updated[idx] = {
@@ -4430,10 +4468,13 @@ export const AdminDashboard: React.FC = () => {
                                   Buyer Price (₦) *
                                 </label>
                                 <input
-                                  type="number"
-                                  value={v.price}
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="e.g. 3450"
+                                  value={formatPositiveInputValue(v.price)}
+                                  onKeyDown={blockInvalidMoneyKeys}
                                   onChange={(e) => {
-                                    const nextPrice = Math.max(0, Number(e.target.value) || 0);
+                                    const nextPrice = sanitizeNairaInput(e.target.value);
                                     const updated = [...foodDraft.variants];
                                     updated[idx] = {
                                       ...v,
@@ -5071,10 +5112,13 @@ export const AdminDashboard: React.FC = () => {
                   <div>
                     <label className="block text-ink-secondary mb-1 font-semibold">Rider Payout Fee (₦)</label>
                     <input
- type="number"
- value={riderFeePaidInput}
- onChange={(e) => setRiderFeePaidInput(Number(e.target.value))}
- className="w-full p-2.5 rounded-xl border border-line-strong font-bold"
+ type="text"
+ inputMode="numeric"
+ placeholder="Enter driver fare"
+ value={formatPositiveInputValue(riderFeePaidInput)}
+ onKeyDown={blockInvalidMoneyKeys}
+ onChange={(e) => setRiderFeePaidInput(sanitizeNairaInput(e.target.value))}
+ className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
  />
                     <span className="text-[10px] text-ink-muted mt-0.5 block">
  Customer paid ₦{selectedAdminOrder.deliveryFee.toLocaleString()} (Spread: ₦{(selectedAdminOrder.deliveryFee - riderFeePaidInput).toLocaleString()})
@@ -5112,18 +5156,24 @@ export const AdminDashboard: React.FC = () => {
                   <div>
                     <label className="block text-ink-secondary mb-1 font-semibold">OBM Market Cost (₦):</label>
                     <input
-                      type="number"
-                      value={marketCostInput}
-                      onChange={(e) => setMarketCostInput(Number(e.target.value))}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Enter market cost"
+                      value={formatPositiveInputValue(marketCostInput)}
+                      onKeyDown={blockInvalidMoneyKeys}
+                      onChange={(e) => setMarketCostInput(sanitizeNairaInput(e.target.value))}
                       className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
                     />
                   </div>
                   <div>
                     <label className="block text-ink-secondary mb-1 font-semibold">Packaging Expenses (₦):</label>
                     <input
-                      type="number"
-                      value={packagingCostInput}
-                      onChange={(e) => setPackagingCostInput(Number(e.target.value))}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Optional"
+                      value={formatPositiveInputValue(packagingCostInput)}
+                      onKeyDown={blockInvalidMoneyKeys}
+                      onChange={(e) => setPackagingCostInput(sanitizeNairaInput(e.target.value))}
                       className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
                     />
                   </div>

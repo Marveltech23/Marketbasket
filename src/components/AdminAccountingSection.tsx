@@ -14,6 +14,12 @@ import {
   generateAccountingCsv,
   type OrderAccountingBreakdown,
 } from '../lib/pricingTiers';
+import {
+  blockInvalidMoneyKeys,
+  formatPositiveInputValue,
+  sanitizeNairaInput,
+  sanitizePlainText,
+} from '../lib/securityUtils';
 import { Badge, Button, Card, Input, Select } from './ui';
 import {
   Calculator,
@@ -199,7 +205,7 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
       riderDeliveryFeePaid: Math.max(0, Math.round(editDriverPaid)),
       customerDeliveryFeeCollected: editingOrder.deliveryCollected,
       marvabSettlementStatus: editSettlementStatus,
-      marvabSettlementRef: editSettlementRef.trim() || undefined,
+      marvabSettlementRef: sanitizePlainText(editSettlementRef, 120) || undefined,
       marvabSettledAt:
         editSettlementStatus === 'settled'
           ? editingOrder.marvabSettledAt || new Date().toISOString()
@@ -210,8 +216,10 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
 
   const handleBatchLogTransfer = () => {
     if (unsettledOrders.length === 0) return;
-    if (!transferRefInput.trim()) {
-      onNotify('Enter the Moniepoint transfer reference before logging the transfer.', 'warning');
+    const cleanRef = sanitizePlainText(transferRefInput, 120);
+    const cleanNote = sanitizePlainText(transferNoteInput, 400);
+    if (cleanRef.length < 3) {
+      onNotify('Enter a valid Moniepoint transfer reference (at least 3 characters).', 'warning');
       return;
     }
 
@@ -230,15 +238,15 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
         riderDeliveryFeePaid: row.deliveryDriverPaid,
         customerDeliveryFeeCollected: row.deliveryCollected,
         marvabSettlementStatus: nextStatus,
-        marvabSettlementRef: transferRefInput.trim(),
+        marvabSettlementRef: cleanRef,
         marvabSettledAt: nextStatus === 'settled' ? nowIso : undefined,
-        internalStaffNotes: transferNoteInput.trim() || undefined,
+        internalStaffNotes: cleanNote || undefined,
       });
     }
 
     onNotify(
       nextStatus === 'settled'
-        ? `Confirmed ₦${totalPendingToMarvab.toLocaleString()} settled across ${unsettledOrders.length} orders (Ref: ${transferRefInput.trim()}).`
+        ? `Confirmed ₦${totalPendingToMarvab.toLocaleString()} settled across ${unsettledOrders.length} orders (Ref: ${cleanRef}).`
         : `Logged Moniepoint transfer of ₦${totalPendingToMarvab.toLocaleString()} across ${unsettledOrders.length} orders for Marvab Lead confirmation.`,
       'success'
     );
@@ -473,9 +481,12 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                 Market Stall Cost (₦)
               </label>
               <Input
-                type="number"
-                value={calcMarketCost}
-                onChange={(e) => setCalcMarketCost(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                placeholder="e.g. 2600"
+                value={formatPositiveInputValue(calcMarketCost)}
+                onKeyDown={blockInvalidMoneyKeys}
+                onChange={(e) => setCalcMarketCost(sanitizeNairaInput(e.target.value))}
               />
             </div>
             <div className="md:col-span-3">
@@ -483,9 +494,12 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                 OBM Shopper Price (₦)
               </label>
               <Input
-                type="number"
-                value={calcObmPrice}
-                onChange={(e) => setCalcObmPrice(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                placeholder="e.g. 3000"
+                value={formatPositiveInputValue(calcObmPrice)}
+                onKeyDown={blockInvalidMoneyKeys}
+                onChange={(e) => setCalcObmPrice(sanitizeNairaInput(e.target.value))}
               />
             </div>
             <div className="md:col-span-6 grid grid-cols-3 gap-3 bg-surface p-3 rounded-control border border-line">
@@ -808,9 +822,12 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                   OBM Market Stall Cost (₦)
                 </label>
                 <Input
-                  type="number"
-                  value={editMarketCost}
-                  onChange={(e) => setEditMarketCost(Number(e.target.value))}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Enter amount"
+                  value={formatPositiveInputValue(editMarketCost)}
+                  onKeyDown={blockInvalidMoneyKeys}
+                  onChange={(e) => setEditMarketCost(sanitizeNairaInput(e.target.value))}
                 />
               </div>
               <div>
@@ -818,9 +835,12 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                   Packaging Cost (₦)
                 </label>
                 <Input
-                  type="number"
-                  value={editPackaging}
-                  onChange={(e) => setEditPackaging(Number(e.target.value))}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Optional"
+                  value={formatPositiveInputValue(editPackaging)}
+                  onKeyDown={blockInvalidMoneyKeys}
+                  onChange={(e) => setEditPackaging(sanitizeNairaInput(e.target.value))}
                 />
               </div>
               <div>
@@ -828,10 +848,13 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                   OBM Supply Total (₦)
                 </label>
                 <Input
-                  type="number"
-                  value={editObmSupplyTotal}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Enter amount"
+                  value={formatPositiveInputValue(editObmSupplyTotal)}
+                  onKeyDown={blockInvalidMoneyKeys}
                   onChange={(e) => {
-                    const nextObm = Math.max(0, Math.min(editingOrder.foodSubtotal, Number(e.target.value) || 0));
+                    const nextObm = sanitizeNairaInput(e.target.value, editingOrder.foodSubtotal);
                     setEditObmSupplyTotal(nextObm);
                     setEditMarvabEarnings(Math.max(0, editingOrder.foodSubtotal - nextObm));
                   }}
@@ -842,10 +865,13 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                   Marvab Earning (₦)
                 </label>
                 <Input
-                  type="number"
-                  value={editMarvabEarnings}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Enter amount"
+                  value={formatPositiveInputValue(editMarvabEarnings)}
+                  onKeyDown={blockInvalidMoneyKeys}
                   onChange={(e) => {
-                    const nextMarvab = Math.max(0, Math.min(editingOrder.foodSubtotal, Number(e.target.value) || 0));
+                    const nextMarvab = sanitizeNairaInput(e.target.value, editingOrder.foodSubtotal);
                     setEditMarvabEarnings(nextMarvab);
                     setEditObmSupplyTotal(Math.max(0, editingOrder.foodSubtotal - nextMarvab));
                   }}
@@ -879,9 +905,12 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
                     Actual Driver Fare Paid (₦)
                   </label>
                   <Input
-                    type="number"
-                    value={editDriverPaid}
-                    onChange={(e) => setEditDriverPaid(Number(e.target.value))}
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Enter driver fare"
+                    value={formatPositiveInputValue(editDriverPaid)}
+                    onKeyDown={blockInvalidMoneyKeys}
+                    onChange={(e) => setEditDriverPaid(sanitizeNairaInput(e.target.value))}
                   />
                 </div>
               </div>

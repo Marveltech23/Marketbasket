@@ -14,49 +14,113 @@ import {
   KeyRound,
 } from 'lucide-react';
 
+const LOCKOUT_STORAGE_KEY = 'mb_admin_auth_throttle_v1';
+
+interface LockoutState {
+  failedAttempts: number;
+  lockoutStage: number;
+  lockoutUntil: number;
+}
+
+const readLockoutState = (): LockoutState => {
+  try {
+    const raw = localStorage.getItem(LOCKOUT_STORAGE_KEY);
+    if (!raw) return { failedAttempts: 0, lockoutStage: 0, lockoutUntil: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      failedAttempts: Number(parsed?.failedAttempts) || 0,
+      lockoutStage: Number(parsed?.lockoutStage) || 0,
+      lockoutUntil: Number(parsed?.lockoutUntil) || 0,
+    };
+  } catch {
+    return { failedAttempts: 0, lockoutStage: 0, lockoutUntil: 0 };
+  }
+};
+
+const writeLockoutState = (state: LockoutState) => {
+  try {
+    localStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* ignore storage quota errors */
+  }
+};
+
 export const AdminLoginGate: React.FC = () => {
   const { loginAdmin, exitAdminToStorefront } = useApp();
+
+  const initialLock = readLockoutState();
+  const initialRemaining =
+    initialLock.lockoutUntil > Date.now()
+      ? Math.ceil((initialLock.lockoutUntil - Date.now()) / 1000)
+      : 0;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [failedAttempts, setFailedAttempts] = useState(0);
-  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    initialRemaining > 0
+      ? `Too many failed sign-in attempts. Please wait ${initialRemaining}s before trying again.`
+      : null
+  );
+  const [failedAttempts, setFailedAttempts] = useState(initialLock.failedAttempts);
+  const [lockoutStage, setLockoutStage] = useState(initialLock.lockoutStage);
+  const [lockoutSeconds, setLockoutSeconds] = useState(initialRemaining);
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
     const timer = setInterval(() => {
-      setLockoutSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+      const current = readLockoutState();
+      const remaining =
+        current.lockoutUntil > Date.now()
+          ? Math.ceil((current.lockoutUntil - Date.now()) / 1000)
+          : 0;
+      setLockoutSeconds(remaining);
     }, 1000);
     return () => clearInterval(timer);
   }, [lockoutSeconds]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (lockoutSeconds > 0 || isSubmitting) return;
+    const persisted = readLockoutState();
+    if (persisted.lockoutUntil > Date.now() || lockoutSeconds > 0 || isSubmitting) {
+      const rem = Math.max(1, Math.ceil((persisted.lockoutUntil - Date.now()) / 1000));
+      setLockoutSeconds(rem);
+      return;
+    }
 
     setErrorMessage(null);
     setIsSubmitting(true);
 
-    const res = await loginAdmin(email, password);
+    const res = await loginAdmin(email.trim(), password);
     setIsSubmitting(false);
 
-    if (!res.ok) {
-      const nextAttempts = failedAttempts + 1;
-      setFailedAttempts(nextAttempts);
-      if (nextAttempts >= 5) {
-        setLockoutSeconds(30);
-        setFailedAttempts(0);
-        setErrorMessage(
-          'Too many failed sign-in attempts. Please wait 30 seconds before trying again.'
-        );
-      } else {
-        setErrorMessage(res.error || 'Invalid staff credentials.');
-      }
-      setPassword('');
+    if (res.ok) {
+      writeLockoutState({ failedAttempts: 0, lockoutStage: 0, lockoutUntil: 0 });
+      setFailedAttempts(0);
+      setLockoutStage(0);
+      setLockoutSeconds(0);
+      return;
     }
+
+    const nextAttempts = failedAttempts + 1;
+    if (nextAttempts >= 5) {
+      const nextStage = Math.min(lockoutStage + 1, 3);
+      const durationSec = nextStage === 1 ? 30 : nextStage === 2 ? 120 : 300;
+      const lockoutUntil = Date.now() + durationSec * 1000;
+      writeLockoutState({ failedAttempts: 0, lockoutStage: nextStage, lockoutUntil });
+      setFailedAttempts(0);
+      setLockoutStage(nextStage);
+      setLockoutSeconds(durationSec);
+      setErrorMessage(
+        `Too many failed sign-in attempts. Please wait ${durationSec} seconds before trying again.`
+      );
+    } else {
+      writeLockoutState({ failedAttempts: nextAttempts, lockoutStage, lockoutUntil: 0 });
+      setFailedAttempts(nextAttempts);
+      setErrorMessage(res.error || 'Invalid staff credentials.');
+    }
+    setPassword('');
   };
 
   const supabaseConnected = isSupabaseLive();

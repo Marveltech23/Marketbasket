@@ -1,4 +1,5 @@
 import type { DeliveryProvider, MarvabSettlementStatus, Order, Product } from '../types';
+import { parsePositiveQuantity, sanitizeCsvCell } from './securityUtils';
 
 export interface PricingTier {
   id: string;
@@ -174,7 +175,7 @@ export function applyCustomListPricingMode<
 
   if (mode === 'per_item') {
     return items.map((item) => {
-      const qty = Math.max(0.01, parseFloat(item.quantityQuoted) || 1);
+      const qty = parsePositiveQuantity(item.quantityQuoted, 1);
       const baseObmUnit =
         item.obmSupplyPrice && item.obmSupplyPrice > 0
           ? item.obmSupplyPrice
@@ -192,7 +193,7 @@ export function applyCustomListPricingMode<
 
   // Whole-list bulk tier: determine single tier from total OBM supply subtotal
   const totalObmSubtotal = items.reduce((sum, item) => {
-    const qty = Math.max(0.01, parseFloat(item.quantityQuoted) || 1);
+    const qty = parsePositiveQuantity(item.quantityQuoted, 1);
     const baseObmUnit =
       item.obmSupplyPrice && item.obmSupplyPrice > 0
         ? item.obmSupplyPrice
@@ -203,7 +204,7 @@ export function applyCustomListPricingMode<
   const wholeTier = getTierForSupplyPrice(totalObmSubtotal);
 
   return items.map((item) => {
-    const qty = Math.max(0.01, parseFloat(item.quantityQuoted) || 1);
+    const qty = parsePositiveQuantity(item.quantityQuoted, 1);
     const baseObmUnit =
       item.obmSupplyPrice && item.obmSupplyPrice > 0
         ? item.obmSupplyPrice
@@ -399,14 +400,6 @@ export function generateAccountingCsv(rows: OrderAccountingBreakdown[]): string 
     'Moniepoint Transfer Ref',
   ];
 
-  const escapeCsv = (val: string | number | undefined) => {
-    const str = String(val ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
   const lines = rows.map((r) =>
     [
       r.orderNumber,
@@ -427,9 +420,9 @@ export function generateAccountingCsv(rows: OrderAccountingBreakdown[]): string 
       r.marvabSettlementStatus,
       r.marvabSettlementRef || '',
     ]
-      .map(escapeCsv)
+      .map((val) => sanitizeCsvCell(val))
       .join(',')
   );
 
-  return [headers.join(','), ...lines].join('\n');
+  return [headers.map((h) => sanitizeCsvCell(h)).join(','), ...lines].join('\n');
 }

@@ -609,17 +609,39 @@ export const supabaseService = {
     folder: 'products' | 'categories' | 'custom-lists' = 'products'
   ): Promise<{ ok: boolean; url?: string; randomFilename?: string; error?: string }> {
     try {
-      // Food & category cards stay crisp at 640px WebP (~18-25 KB); handwritten paper lists keep 900px for legibility
-      const maxDim = folder === 'custom-lists' ? 900 : 640;
-      const quality = 0.72;
-      const inspected = await inspectAndSanitizeImageFile(file, maxDim, quality);
+      // Customer handwritten list photos NEVER upload to public buckets (prevents public listing/PII leaks).
+      // Encode once cleanly to compact 640px WebP/JPEG (auto-stepping down to 480px if > 260 KB) and hard-cap <= 320 KB.
+      if (folder === 'custom-lists') {
+        let inspected = await inspectAndSanitizeImageFile(file, 640, 0.68);
+        if (!inspected.ok || !inspected.dataUrl || !inspected.randomFilename) {
+          return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
+        }
+        if (inspected.dataUrl.length > 260_000) {
+          inspected = await inspectAndSanitizeImageFile(file, 480, 0.55);
+          if (!inspected.ok || !inspected.dataUrl || !inspected.randomFilename) {
+            return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
+          }
+        }
+        if (inspected.dataUrl.length > 320_000) {
+          return {
+            ok: false,
+            error: 'Image is too complex/large after compression. Please upload a clearer, smaller photo.',
+          };
+        }
+        return {
+          ok: true,
+          url: inspected.dataUrl,
+          randomFilename: inspected.randomFilename,
+        };
+      }
+
+      // Staff catalogue & category uploads stay crisp at 640px WebP (~18-45 KB) on public CDN `catalog-images` bucket.
+      const inspected = await inspectAndSanitizeImageFile(file, 640, 0.72);
       if (!inspected.ok || !inspected.dataUrl || !inspected.blob || !inspected.randomFilename) {
         return { ok: false, error: inspected.error || 'File rejected by security inspection.' };
       }
 
-      // Staff catalogue uploads go to public CDN `catalog-images` bucket.
-      // Customer handwritten list photos NEVER upload to public buckets (prevents public listing/PII leaks).
-      if (folder !== 'custom-lists' && this.isConnected() && supabase) {
+      if (this.isConnected() && supabase) {
         try {
           const randomPath = `${folder}/${inspected.randomFilename}`;
           const { error: uploadErr } = await supabase.storage

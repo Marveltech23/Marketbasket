@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { getSupportWhatsAppHref } from '../lib/businessConfig';
+import { sanitizeQuantityInput } from '../lib/securityUtils';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
 import {
   Badge,
@@ -1448,7 +1449,7 @@ export const AccountPage: React.FC = () => {
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.name}>
-                      {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
+                      {d.name} ({d.zone} &middot; {d.estimatedHours})
                     </option>
                   ))}
                 </Select>
@@ -1580,13 +1581,14 @@ export const AccountPage: React.FC = () => {
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         <Input
                           type="text"
+                          inputMode="decimal"
                           required
-                          maxLength={40}
+                          maxLength={10}
                           value={item.quantity}
                           onChange={(e) =>
                             setEditListItems((prev) =>
                               prev.map((it, i) =>
-                                i === idx ? { ...it, quantity: e.target.value } : it
+                                i === idx ? { ...it, quantity: sanitizeQuantityInput(e.target.value) } : it
                               )
                             )
                           }
@@ -1636,7 +1638,7 @@ export const AccountPage: React.FC = () => {
                   >
                     {districts.map((d) => (
                       <option key={d.id} value={d.name}>
-                        {d.name} (₦{d.deliveryFee.toLocaleString()})
+                        {d.name} ({d.zone})
                       </option>
                     ))}
                   </Select>

@@ -226,10 +226,10 @@ export const ContactPage: React.FC = () => {
             <div className="pt-8 border-t border-line space-y-3">
               <div className="flex items-center gap-2 text-ink font-semibold text-[18px] tracking-[-0.02em]">
                 <Truck className="w-4 h-4 text-brand shrink-0" strokeWidth={1.75} />
-                <span>Abuja Delivery Zones &amp; Dispatch Fees</span>
+                <span>Abuja Delivery Coverage Zones</span>
               </div>
               <p className="text-[14px] text-ink-muted">
-                Flat zone-based dispatch fees across Abuja FCT:
+                We deliver across Abuja FCT via dedicated dispatch (custom fare confirmed per order):
               </p>
 
               <Card className="max-h-72 overflow-y-auto divide-y divide-line">
@@ -241,8 +241,8 @@ export const ContactPage: React.FC = () => {
                         {d.zone} &middot; {d.estimatedHours}
                       </span>
                     </div>
-                    <span className="text-[14px] font-semibold text-ink num shrink-0">
-                      ₦{d.deliveryFee.toLocaleString()}
+                    <span className="text-[12px] font-medium text-ink-secondary shrink-0">
+                      Custom fare
                     </span>
                   </div>
                 ))}

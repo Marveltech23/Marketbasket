@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { uploadCatalogImage } from '../services/supabaseService';
 import { inferAbujaDistrictFromText } from '../lib/abujaLocation';
+import { sanitizeQuantityInput } from '../lib/securityUtils';
 import { Badge, Button, Card, FieldLabel, Input, Select, Textarea } from './ui';
 import {
   ClipboardList,
@@ -46,6 +47,7 @@ export const CustomShoppingListPage: React.FC = () => {
   const [additionalInstructions, setAdditionalInstructions] = useState(
     customerProfile?.deliveryInstructions || ''
   );
+  const [locationConfirmed, setLocationConfirmed] = useState<boolean>(false);
   const [attachedPhotoName, setAttachedPhotoName] = useState<string | null>(null);
   const [attachedPhotoUrl, setAttachedPhotoUrl] = useState<string | null>(null);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
@@ -188,10 +190,11 @@ export const CustomShoppingListPage: React.FC = () => {
       return;
     }
 
+    const positiveQtyPattern = /^(?:[1-9][0-9]*(?:\.[0-9]{1,2})?|0?\.[1-9][0-9]?|[1-9][0-9]*\/[1-9][0-9]*)$/;
     for (const item of validItems) {
-      if (!/^[1-9][0-9]*$/.test(item.quantity.trim())) {
+      if (!positiveQtyPattern.test(item.quantity.trim())) {
         showToast(
-          `Quantity for "${item.foodstuffName}" must be a whole number of at least 1`,
+          `Quantity for "${item.foodstuffName}" must be a positive number (e.g. 1, 2, 1.5, or 1/2)`,
           'error'
         );
         return;
@@ -383,10 +386,12 @@ export const CustomShoppingListPage: React.FC = () => {
                         <FieldLabel>Quantity *</FieldLabel>
                         <Input
                           type="text"
+                          inputMode="decimal"
                           required
+                          maxLength={10}
                           value={row.quantity}
-                          onChange={(e) => updateRow(row.id, 'quantity', e.target.value)}
-                          placeholder="e.g. 3, 1/2"
+                          onChange={(e) => updateRow(row.id, 'quantity', sanitizeQuantityInput(e.target.value))}
+                          placeholder="e.g. 2 or 1/2"
                           className="text-center font-medium num"
                         />
                       </div>
@@ -603,7 +608,7 @@ export const CustomShoppingListPage: React.FC = () => {
                   >
                     {districts.map((d) => (
                       <option key={d.id} value={d.name}>
-                        {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
+                        {d.name} ({d.zone} &middot; {d.estimatedHours})
                       </option>
                     ))}
                   </Select>
@@ -627,6 +632,23 @@ export const CustomShoppingListPage: React.FC = () => {
                     }}
                     placeholder="e.g. House 12, 4th Avenue, Gwarinpa"
                   />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="flex items-start gap-2.5 p-3 rounded-control bg-subtle border border-line cursor-pointer text-[13px] text-ink">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={locationConfirmed}
+                      onChange={(e) => setLocationConfirmed(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 accent-brand shrink-0"
+                    />
+                    <span>
+                      I confirm my Abuja delivery location is{' '}
+                      <strong className="font-semibold">{district}</strong> and the street address
+                      above is accurate (custom dispatch fare will be included on my quotation).
+                    </span>
+                  </label>
                 </div>
 
                 <div className="sm:col-span-2">

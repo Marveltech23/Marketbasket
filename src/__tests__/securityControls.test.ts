@@ -9,7 +9,15 @@ import {
   generateSecureId,
   isSafeCustomListPhotoUrl,
   isSafeHttpUrl,
+  sanitizeNairaInput,
+  formatPositiveInputValue,
+  blockInvalidMoneyKeys,
+  sanitizeQuantityInput,
+  parsePositiveQuantity,
+  sanitizePlainText,
+  MAX_SAFE_NAIRA,
 } from '../lib/securityUtils';
+import { calculateOrderAccounting, generateAccountingCsv } from '../lib/pricingTiers';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { normalizeNigerianPhoneForWhatsApp } from '../lib/businessConfig';
 import { generateErrorId, inferErrorSeverity } from '../lib/errorHandler';
@@ -167,5 +175,80 @@ describe('Paystack Webhook HMAC-SHA512 Constant-Time Verification Logic (C1)', (
     expect(await computeHmacHex(body, secret)).toBe(validSig);
     expect(await computeHmacHex(tamperedBody, secret)).not.toBe(validSig);
     expect(wrongSecretSig).not.toBe(validSig);
+  });
+});
+
+describe('Positive Figure, Overflow & Accounting CSV Injection Defense', () => {
+  it('blocks negative numbers, sticky leading zeros, scientific notation, and integer overflow in Naira inputs', () => {
+    expect(sanitizeNairaInput('-1')).toBe(1); // minus stripped; keydown prevents '-'
+    expect(sanitizeNairaInput('-5000')).toBe(5000);
+    expect(sanitizeNairaInput('0')).toBe(0);
+    expect(sanitizeNairaInput('0003000')).toBe(3000);
+    expect(sanitizeNairaInput('1e9')).toBe(19);
+    expect(sanitizeNairaInput('999999999999')).toBe(MAX_SAFE_NAIRA);
+    expect(sanitizeNairaInput('NaN')).toBe(0);
+    expect(sanitizeNairaInput('<script>alert(1)</script>')).toBe(1);
+
+    // Display formatter NEVER shows sticky "0" or negative values
+    expect(formatPositiveInputValue(0)).toBe('');
+    expect(formatPositiveInputValue(-1)).toBe('');
+    expect(formatPositiveInputValue(-500)).toBe('');
+    expect(formatPositiveInputValue(NaN)).toBe('');
+    expect(formatPositiveInputValue(3500)).toBe('3500');
+  });
+
+  it('blocks invalid keys (-, +, e, E, ., ,) via blockInvalidMoneyKeys', () => {
+    for (const badKey of ['-', '+', 'e', 'E', '.', ',']) {
+      let prevented = false;
+      blockInvalidMoneyKeys({ key: badKey, preventDefault: () => { prevented = true; } });
+      expect(prevented).toBe(true);
+    }
+    let digitPrevented = false;
+    blockInvalidMoneyKeys({ key: '5', preventDefault: () => { digitPrevented = true; } });
+    expect(digitPrevented).toBe(false);
+  });
+
+  it('sanitizes quantities so custom lists never allow -1, 0, or script payloads', () => {
+    expect(sanitizeQuantityInput('-1')).toBe('1');
+    expect(sanitizeQuantityInput('0')).toBe('');
+    expect(sanitizeQuantityInput('03')).toBe('3');
+    expect(sanitizeQuantityInput('1/2')).toBe('1/2');
+    expect(sanitizeQuantityInput('1.5')).toBe('1.5');
+    expect(sanitizeQuantityInput('<script>2</script>')).toBe('2');
+
+    expect(parsePositiveQuantity('-5', 1)).toBe(1);
+    expect(parsePositiveQuantity('0', 1)).toBe(1);
+    expect(parsePositiveQuantity('1/2', 1)).toBe(0.5);
+    expect(parsePositiveQuantity('2.5 paint bucket', 1)).toBe(2.5);
+    expect(parsePositiveQuantity('999999', 1)).toBe(1000);
+  });
+
+  it('neutralizes Excel/Sheets CSV formula injection inside generateAccountingCsv and strips control bytes', () => {
+    const evilOrder = {
+      id: 'ord-evil-1',
+      orderNumber: 'MB-ABJ-EVIL',
+      createdAt: '2026-12-17T00:00:00Z',
+      customer: {
+        name: '=CMD|\' /C calc\'!A0',
+        phone: '+2348030000000',
+        email: 'evil@example.com',
+        address: 'Wuse 2',
+        district: '@SUM(1,1)',
+      },
+      items: [
+        { id: 'i1', productName: 'Yam', variantName: '1 Tuber', unit: 'tuber', unitPrice: 3450, quantity: 1, subtotal: 3450 },
+      ],
+      subtotal: 3450,
+      deliveryFee: 1500,
+      total: 4950,
+      paymentStatus: 'paid' as const,
+      paymentMethod: 'paystack_transfer' as const,
+      orderStatus: 'delivered' as const,
+      statusHistory: [],
+    };
+    const csv = generateAccountingCsv([calculateOrderAccounting(evilOrder)]);
+    expect(csv).toContain(`"'=CMD|' /C calc'!A0"`);
+    expect(csv).toContain(`"'@SUM(1,1)"`);
+    expect(sanitizePlainText('MNFY\u0000-123\u0007', 20)).toBe('MNFY-123');
   });
 });

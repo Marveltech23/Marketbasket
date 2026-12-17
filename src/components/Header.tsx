@@ -21,6 +21,7 @@ import {
   MessageCircle,
   LocateFixed,
   Loader2,
+  Check,
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -49,7 +50,24 @@ export const Header: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
+  const [isLocationConfirmed, setIsLocationConfirmed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('mb_location_confirmed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const districtPickerRef = useRef<HTMLDivElement>(null);
+
+  const confirmSelectedLocation = () => {
+    setIsLocationConfirmed(true);
+    try {
+      sessionStorage.setItem('mb_location_confirmed_v1', '1');
+    } catch {
+      /* ignore */
+    }
+    setIsDistrictPickerOpen(false);
+  };
 
   useEffect(() => {
     if (!isDistrictPickerOpen && !showSearchInput && !isMobileMenuOpen) return;
@@ -128,21 +146,31 @@ export const Header: React.FC = () => {
                 aria-expanded={isDistrictPickerOpen}
                 aria-haspopup="listbox"
                 className="inline-flex items-center gap-2 h-8 px-3 rounded-control text-[12px] font-medium text-ink-secondary hover:text-ink hover:bg-canvas border border-line bg-surface transition-colors whitespace-nowrap"
-                title={`Delivering to ${selectedDistrict.name} (₦${selectedDistrict.deliveryFee.toLocaleString()}) — Click to change or auto-detect district`}
+                title={`Delivery location: ${selectedDistrict.name} — Click to confirm or change Abuja location`}
               >
                 {isDetectingLocation ? (
                   <Loader2 className="w-3.5 h-3.5 text-brand animate-spin shrink-0" strokeWidth={1.75} />
                 ) : (
                   <MapPin className="w-3.5 h-3.5 text-brand shrink-0" strokeWidth={1.75} />
                 )}
-                <span className="text-ink-muted hidden xl:inline">Delivering to</span>
+                <span className="text-ink-muted hidden xl:inline">
+                  {isLocationConfirmed ? 'Delivering to' : 'Confirm location:'}
+                </span>
                 <span className="font-semibold text-ink max-w-[140px] truncate">
                   {isDetectingLocation ? 'Locating...' : selectedDistrict.name}
                 </span>
-                {districtSource === 'gps' && !isDetectingLocation && (
+                {!isDetectingLocation && (
                   <span
-                    className="w-1.5 h-1.5 rounded-full bg-status-success shrink-0"
-                    title="Auto-detected from your location"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isLocationConfirmed || districtSource === 'gps'
+                        ? 'bg-status-success'
+                        : 'bg-status-warning'
+                    }`}
+                    title={
+                      isLocationConfirmed || districtSource === 'gps'
+                        ? 'Delivery location confirmed'
+                        : 'Please confirm your Abuja delivery location'
+                    }
                   />
                 )}
                 <ChevronDown
@@ -158,8 +186,10 @@ export const Header: React.FC = () => {
                   <div className="px-3 py-2.5 border-b border-line mb-1.5 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-[13px] font-semibold text-ink">Abuja Delivery District</p>
-                        <p className="text-[12px] text-ink-muted">Transparent zone-based dispatch rates</p>
+                        <p className="text-[13px] font-semibold text-ink">Confirm Abuja Location</p>
+                        <p className="text-[12px] text-ink-muted">
+                          Select your area &middot; dispatch fare is custom-quoted per order
+                        </p>
                       </div>
                       {districtSource === 'gps' && <Badge tone="success">Auto</Badge>}
                     </div>
@@ -169,7 +199,7 @@ export const Header: React.FC = () => {
                       disabled={isDetectingLocation}
                       onClick={async () => {
                         const detected = await detectLocationDistrict(false);
-                        if (detected) setIsDistrictPickerOpen(false);
+                        if (detected) confirmSelectedLocation();
                       }}
                       className="w-full"
                     >
@@ -183,16 +213,16 @@ export const Header: React.FC = () => {
                       </span>
                     </Button>
                   </div>
-                  <div className="max-h-60 overflow-y-auto divide-y divide-line/60">
+                  <div className="max-h-56 overflow-y-auto divide-y divide-line/60">
                     {districts.map((d) => (
                       <button
                         key={d.id}
                         type="button"
                         onClick={() => {
                           setSelectedDistrict(d);
-                          setIsDistrictPickerOpen(false);
+                          confirmSelectedLocation();
                         }}
-                        className={`w-full text-left px-3 py-2.5 text-[13px] flex items-center justify-between rounded-control transition-colors ${
+                        className={`w-full text-left px-3 py-2.5 text-[13px] flex items-center justify-between gap-2 rounded-control transition-colors ${
                           selectedDistrict.id === d.id
                             ? 'bg-brand text-ink-inverse font-medium'
                             : 'hover:bg-subtle text-ink'
@@ -208,11 +238,22 @@ export const Header: React.FC = () => {
                             {d.zone} &middot; {d.estimatedHours}
                           </p>
                         </div>
-                        <span className="text-[13px] font-medium num">
-                          ₦{d.deliveryFee.toLocaleString()}
-                        </span>
+                        {selectedDistrict.id === d.id && (
+                          <Check className="w-4 h-4 shrink-0" strokeWidth={2} />
+                        )}
                       </button>
                     ))}
+                  </div>
+                  <div className="pt-2 mt-1.5 border-t border-line px-1">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="w-full"
+                      onClick={confirmSelectedLocation}
+                    >
+                      <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Confirm {selectedDistrict.name}</span>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -525,12 +566,15 @@ export const Header: React.FC = () => {
               value={selectedDistrict.id}
               onChange={(e) => {
                 const found = districts.find((d) => d.id === e.target.value);
-                if (found) setSelectedDistrict(found);
+                if (found) {
+                  setSelectedDistrict(found);
+                  confirmSelectedLocation();
+                }
               }}
             >
               {districts.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
+                  {d.name} ({d.zone} &middot; {d.estimatedHours})
                 </option>
               ))}
             </Select>

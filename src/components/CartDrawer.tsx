@@ -45,9 +45,6 @@ export const CartDrawer: React.FC = () => {
 
   if (!isCartOpen) return null;
 
-  const estimatedDelivery = selectedDistrict.deliveryFee;
-  const estimatedTotal = cartSubtotal + (cart.length > 0 ? estimatedDelivery : 0);
-
   const handleProceedToCheckout = () => {
     setIsCartOpen(false);
     setIsCheckoutOpen(true);
@@ -144,9 +141,6 @@ export const CartDrawer: React.FC = () => {
                       )}
                       <span>{isDetectingLocation ? 'Locating...' : 'Use location'}</span>
                     </button>
-                    <span className="text-[14px] font-semibold text-ink num">
-                      ₦{selectedDistrict.deliveryFee.toLocaleString()}
-                    </span>
                   </div>
                 </div>
                 <Select
@@ -159,10 +153,13 @@ export const CartDrawer: React.FC = () => {
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
+                      {d.name} ({d.zone} &middot; {d.estimatedHours})
                     </option>
                   ))}
                 </Select>
+                <p className="text-[12px] text-ink-muted">
+                  Confirm your Abuja area &mdash; dispatch fare is custom-quoted per order.
+                </p>
               </div>
 
               {/* Hairline-Divided Items List */}
@@ -259,12 +256,12 @@ export const CartDrawer: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span>Delivery ({selectedDistrict.name})</span>
-                <span className="font-medium text-ink num">₦{estimatedDelivery.toLocaleString()}</span>
+                <span className="font-medium text-ink">Custom dispatch fare</span>
               </div>
               <div className="flex justify-between items-baseline pt-3 border-t border-line">
-                <span className="text-[15px] font-semibold text-ink">Total Payable</span>
+                <span className="text-[15px] font-semibold text-ink">Foodstuffs Total</span>
                 <span className="text-[18px] font-semibold text-ink num">
-                  ₦{estimatedTotal.toLocaleString()}
+                  ₦{cartSubtotal.toLocaleString()}
                 </span>
               </div>
             </div>

@@ -50,6 +50,7 @@ export const CheckoutModal: React.FC = () => {
   const [marketingOptIn, setMarketingOptIn] = useState<boolean>(
     customerProfile?.marketingOptIn ?? true
   );
+  const [locationConfirmed, setLocationConfirmed] = useState<boolean>(false);
 
   const [showRestoreBox, setShowRestoreBox] = useState(false);
   const [restorePhone, setRestorePhone] = useState('');
@@ -65,6 +66,7 @@ export const CheckoutModal: React.FC = () => {
   React.useEffect(() => {
     if (isCheckoutOpen) {
       setStep('details');
+      setLocationConfirmed(false);
       setDistrict(selectedDistrict.name);
       if (customerProfile) {
         setCustomerName(customerProfile.name);
@@ -319,7 +321,7 @@ export const CheckoutModal: React.FC = () => {
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.name}>
-                      {d.name} ({d.zone}) — ₦{d.deliveryFee.toLocaleString()}
+                      {d.name} ({d.zone} &middot; {d.estimatedHours})
                     </option>
                   ))}
                 </Select>
@@ -369,6 +371,22 @@ export const CheckoutModal: React.FC = () => {
                   onChange={(e) => setDeliveryInstructions(e.target.value)}
                   placeholder="e.g. Security will open gate; call on arrival"
                 />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="flex items-start gap-2.5 p-3 rounded-control bg-subtle border border-line cursor-pointer text-[13px] text-ink">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={locationConfirmed}
+                    onChange={(e) => setLocationConfirmed(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 accent-brand shrink-0"
+                  />
+                  <span>
+                    I confirm my Abuja delivery location is{' '}
+                    <strong className="font-semibold">{currentDistrictObj.name}</strong> and the
+                    street address above is accurate for dispatch delivery.
+                  </span>
+                </label>
               </div>
             </div>
           </div>
