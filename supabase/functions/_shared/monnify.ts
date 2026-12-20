@@ -47,7 +47,7 @@ export const orderIdFromReference = (reference: string): string | null => {
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
-const getAccessToken = async (cfg: MonnifyConfig): Promise<string> => {
+export const getAccessToken = async (cfg: MonnifyConfig): Promise<string> => {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.token;
 
   const res = await fetch(`${cfg.baseUrl}/api/v1/auth/login`, {

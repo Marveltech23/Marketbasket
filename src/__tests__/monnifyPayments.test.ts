@@ -91,3 +91,32 @@ describe('Monnify payments', () => {
     }
   });
 });
+
+describe('monnify-init (mobile app checkout start)', () => {
+  const initFn = readText('supabase/functions/monnify-init/index.ts');
+
+  it('charges the order total stored in the database, never an amount from the app', () => {
+    expect(initFn).toContain("admin.rpc('get_tracked_orders'");
+    expect(initFn).toContain('const amount = Number(order.total);');
+    expect(initFn).not.toMatch(/body\?\.amount/);
+  });
+
+  it('only starts a payment for the unpaid order of the matching phone and email', () => {
+    expect(initFn).toContain("normalizeNgPhone(String(order.customer_phone || '')) !== normalizeNgPhone(phone)");
+    expect(initFn).toContain("String(order.customer_email || '').trim().toLowerCase() !== email");
+    expect(initFn).toContain("order.payment_status !== 'pending'");
+  });
+
+  it('uses the FB_<orderId>_ reference format that verify-monnify and the webhook accept', () => {
+    expect(initFn).toContain('const reference = `FB_${order.id}_${randomSuffix()}`;');
+    const source = shared.match(/const REFERENCE_PATTERN = (\/.*\/);/)?.[1];
+    const pattern = new RegExp(source!.slice(1, -1));
+    // randomSuffix(): 8 base-36 chars + Date.now() in base 36.
+    expect(pattern.exec(`FB_ord-1a2b3c4d5e6f7a8b_a1b2c3d4${Date.now().toString(36)}`)?.[1]).toBe('ord-1a2b3c4d5e6f7a8b');
+  });
+
+  it('keeps the Monnify secret key on the server', () => {
+    expect(initFn).not.toMatch(/MK_(TEST|PROD)_[A-Z0-9]+/);
+    expect(initFn).toContain('getAccessToken(cfg)');
+  });
+});
