@@ -33,6 +33,30 @@ export const BUSINESS_CONFIG = {
   ).replace(/\/$/, ''),
 };
 
+/**
+ * Delivery policy: the customer pays only for the foodstuffs online. Delivery
+ * (Bolt / inDrive or our own rider) is paid by the customer directly to the
+ * rider when the order arrives. The server stores delivery_fee = 0 for these
+ * orders (migration 006).
+ */
+export const DELIVERY_POLICY = {
+  lineLabel: 'Paid to rider on arrival',
+  shortNote: 'Delivery (Bolt / inDrive) is paid directly to the rider when your order arrives.',
+  estimate: 'Estimated ₦1,500 – ₦3,500 depending on your area.',
+  consent: 'I understand that I will pay the rider for delivery when my order arrives.',
+} as const;
+
+/** True when the customer pays the rider directly (no delivery fee charged online). */
+export function isDeliveryPaidToRider(order: { deliveryFee: number }): boolean {
+  return !(order.deliveryFee > 0);
+}
+
+export function formatRiderFareLine(order: Order): string | null {
+  const fare = order.assignedRider?.riderFare;
+  if (!isDeliveryPaidToRider(order) || !fare || fare <= 0) return null;
+  return `Delivery fare: pay the rider ₦${fare.toLocaleString()} on arrival.`;
+}
+
 export function normalizeNigerianPhoneForWhatsApp(phone: string): string {
   const digits = (phone || '').replace(/\D/g, '');
   if (!digits) return '';
@@ -78,10 +102,14 @@ export function buildOrderWhatsAppMessage(order: Order): string {
           order.assignedRider.eta ? ` · ETA: ${order.assignedRider.eta}` : ''
         }`
       : 'Your rider is on the way.';
+    const fareLine =
+      formatRiderFareLine(order) ||
+      (isDeliveryPaidToRider(order) ? 'Delivery fare: please pay the rider on arrival.' : null);
     return [
       `Hello ${firstName}, your Food Basket order *#${order.orderNumber}* is out for delivery to ${order.customer.district}!`,
       '',
       riderLine,
+      ...(fareLine ? [fareLine] : []),
       `Delivery Confirmation PIN: *${pin}* (share with the rider only when your basket arrives).`,
       '',
       `Track live: ${trackUrl}`,
@@ -135,7 +163,7 @@ export function buildCustomListWhatsAppMessage(req: CustomShoppingRequest): stri
       `Hello ${firstName}, your itemized quotation *#${req.quotation.quotationNumber}* for Custom List *#${req.requestNumber}* is ready!`,
       '',
       `Items priced: ${req.quotation.items.length}`,
-      `Total (incl. ${req.district} delivery): *₦${req.quotation.totalPayable.toLocaleString()}*`,
+      `Foodstuffs total: *₦${req.quotation.itemsSubtotal.toLocaleString()}* (delivery is paid to the rider on arrival)`,
       `Valid until: ${expiryText}`,
       '',
       `Tap here to review, adjust, or approve: ${trackUrl}`,

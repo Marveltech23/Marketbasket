@@ -511,7 +511,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast(result.message, 'success');
       } else {
         showToast(
-          `Auto-selected ${result.district.name} (₦${result.district.deliveryFee.toLocaleString()} dispatch) from your location`,
+          `Auto-selected ${result.district.name} from your location`,
           'info'
         );
       }
@@ -2105,9 +2105,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 2. Offline / Local fallback mode (only when Supabase is not configured)
     const matchedDistrict = districts.find(d => d.name === customer.district) || selectedDistrict;
-    const deliveryFee = matchedDistrict.deliveryFee;
+    void matchedDistrict; // district still required to book the rider
+    const deliveryFee = 0; // delivery is paid to the rider on arrival
     const subtotal = cartSubtotal;
-    const total = subtotal + deliveryFee;
+    const total = subtotal;
 
     const newOrder: Order = {
       id: `ord-${Date.now()}`,
@@ -2148,8 +2149,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         shopperName: 'Assigned Shopper Pool',
         actualMarketTotalCost: Math.round(subtotal * 0.78),
         packagingCost: 500,
-        riderDeliveryFeePaid: Math.max(1000, deliveryFee - 200),
-        customerDeliveryFeeCollected: deliveryFee,
+        riderDeliveryFeePaid: 0,
+        customerDeliveryFeeCollected: 0,
         productRevenue: subtotal,
         netContribution: Math.round(subtotal * 0.22 - 500),
       }
@@ -2786,7 +2787,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     staffNotes?: string
   ) => {
     const subtotal = lineItems.reduce((acc, item) => acc + item.itemSubtotal, 0);
-    const totalPayable = subtotal + deliveryFee;
+    // Delivery is paid to the rider on arrival: quotations are foodstuffs only.
+    void deliveryFee;
+    const quotedDeliveryFee = 0;
+    const totalPayable = subtotal;
 
     const targetRequest = customRequests.find(r => r.id === requestId);
     if (!targetRequest) return;
@@ -2809,7 +2813,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       items: lineItems,
       itemsSubtotal: subtotal,
-      deliveryFee,
+      deliveryFee: quotedDeliveryFee,
       totalPayable,
       status: 'awaiting_customer_approval',
       staffNotes: staffNotes || 'Fresh daily pricing confirmed by our Abuja order desk. Valid 24 hours.',
@@ -2984,8 +2988,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       items: orderItems,
       subtotal: targetQuot.itemsSubtotal,
-      deliveryFee: targetQuot.deliveryFee,
-      total: targetQuot.totalPayable,
+      deliveryFee: 0,
+      total: targetQuot.itemsSubtotal,
       paymentStatus: 'paid',
       paymentMethod,
       orderStatus: 'shopping_in_progress',
@@ -2993,7 +2997,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       quotationId,
       statusHistory: [
         { status: 'order_received', timestamp: new Date().toISOString(), note: `Custom shopping list quotation ${targetQuot.quotationNumber} approved by customer` },
-        { status: 'payment_confirmed', timestamp: new Date().toISOString(), note: `Paid ₦${targetQuot.totalPayable.toLocaleString()} via ${paymentMethod.toUpperCase()}` },
+        { status: 'payment_confirmed', timestamp: new Date().toISOString(), note: `Paid ₦${targetQuot.itemsSubtotal.toLocaleString()} via ${paymentMethod.toUpperCase()}` },
         { status: 'shopping_in_progress', timestamp: new Date().toISOString(), note: 'Shopper team scheduled to purchase items' },
       ],
       sourcing: {
@@ -3001,8 +3005,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         shopperName: 'Assigned Shopper Team',
         actualMarketTotalCost: Math.round(targetQuot.itemsSubtotal * 0.8),
         packagingCost: 600,
-        riderDeliveryFeePaid: Math.max(1000, targetQuot.deliveryFee - 200),
-        customerDeliveryFeeCollected: targetQuot.deliveryFee,
+        riderDeliveryFeePaid: 0,
+        customerDeliveryFeeCollected: 0,
         productRevenue: targetQuot.itemsSubtotal,
         netContribution: Math.round(targetQuot.itemsSubtotal * 0.2 - 600),
         internalStaffNotes: `Custom List Request: ${targetReq.requestNumber}`,

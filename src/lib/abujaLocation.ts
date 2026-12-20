@@ -157,7 +157,7 @@ export const detectUserAbujaDistrict = (
           status: 'detected',
           district: match.district,
           distanceKm: match.distanceKm,
-          message: `Location detected: ${match.district.name} (${match.district.zone} · ₦${match.district.deliveryFee.toLocaleString()} dispatch)`,
+          message: `Location detected: ${match.district.name} (${match.district.zone})`,
         });
       },
       (err) => {

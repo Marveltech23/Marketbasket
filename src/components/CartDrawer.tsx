@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { ResilientImage } from './ResilientImage';
+import { DELIVERY_POLICY } from '../lib/businessConfig';
 import { Button, Select, Badge, StatePanel } from './ui';
 import {
   X,
@@ -158,7 +159,7 @@ export const CartDrawer: React.FC = () => {
                   ))}
                 </Select>
                 <p className="text-[12px] text-ink-muted">
-                  Confirm your Abuja area &mdash; dispatch fare is custom-quoted per order.
+                  Confirm your Abuja area &mdash; delivery is paid to the rider on arrival.
                 </p>
               </div>
 
@@ -254,9 +255,9 @@ export const CartDrawer: React.FC = () => {
                 <span>Foodstuffs Subtotal</span>
                 <span className="font-medium text-ink num">₦{cartSubtotal.toLocaleString()}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-3">
                 <span>Delivery ({selectedDistrict.name})</span>
-                <span className="font-medium text-ink">Custom dispatch fare</span>
+                <span className="font-medium text-ink text-right">{DELIVERY_POLICY.lineLabel}</span>
               </div>
               <div className="flex justify-between items-baseline pt-3 border-t border-line">
                 <span className="text-[15px] font-semibold text-ink">Foodstuffs Total</span>

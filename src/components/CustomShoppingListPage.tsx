@@ -646,7 +646,7 @@ export const CustomShoppingListPage: React.FC = () => {
                     <span>
                       I confirm my Abuja delivery location is{' '}
                       <strong className="font-semibold">{district}</strong> and the street address
-                      above is accurate (custom dispatch fare will be included on my quotation).
+                      above is accurate. I understand delivery is paid to the rider on arrival.
                     </span>
                   </label>
                 </div>

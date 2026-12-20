@@ -146,7 +146,7 @@ export function buildQuotationActivityNote(
   });
 
   const lines = [
-    `Itemized quotation ${quotation.quotationNumber} issued — Total: ₦${quotation.totalPayable.toLocaleString()} (Items: ₦${quotation.itemsSubtotal.toLocaleString()} + ${quotation.customer.district} Delivery: ₦${quotation.deliveryFee.toLocaleString()}):`,
+    `Itemized quotation ${quotation.quotationNumber} issued — Foodstuffs total: ₦${quotation.totalPayable.toLocaleString()} (delivery to ${quotation.customer.district} paid to the rider on arrival):`,
     ...itemLines,
   ];
 

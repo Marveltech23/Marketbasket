@@ -8,7 +8,7 @@ export const CustomListBanner: React.FC = () => {
 
   const steps = [
     { num: '01', title: 'Send Your List', desc: 'Type out items, measures, and preferred varieties.' },
-    { num: '02', title: 'Receive Itemized Quote', desc: 'We verify live daily prices and delivery fee.' },
+    { num: '02', title: 'Receive Itemized Quote', desc: 'We verify live daily prices for every item.' },
     { num: '03', title: 'Approve & Pay', desc: 'Zero payment until you review and approve.' },
     { num: '04', title: 'Doorstep Delivery', desc: 'Hand-picked, packed hygienically, and dispatched.' },
   ];

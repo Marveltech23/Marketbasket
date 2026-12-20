@@ -185,6 +185,8 @@ export interface Order {
     vehiclePlate?: string;
     eta?: string;
     dispatchNote?: string;
+    /** Delivery fare the customer pays this rider directly on arrival (NGN). */
+    riderFare?: number;
     assignedAt?: string;
   };
   deliveryPin?: string;

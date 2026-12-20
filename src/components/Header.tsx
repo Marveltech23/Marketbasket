@@ -188,7 +188,7 @@ export const Header: React.FC = () => {
                       <div>
                         <p className="text-[13px] font-semibold text-ink">Confirm Abuja Location</p>
                         <p className="text-[12px] text-ink-muted">
-                          Select your area &middot; dispatch fare is custom-quoted per order
+                          Select your area &middot; delivery is paid to the rider on arrival
                         </p>
                       </div>
                       {districtSource === 'gps' && <Badge tone="success">Auto</Badge>}

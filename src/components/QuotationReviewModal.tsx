@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { DELIVERY_POLICY } from '../lib/businessConfig';
 import {
   Badge,
   Button,
@@ -245,9 +246,11 @@ export const QuotationReviewModal: React.FC = () => {
               </span>
             </div>
             <div className="flex justify-between text-ink-secondary">
-              <span>Abuja Delivery Fee ({quotation.customer.district}):</span>
-              <span className="font-medium text-ink num">
-                ₦{quotation.deliveryFee.toLocaleString()}
+              <span>Delivery ({quotation.customer.district}):</span>
+              <span className="font-medium text-ink text-right">
+                {quotation.deliveryFee > 0
+                  ? `₦${quotation.deliveryFee.toLocaleString()}`
+                  : DELIVERY_POLICY.lineLabel}
               </span>
             </div>
             <div className="pt-3 border-t border-line flex justify-between items-baseline">
@@ -365,8 +368,10 @@ export const QuotationReviewModal: React.FC = () => {
           <div className="p-4 rounded-card bg-subtle border border-line text-[14px] flex flex-wrap items-center justify-between gap-2">
             <span className="text-ink-secondary">
               {quotation.items.length} priced {quotation.items.length === 1 ? 'item' : 'items'} (₦
-              {quotation.itemsSubtotal.toLocaleString()}) + {quotation.customer.district} delivery
-              (₦{quotation.deliveryFee.toLocaleString()})
+              {quotation.itemsSubtotal.toLocaleString()})
+              {quotation.deliveryFee > 0
+                ? ` + ${quotation.customer.district} delivery (₦${quotation.deliveryFee.toLocaleString()})`
+                : ` · delivery paid to rider on arrival`}
             </span>
             <span className="font-semibold text-ink num">
               Total: ₦{quotation.totalPayable.toLocaleString()}

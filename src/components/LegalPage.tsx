@@ -138,7 +138,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
                   </h2>
                   <ul className="list-disc pl-5 space-y-2">
                     <li>
-                      <strong className="font-semibold text-ink">Catalogue Orders:</strong> All catalogue prices and zone-based Abuja dispatch fees are verified on our server at checkout and never silently increased after confirmation.
+                      <strong className="font-semibold text-ink">Catalogue Orders:</strong> All catalogue prices are verified on our server at checkout and never silently increased after confirmation. Delivery is not charged online: you pay the dispatch rider (Bolt, inDrive or our own rider) directly when your order arrives, and we share the rider's fare with you before arrival.
                     </li>
                     <li>
                       <strong className="font-semibold text-ink">Traditional Measures:</strong> Items sold in Nigerian measures (Paint Bucket, Mudu, Derica, Tubers, Bunches, Heaps) are hand-picked for freshness and fullness. Natural agricultural weight/size variations apply to whole tubers, fruits, and live/fresh produce.

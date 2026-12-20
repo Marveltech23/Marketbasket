@@ -261,8 +261,17 @@ const mapDbRequestToAppRequest = (row: any): CustomShoppingRequest => {
           },
           items: Array.isArray(latestQuote.items) ? latestQuote.items : [],
           itemsSubtotal: Number(latestQuote.items_subtotal || 0),
-          deliveryFee: Number(latestQuote.delivery_fee || 0),
-          totalPayable: Number(latestQuote.total_payable || 0),
+          // Migration 006: a quotation still awaiting approval is charged for
+          // foodstuffs only (the customer pays the rider for delivery), so an
+          // older quote that listed a delivery fee is shown without it.
+          deliveryFee:
+            latestQuote.status === 'awaiting_customer_approval'
+              ? 0
+              : Number(latestQuote.delivery_fee || 0),
+          totalPayable:
+            latestQuote.status === 'awaiting_customer_approval'
+              ? Number(latestQuote.items_subtotal || 0)
+              : Number(latestQuote.total_payable || 0),
           status: latestQuote.status,
           staffNotes: latestQuote.staff_notes || undefined,
         }

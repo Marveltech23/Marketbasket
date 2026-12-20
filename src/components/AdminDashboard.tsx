@@ -11,6 +11,7 @@ import {
   decomposeCustomerPrice,
 } from '../lib/pricingTiers';
 import {
+ isDeliveryPaidToRider,
  getCustomerWhatsAppHref,
  buildOrderWhatsAppMessage,
  buildCustomListWhatsAppMessage,
@@ -673,13 +674,15 @@ export const AdminDashboard: React.FC = () => {
  const [riderPlateInput, setRiderPlateInput] = useState('');
  const [riderEtaInput, setRiderEtaInput] = useState('35 - 45 mins');
  const [riderDispatchNoteInput, setRiderDispatchNoteInput] = useState('');
+ const [riderFareInput, setRiderFareInput] = useState<number>(0);
  const [dispatchOutImmediately, setDispatchOutImmediately] = useState<boolean>(false);
 
  const openRiderAndSourcingModal = (o: Order) => {
  setSelectedAdminOrder(o);
  setMarketCostInput(o.sourcing?.actualMarketTotalCost || Math.round(o.subtotal * 0.78));
  setPackagingCostInput(o.sourcing?.packagingCost ?? 0);
- setRiderFeePaidInput(o.sourcing?.riderDeliveryFeePaid ?? o.deliveryFee);
+ setRiderFeePaidInput(isDeliveryPaidToRider(o) ? 0 : (o.sourcing?.riderDeliveryFeePaid ?? o.deliveryFee));
+ setRiderFareInput(o.assignedRider?.riderFare ?? 0);
  setDeliveryProviderInput(o.sourcing?.deliveryProvider || 'Bolt');
  setRiderNameInput(o.assignedRider?.name || '');
  setRiderPhoneInput(o.assignedRider?.phone || '');
@@ -1024,7 +1027,7 @@ export const AdminDashboard: React.FC = () => {
  return;
     }
 
- createQuotation(activeRequestForQuoting.id, validItems, Math.max(0, Number(quoteDeliveryFee) || 0), quoteStaffNote);
+ createQuotation(activeRequestForQuoting.id, validItems, 0, quoteStaffNote);
  setActiveRequestForQuoting(null);
   };
 
@@ -2054,7 +2057,7 @@ export const AdminDashboard: React.FC = () => {
                         </td>
                         <td className="p-3">
                           <p className="font-bold text-brand num">₦{o.total.toLocaleString()}</p>
-                          <p className="text-[10px] text-ink-muted num">Items: ₦{o.subtotal.toLocaleString()} + Del: ₦{o.deliveryFee.toLocaleString()}</p>
+                          <p className="text-[10px] text-ink-muted num">{isDeliveryPaidToRider(o) ? 'Food only · delivery paid to rider' : `Items: ₦${o.subtotal.toLocaleString()} + Del: ₦${o.deliveryFee.toLocaleString()}`}</p>
                         </td>
                         <td className="p-3">
                           {(() => {
@@ -2213,8 +2216,8 @@ export const AdminDashboard: React.FC = () => {
                                     <span className="font-bold num">₦{o.subtotal.toLocaleString()}</span>
                                   </div>
                                   <div className="flex justify-between text-ink-secondary">
-                                    <span>Dispatch Fee ({o.customer.district})</span>
-                                    <span className="font-bold num">₦{o.deliveryFee.toLocaleString()}</span>
+                                    <span>Delivery ({o.customer.district})</span>
+                                    <span className="font-bold num">{isDeliveryPaidToRider(o) ? `Customer pays rider${o.assignedRider?.riderFare ? ` ₦${o.assignedRider.riderFare.toLocaleString()}` : ''}` : `₦${o.deliveryFee.toLocaleString()}`}</span>
                                   </div>
                                   <div className="flex justify-between text-sm font-semibold text-brand pt-1 border-t border-stone-100">
                                     <span>Total Paid ({o.paymentMethod.replace(/_/g, ' ').toUpperCase()})</span>
@@ -3120,7 +3123,7 @@ export const AdminDashboard: React.FC = () => {
                                       ))}
                                     </div>
                                     <div className="pt-1.5 border-t border-emerald-200 flex justify-between font-semibold text-brand text-xs">
-                                      <span>Total Quoted (incl. ₦{req.quotation.deliveryFee.toLocaleString()} dispatch)</span>
+                                      <span>{req.quotation.deliveryFee > 0 ? `Total Quoted (incl. ₦${req.quotation.deliveryFee.toLocaleString()} dispatch)` : 'Total Quoted (food only · delivery paid to rider)'}</span>
                                       <span className="num">₦{req.quotation.totalPayable.toLocaleString()}</span>
                                     </div>
                                   </div>
@@ -3538,31 +3541,25 @@ export const AdminDashboard: React.FC = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <label className="block text-ink-secondary font-bold mb-1">
-                              Stand-Alone Delivery — Bolt / inDrive for {activeRequestForQuoting.district} (₦):
+                              Delivery — Bolt / inDrive to {activeRequestForQuoting.district}:
                             </label>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              placeholder="Enter delivery fare"
-                              value={formatPositiveInputValue(quoteDeliveryFee)}
-                              onKeyDown={blockInvalidMoneyKeys}
-                              onChange={(e) => setQuoteDeliveryFee(sanitizeNairaInput(e.target.value))}
-                              className="w-full p-2.5 rounded-xl border border-line-strong font-bold text-ink num"
-                            />
+                            <div className="p-2.5 rounded-xl border border-line bg-subtle font-semibold text-ink">
+                              Customer pays the rider on arrival
+                            </div>
                             <p className="text-[10px] text-ink-muted mt-1">
-                              Shown separately on buyer receipt &middot; kept stand-alone for paying the driver.
+                              Not charged online. Enter the exact fare when you assign the rider.
                             </p>
                           </div>
 
                           <div>
                             <label className="block text-ink-secondary font-bold mb-1">
-                              Total Payable by Customer (Food + Delivery):
+                              Total Payable Online by Customer (Foodstuffs only):
                             </label>
                             <div className="p-2.5 bg-brand-soft/60 rounded-xl border border-brand/25 text-base font-semibold text-ink num">
-                              ₦{(foodTotal + quoteDeliveryFee).toLocaleString()}
+                              ₦{foodTotal.toLocaleString()}
                             </div>
                             <p className="text-[10px] text-ink-muted mt-1 num">
-                              Foodstuffs: ₦{foodTotal.toLocaleString()} + Delivery: ₦{quoteDeliveryFee.toLocaleString()}
+                              Delivery is paid by the customer directly to the rider.
                             </p>
                           </div>
                         </div>
@@ -3581,8 +3578,8 @@ export const AdminDashboard: React.FC = () => {
                             <span className="font-semibold text-brand">₦{totalMarvab.toLocaleString()}</span>
                           </div>
                           <div>
-                            <span className="text-ink-muted block">Stand-Alone Delivery (Driver)</span>
-                            <span className="font-semibold text-ink">₦{quoteDeliveryFee.toLocaleString()}</span>
+                            <span className="text-ink-muted block">Delivery (Driver)</span>
+                            <span className="font-semibold text-ink">Paid by customer to rider</span>
                           </div>
                         </div>
 
@@ -3726,6 +3723,7 @@ export const AdminDashboard: React.FC = () => {
                     {orders.map((o) => {
  const isDelivered = o.orderStatus === 'delivered';
  const rider = o.assignedRider;
+ const paidToRider = isDeliveryPaidToRider(o);
  const riderPaid = o.sourcing?.riderDeliveryFeePaid || o.deliveryFee;
 
  return (
@@ -3739,13 +3737,24 @@ export const AdminDashboard: React.FC = () => {
                             )}
                           </td>
                           <td className="p-3">
-                            <span className="font-bold text-ink">₦{o.deliveryFee.toLocaleString()}</span>
-                            <span className="text-[11px] text-ink-muted block">
- Rider gets: ₦{riderPaid.toLocaleString()}
-                            </span>
-                            <span className="text-[10px] text-emerald-700 font-medium">
- Net delivery spread: ₦{(o.deliveryFee - riderPaid).toLocaleString()}
-                            </span>
+                            {paidToRider ? (
+                              <>
+                                <span className="font-bold text-ink">Customer pays rider</span>
+                                <span className="text-[11px] text-ink-muted block">
+                                  {rider?.riderFare ? `Fare: ₦${rider.riderFare.toLocaleString()}` : 'Fare not entered yet'}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="font-bold text-ink">₦{o.deliveryFee.toLocaleString()}</span>
+                                <span className="text-[11px] text-ink-muted block">
+                                  Rider gets: ₦{riderPaid.toLocaleString()}
+                                </span>
+                                <span className="text-[10px] text-emerald-700 font-medium">
+                                  Net delivery spread: ₦{(o.deliveryFee - riderPaid).toLocaleString()}
+                                </span>
+                              </>
+                            )}
                           </td>
                           <td className="p-3">
                             {rider ? (
@@ -5109,21 +5118,39 @@ export const AdminDashboard: React.FC = () => {
  className="w-full p-2.5 rounded-xl border border-line-strong"
  />
                   </div>
-                  <div>
-                    <label className="block text-ink-secondary mb-1 font-semibold">Rider Payout Fee (₦)</label>
-                    <input
- type="text"
- inputMode="numeric"
- placeholder="Enter driver fare"
- value={formatPositiveInputValue(riderFeePaidInput)}
- onKeyDown={blockInvalidMoneyKeys}
- onChange={(e) => setRiderFeePaidInput(sanitizeNairaInput(e.target.value))}
- className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
- />
-                    <span className="text-[10px] text-ink-muted mt-0.5 block">
- Customer paid ₦{selectedAdminOrder.deliveryFee.toLocaleString()} (Spread: ₦{(selectedAdminOrder.deliveryFee - riderFeePaidInput).toLocaleString()})
-                    </span>
-                  </div>
+                  {isDeliveryPaidToRider(selectedAdminOrder) ? (
+                    <div>
+                      <label className="block text-ink-secondary mb-1 font-semibold">Fare Customer Pays Rider (₦)</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="e.g. 2300"
+                        value={formatPositiveInputValue(riderFareInput)}
+                        onKeyDown={blockInvalidMoneyKeys}
+                        onChange={(e) => setRiderFareInput(sanitizeNairaInput(e.target.value))}
+                        className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
+                      />
+                      <span className="text-[10px] text-ink-muted mt-0.5 block">
+                        Shown to the customer as &ldquo;pay the rider ₦X on arrival&rdquo;. Not charged online.
+                      </span>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-ink-secondary mb-1 font-semibold">Rider Payout Fee (₦)</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Enter driver fare"
+                        value={formatPositiveInputValue(riderFeePaidInput)}
+                        onKeyDown={blockInvalidMoneyKeys}
+                        onChange={(e) => setRiderFeePaidInput(sanitizeNairaInput(e.target.value))}
+                        className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
+                      />
+                      <span className="text-[10px] text-ink-muted mt-0.5 block">
+                        Customer paid ₦{selectedAdminOrder.deliveryFee.toLocaleString()} (Spread: ₦{(selectedAdminOrder.deliveryFee - riderFeePaidInput).toLocaleString()})
+                      </span>
+                    </div>
+                  )}
                   <div className="sm:col-span-2">
                     <label className="block text-ink-secondary mb-1 font-semibold">Dispatch Note for Customer (Optional)</label>
                     <input
@@ -5195,7 +5222,7 @@ export const AdminDashboard: React.FC = () => {
 
                 <div className="p-3 bg-stone-50 rounded-xl flex flex-wrap justify-between gap-2 font-bold text-xs num">
                   <span>Food Subtotal: ₦{selectedAdminOrder.subtotal.toLocaleString()}</span>
-                  <span>Stand-Alone Delivery ({deliveryProviderInput}): ₦{selectedAdminOrder.deliveryFee.toLocaleString()}</span>
+                  <span>{isDeliveryPaidToRider(selectedAdminOrder) ? `Delivery (${deliveryProviderInput}): paid by customer to rider` : `Stand-Alone Delivery (${deliveryProviderInput}): ₦${selectedAdminOrder.deliveryFee.toLocaleString()}`}</span>
                   <span className="text-emerald-700">
                     Food Margin: ₦{(selectedAdminOrder.subtotal - marketCostInput - packagingCostInput).toLocaleString()}
                   </span>
@@ -5235,6 +5262,7 @@ export const AdminDashboard: React.FC = () => {
  vehiclePlate: riderPlateInput.trim() || undefined,
  eta: riderEtaInput.trim() || undefined,
  dispatchNote: riderDispatchNoteInput.trim() || undefined,
+ riderFare: isDeliveryPaidToRider(selectedAdminOrder) && riderFareInput > 0 ? riderFareInput : undefined,
                         },
  dispatchOutImmediately
                       );
@@ -5441,7 +5469,7 @@ export const AdminDashboard: React.FC = () => {
  Itemized price quote required before customer can pay
                         </p>
                         <p className="text-[11px] text-ink-secondary mt-0.5">
- Open the Quotation Builder to enter item prices &amp; delivery fee — once sent, the customer immediately gets a live <strong>Approve &amp; Pay</strong> button.
+ Open the Quotation Builder to enter item prices — once sent, the customer immediately gets a live <strong>Approve &amp; Pay</strong> button.
                         </p>
                       </div>
                       <button

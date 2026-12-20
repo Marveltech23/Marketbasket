@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { inferAbujaDistrictFromText } from '../lib/abujaLocation';
 import { getAbujaOperatingStatus } from '../lib/abujaHours';
+import { DELIVERY_POLICY } from '../lib/businessConfig';
 import { Badge, Button, FieldLabel, Input, Modal, Select } from './ui';
 import { CheckCircle2, ArrowRight, Lock, LocateFixed, Loader2 } from 'lucide-react';
 
@@ -41,6 +42,7 @@ export const CheckoutModal: React.FC = () => {
     customerProfile?.marketingOptIn ?? true
   );
   const [locationConfirmed, setLocationConfirmed] = useState<boolean>(false);
+  const [riderPaymentAgreed, setRiderPaymentAgreed] = useState<boolean>(false);
 
   const [showRestoreBox, setShowRestoreBox] = useState(false);
   const [restorePhone, setRestorePhone] = useState('');
@@ -79,8 +81,9 @@ export const CheckoutModal: React.FC = () => {
   if (!isCheckoutOpen) return null;
 
   const currentDistrictObj = districts.find((d) => d.name === district) || selectedDistrict;
-  const deliveryFee = currentDistrictObj.deliveryFee;
-  const grandTotal = cartSubtotal + deliveryFee;
+  // Delivery is paid by the customer directly to the rider on arrival, so the
+  // online total is the foodstuffs subtotal only (the server enforces this).
+  const grandTotal = cartSubtotal;
 
   const handleDistrictChange = (distName: string) => {
     setDistrict(distName);
@@ -96,6 +99,10 @@ export const CheckoutModal: React.FC = () => {
     if (isProcessing) return;
     if (!customerName || !phone || !email || !address) {
       showToast('Please complete all required customer & delivery fields', 'warning');
+      return;
+    }
+    if (!riderPaymentAgreed) {
+      showToast('Please confirm that you will pay the rider for delivery on arrival', 'warning');
       return;
     }
     setIsProcessing(true);
@@ -367,16 +374,35 @@ export const CheckoutModal: React.FC = () => {
               <span>Items Subtotal ({cart.length} items):</span>
               <span className="font-medium text-ink num">₦{cartSubtotal.toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-ink-secondary">
-              <span>Dispatch Fee ({currentDistrictObj.name}):</span>
-              <span className="font-medium text-ink num">₦{deliveryFee.toLocaleString()}</span>
+            <div className="flex justify-between gap-3 text-ink-secondary">
+              <span>Delivery ({currentDistrictObj.name}):</span>
+              <span className="font-medium text-ink text-right">{DELIVERY_POLICY.lineLabel}</span>
             </div>
             <div className="pt-3 border-t border-line flex justify-between items-baseline">
-              <span className="text-[15px] font-semibold text-ink">Total Payable:</span>
+              <span className="text-[15px] font-semibold text-ink">Pay Now (foodstuffs):</span>
               <span className="text-[20px] font-semibold text-ink num tracking-[-0.02em]">
                 ₦{grandTotal.toLocaleString()}
               </span>
             </div>
+          </div>
+
+          {/* Delivery is paid to the rider on arrival */}
+          <div className="p-3 rounded-control bg-amber-50 border border-amber-200 text-[13px] text-ink space-y-2">
+            <p>
+              <strong className="font-semibold">{DELIVERY_POLICY.shortNote}</strong>{' '}
+              {DELIVERY_POLICY.estimate} We'll send you the rider's name, phone number and exact fare
+              before they arrive.
+            </p>
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                required
+                checked={riderPaymentAgreed}
+                onChange={(e) => setRiderPaymentAgreed(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-brand shrink-0"
+              />
+              <span>{DELIVERY_POLICY.consent}</span>
+            </label>
           </div>
 
           {/* NDPA Transparency & Market Price Alert Opt-in */}

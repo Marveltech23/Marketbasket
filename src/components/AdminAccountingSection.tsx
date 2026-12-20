@@ -392,6 +392,9 @@ export const AdminAccountingSection: React.FC<AdminAccountingSectionProps> = ({
             <p className="text-[12px] text-ink-secondary num">
               Paid to Bolt / inDrive / Riders: ₦{totals.deliveryDriverPaid.toLocaleString()} &middot; Pass-through only
             </p>
+            <p className="text-[11px] text-ink-muted">
+              New orders: customers pay the rider directly on arrival, so delivery is ₦0 here.
+            </p>
           </div>
         </div>
 

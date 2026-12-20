@@ -15,7 +15,7 @@ export const HowItWorksSection: React.FC = () => {
     {
       step: '02',
       title: 'Confirm Your Order',
-      desc: 'Review exact prices, measures, and transparent Abuja delivery fees. For custom lists, we send an itemized quote for your approval first.',
+      desc: 'Review exact prices and measures. You pay for foodstuffs online; delivery is paid to the rider on arrival. For custom lists, we send an itemized quote for your approval first.',
     },
     {
       step: '03',

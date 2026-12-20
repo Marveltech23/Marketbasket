@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
-import { getSupportWhatsAppHref } from '../lib/businessConfig';
+import { DELIVERY_POLICY, formatRiderFareLine, getSupportWhatsAppHref, isDeliveryPaidToRider } from '../lib/businessConfig';
 import { isMonnifyConfigured } from '../lib/monnify';
 import { sanitizeQuantityInput } from '../lib/securityUtils';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
@@ -517,6 +517,11 @@ export const AccountPage: React.FC = () => {
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
+                    {formatRiderFareLine(order) && (
+                      <p className="text-[13px] font-semibold text-ink pt-0.5">
+                        {formatRiderFareLine(order)}
+                      </p>
+                    )}
                     {order.assignedRider.dispatchNote && (
                       <p className="text-[13px] text-ink pt-0.5">
                         {order.assignedRider.dispatchNote}
@@ -526,6 +531,7 @@ export const AccountPage: React.FC = () => {
                 ) : (
                   <p className="text-[13px] text-ink-muted mt-1">
                     Rider will be assigned as soon as your basket is packed.
+                    {isDeliveryPaidToRider(order) ? ` ${DELIVERY_POLICY.shortNote}` : ''}
                   </p>
                 )}
               </div>
@@ -649,8 +655,9 @@ export const AccountPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[13px] text-ink-secondary">
             <span className="num">
-              Items ₦{order.subtotal.toLocaleString()} + Delivery ({order.customer.district}) ₦
-              {order.deliveryFee.toLocaleString()}
+              {isDeliveryPaidToRider(order)
+                ? `Items ₦${order.subtotal.toLocaleString()} · Delivery (${order.customer.district}): ${DELIVERY_POLICY.lineLabel.toLowerCase()}`
+                : `Items ₦${order.subtotal.toLocaleString()} + Delivery (${order.customer.district}) ₦${order.deliveryFee.toLocaleString()}`}
             </span>
             <span className="font-semibold text-[16px] text-ink num">
               Total: ₦{order.total.toLocaleString()}
@@ -1091,7 +1098,7 @@ export const AccountPage: React.FC = () => {
                   <span className="num">
                     ₦{readyQuoteRequests[0].quotation?.totalPayable.toLocaleString()}
                   </span>{' '}
-                  (incl. delivery)
+                  (foodstuffs; delivery paid to rider)
                 </p>
               </div>
             </div>
