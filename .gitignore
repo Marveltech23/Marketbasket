@@ -27,8 +27,11 @@ dist-ssr
 .env
 .env.*
 !.env.example
+!.env.production
 *.pem
 *.key
 *.crt
 .vercel
 .env*
+!.env.production
+supabase/.temp/
