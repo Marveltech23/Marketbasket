@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import confetti from 'canvas-confetti';
 import {
   Badge,
   Button,
@@ -20,9 +19,6 @@ import {
   Clock,
   ArrowRight,
   MessageSquare,
-  CreditCard,
-  Building2,
-  Smartphone,
   Lock,
   MapPin,
 } from 'lucide-react';
@@ -37,13 +33,11 @@ export const QuotationReviewModal: React.FC = () => {
     declineQuotation,
     setActiveTab,
     setAccountInitialTab,
+    setOrderAwaitingPayment,
     showToast,
   } = useApp();
 
   const [step, setStep] = useState<'review' | 'payment'>('review');
-  const [paymentMethod, setPaymentMethod] = useState<
-    'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
-  >('paystack_card');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSendingAdjustment, setIsSendingAdjustment] = useState(false);
   const [showAdjustmentInput, setShowAdjustmentInput] = useState(false);
@@ -87,28 +81,24 @@ export const QuotationReviewModal: React.FC = () => {
     }
     setIsProcessing(true);
 
-    const res = await approveQuotationAndPay(quotation.id, paymentMethod);
+    // The server turns the quote into an order (payment: pending), then the
+    // Monnify window opens for it. The order is only marked paid after Monnify
+    // confirms the money on the server.
+    const res = await approveQuotationAndPay(quotation.id, 'monnify');
     setIsProcessing(false);
 
     if (!res.ok || !res.order) {
       return;
     }
 
-    try {
-      confetti({
-        particleCount: 90,
-        spread: 80,
-        origin: { y: 0.6 },
-      });
-    } catch {}
-
-    showToast(
-      `Payment submitted & quotation approved! Order #${res.order.orderNumber} (₦${res.order.total.toLocaleString()}) is now active.`,
-      'success'
-    );
-    setAccountInitialTab('orders');
-    setActiveTab('account');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (res.order.paymentStatus === 'paid') {
+      // Offline demo mode (no Supabase): nothing to pay online.
+      showToast(`Quotation approved! Order #${res.order.orderNumber} is now active.`, 'success');
+      setAccountInitialTab('orders');
+      setActiveTab('account');
+      return;
+    }
+    setOrderAwaitingPayment(res.order);
   };
 
   const handleDecline = () => {
@@ -352,7 +342,7 @@ export const QuotationReviewModal: React.FC = () => {
       ) : (
         /* STEP 2: Secure Payment Screen for Approved Custom List Quotation */
         <div className="space-y-5">
-          {/* Paystack Header */}
+          {/* Payment Header */}
           <div className="bg-brand text-ink-inverse p-5 rounded-card flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[12px] font-medium text-white/75 flex items-center gap-1.5">
@@ -367,7 +357,7 @@ export const QuotationReviewModal: React.FC = () => {
               </p>
             </div>
             <Badge tone="success" className="bg-surface text-brand border-transparent">
-              Paystack Secured
+              Secured by Monnify
             </Badge>
           </div>
 
@@ -383,73 +373,10 @@ export const QuotationReviewModal: React.FC = () => {
             </span>
           </div>
 
-          {/* Payment Method Selector */}
-          <div className="grid grid-cols-3 gap-2.5">
-            {(
-              [
-                { id: 'paystack_card', label: 'Card', icon: CreditCard },
-                { id: 'paystack_transfer', label: 'Transfer', icon: Building2 },
-                { id: 'paystack_ussd', label: 'USSD', icon: Smartphone },
-              ] as const
-            ).map((m) => {
-              const Icon = m.icon;
-              const active = paymentMethod === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.id)}
-                  className={`min-h-[68px] p-3 rounded-card border text-[13px] font-medium flex flex-col items-center justify-center gap-1.5 transition-colors ${
-                    active
-                      ? 'border-brand bg-brand-soft text-brand'
-                      : 'border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" strokeWidth={1.75} />
-                  <span>{m.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Method Details */}
-          {paymentMethod === 'paystack_card' && (
-            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
-              <div className="flex items-center justify-between text-ink-secondary">
-                <span>Card Number</span>
-                <span className="font-mono text-ink">4084 08 •••• •••• 1192</span>
-              </div>
-              <div className="flex items-center justify-between text-ink-secondary">
-                <span>Expires</span>
-                <span className="font-mono text-ink">12 / 28</span>
-              </div>
-              <p className="text-[12px] text-ink-muted">
-                Simulating automated Paystack card authentication for Nigerian Mastercard/Visa/Verve.
-              </p>
-            </div>
-          )}
-
-          {paymentMethod === 'paystack_transfer' && (
-            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
-              <p className="font-medium text-ink">Simulated Dedicated Virtual Account:</p>
-              <div className="bg-surface p-3.5 rounded-control border border-line flex items-center justify-between">
-                <div>
-                  <p className="text-[12px] text-ink-muted">Wema Bank / Titan</p>
-                  <p className="text-[15px] font-semibold font-mono text-ink">9938 1204 88</p>
-                </div>
-                <Badge tone="success">Active</Badge>
-              </div>
-            </div>
-          )}
-
-          {paymentMethod === 'paystack_ussd' && (
-            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
-              <p className="font-medium text-ink">Simulated Bank USSD Code:</p>
-              <div className="bg-surface p-3.5 rounded-control border border-line text-center font-mono font-semibold text-[15px] text-ink">
-                *737*000*4928#
-              </div>
-            </div>
-          )}
+          <p className="text-[13px] text-ink-muted">
+            Approving creates your order and opens Monnify&apos;s secure payment window. Pay by card, bank
+            transfer or USSD; your order is confirmed as soon as Monnify tells us the money has arrived.
+          </p>
 
           {/* Pay Action */}
           <div className="space-y-3 pt-1">
@@ -462,12 +389,12 @@ export const QuotationReviewModal: React.FC = () => {
               {isProcessing ? (
                 <span className="flex items-center gap-2">
                   <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Confirming Payment &amp; Creating Order...</span>
+                  <span>Creating your order…</span>
                 </span>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
-                  <span className="num">Pay ₦{quotation.totalPayable.toLocaleString()} Securely</span>
+                  <span className="num">Approve &amp; Pay ₦{quotation.totalPayable.toLocaleString()}</span>
                 </>
               )}
             </Button>

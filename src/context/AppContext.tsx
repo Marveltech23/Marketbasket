@@ -16,7 +16,8 @@ import {
   CustomerRecord,
   NewsletterSubscriber,
   ContactInquiry,
-  SystemErrorLog
+  SystemErrorLog,
+  PaymentMethod
 } from '../types';
 import { 
   ABUJA_DISTRICTS, 
@@ -223,6 +224,10 @@ interface AppContextType {
   ) => void;
   selectedOrderForTracking: Order | null;
   setSelectedOrderForTracking: (order: Order | null) => void;
+  // Online payment (Monnify): the order whose payment window is open, if any
+  orderAwaitingPayment: Order | null;
+  setOrderAwaitingPayment: (order: Order | null) => void;
+  markOrderPaidLocally: (orderId: string, reference: string) => void;
   trackByReference: (referenceCode: string) => Promise<{ ok: boolean; type?: 'order' | 'custom_request'; message: string }>;
 
   // Saved Guest Customer Profile & Zero-Password History Recovery
@@ -277,7 +282,7 @@ interface AppContextType {
   ) => void;
   approveQuotationAndPay: (
     quotationId: string, 
-    paymentMethod: 'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
+    paymentMethod: PaymentMethod
   ) => Promise<{ ok: boolean; order?: Order; error?: string }>;
   declineQuotation: (quotationId: string) => void;
   activeQuotationForModal: CustomQuotation | null;
@@ -558,6 +563,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return isSupabaseLive() ? [] : INITIAL_ORDERS;
   });
   const [selectedOrderForTracking, setSelectedOrderForTracking] = useState<Order | null>(null);
+  const [orderAwaitingPayment, setOrderAwaitingPayment] = useState<Order | null>(null);
+
+  // Called after verify-monnify confirms a payment on the server, so the
+  // customer sees it at once (the database is already updated by then).
+  const markOrderPaidLocally = (orderId: string, reference: string) => {
+    const apply = (o: Order): Order => {
+      if (o.id !== orderId || o.paymentStatus === 'paid') return o;
+      const nextStatus: OrderStatus = o.orderStatus === 'order_received' ? 'payment_confirmed' : o.orderStatus;
+      return {
+        ...o,
+        paymentStatus: 'paid',
+        paymentReference: reference,
+        orderStatus: nextStatus,
+        statusHistory:
+          nextStatus === o.orderStatus
+            ? o.statusHistory
+            : [
+                ...o.statusHistory,
+                {
+                  status: nextStatus,
+                  timestamp: new Date().toISOString(),
+                  note: 'Payment verified with Monnify',
+                },
+              ],
+      };
+    };
+    setOrders((prev) => prev.map(apply));
+    setSelectedOrderForTracking((prev) => (prev ? apply(prev) : prev));
+  };
 
   // Custom Requests & Quotations
   const [customRequests, setCustomRequests] = useState<CustomShoppingRequest[]>(() => {
@@ -2833,7 +2867,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const approveQuotationAndPay = async (
     quotationId: string,
-    paymentMethod: 'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
+    paymentMethod: PaymentMethod
   ): Promise<{ ok: boolean; order?: Order; error?: string }> => {
     let targetReq: CustomShoppingRequest | undefined;
     let targetQuot: CustomQuotation | undefined;
@@ -3088,6 +3122,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         assignRider,
         selectedOrderForTracking,
         setSelectedOrderForTracking,
+        orderAwaitingPayment,
+        setOrderAwaitingPayment,
+        markOrderPaidLocally,
         trackByReference,
 
         customerProfile,

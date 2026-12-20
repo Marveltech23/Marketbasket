@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { getSupportWhatsAppHref } from '../lib/businessConfig';
+import { isMonnifyConfigured } from '../lib/monnify';
 import { sanitizeQuantityInput } from '../lib/securityUtils';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
 import {
@@ -96,6 +97,7 @@ export const AccountPage: React.FC = () => {
     setAccountInitialTab,
     storefrontAlertsEnabled,
     toggleStorefrontAlerts,
+    setOrderAwaitingPayment,
   } = useApp();
 
   // Decide which tab is primary (appears FIRST on the switch & opens first) based on user's latest activity:
@@ -406,27 +408,36 @@ export const AccountPage: React.FC = () => {
           <div className="p-4 rounded-card border border-status-warning-border bg-status-warning-bg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[14px]">
             <div className="space-y-1">
               <p className="text-[12px] font-semibold text-status-warning num">
-                Payment Confirmation Pending &middot; ₦{order.total.toLocaleString()}
+                Awaiting Payment &middot; ₦{order.total.toLocaleString()}
               </p>
               <p className="text-ink-secondary leading-[1.5]">
-                Your order <strong className="font-semibold text-ink">#{order.orderNumber}</strong> is logged via{' '}
-                <strong className="font-semibold text-ink">
-                  {order.paymentMethod.replace('paystack_', '').toUpperCase()}
-                </strong>{' '}
-                and queued for payment confirmation.
+                Order <strong className="font-semibold text-ink">#{order.orderNumber}</strong> is saved. We start
+                shopping as soon as your payment is confirmed. Already paid by bank transfer? It will update here
+                automatically within a few minutes.
               </p>
             </div>
-            <a
-              href={getSupportWhatsAppHref(
-                `Hello Food Basket! I just approved & submitted payment for Order #${order.orderNumber} (₦${order.total.toLocaleString()}). Please confirm so shopping can start.`
+            <div className="flex flex-col sm:items-end gap-2 shrink-0">
+              {isMonnifyConfigured() && (
+                <button
+                  type="button"
+                  onClick={() => setOrderAwaitingPayment(order)}
+                  className="min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse font-medium text-[13px] px-4 py-2 rounded-control inline-flex items-center justify-center gap-1.5 transition-colors num"
+                >
+                  Pay ₦{order.total.toLocaleString()} now
+                </button>
               )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[40px] bg-brand hover:bg-brand-hover text-ink-inverse font-medium text-[13px] px-4 py-2 rounded-control inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
-              <span>Confirm on WhatsApp</span>
-            </a>
+              <a
+                href={getSupportWhatsAppHref(
+                  `Hello Food Basket! I need help paying for Order #${order.orderNumber} (₦${order.total.toLocaleString()}).`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[36px] text-[13px] font-medium text-brand hover:underline inline-flex items-center justify-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
+                <span>Need help? WhatsApp us</span>
+              </a>
+            </div>
           </div>
         )}
 

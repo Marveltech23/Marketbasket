@@ -88,6 +88,10 @@ export type PaymentStatus =
   | 'failed'
   | 'refunded';
 
+// 'monnify' = paid through Monnify's checkout (card, transfer or USSD chosen
+// there). The paystack_* values remain for older orders and the mobile app.
+export type PaymentMethod = 'monnify' | 'paystack_card' | 'paystack_transfer' | 'paystack_ussd';
+
 export type DeliveryProvider =
   | 'Bolt'
   | 'inDrive'
@@ -166,7 +170,7 @@ export interface Order {
   deliveryFee: number;
   total: number;
   paymentStatus: PaymentStatus;
-  paymentMethod: 'paystack_card' | 'paystack_transfer' | 'paystack_ussd';
+  paymentMethod: PaymentMethod;
   orderStatus: OrderStatus;
   statusHistory: {
     status: OrderStatus;

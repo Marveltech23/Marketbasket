@@ -1,7 +1,7 @@
 # Food Basket — Launch Setup Guide
 
 Your preparation checklist for going live on:
-**Cloudflare (website + photos + DNS + inbound email) · Supabase (data, login, payments logic) · Resend (outgoing email) · Paystack (payments).**
+**Cloudflare (website + photos + DNS + inbound email) · Supabase (data, login, payments logic) · Resend (outgoing email) · Monnify (payments).**
 
 > Prices and dashboard menu names change over time — confirm on each provider's site.
 > Tick each box as you go. Keep every password/key in a password manager, **never** in chat, WhatsApp or the code.
@@ -18,7 +18,7 @@ getfoodbasket.com  (DNS managed in Cloudflare)
 ├── Resend DNS records     → Resend             (send orders@ emails, no spam folder)
 └── App data               → Supabase (London/Frankfurt)
                               ├── Resend   (order + password emails)
-                              └── Paystack (payments)
+                              └── Monnify  (payments: card, transfer, USSD)
 
 Nightly: GitHub Action → database backup → private R2 bucket
 ```
@@ -31,15 +31,15 @@ Nightly: GitHub Action → database backup → private R2 bucket
 | Cloudflare Pages + R2 + DNS + Email Routing | Free | $0 |
 | Supabase | Free → Pro when DB ≈ 350 MB | $0 → $25/mo |
 | Resend | Free (3,000 emails/mo) → Pro at ~50 orders/day | $0 → $20/mo |
-| Paystack | Per transaction only | ~1.5% (+ ₦100 above ₦2,500, capped) |
+| Monnify | Per transaction only | see monnify.com/pricing (card and transfer fees differ) |
 | GitHub | Free | $0 |
 
 ---
 
 ## Phase 0 — Start these NOW (they take the longest)
 
-- [ ] **CAC business registration** (if not done). Paystack needs it to fully activate your account.
-- [ ] **Business bank account** in the business name (for Paystack settlements).
+- [ ] **CAC business registration** (if not done). Monnify needs it to fully activate your account.
+- [ ] **Business bank account** in the business name (for Monnify settlements).
 - [ ] **Dollar-capable card** (domiciliary / virtual USD card). Cloudflare R2 needs a card on file even on free; Supabase Pro bills in USD.
 - [ ] **A password manager** (Bitwarden is free) to store everything below.
 - [ ] **A business Gmail** (e.g. marketbasketabuja@gmail.com) — use this to sign up to every service, not your personal email.
@@ -117,13 +117,22 @@ Nightly: GitHub Action → database backup → private R2 bucket
 
 ---
 
-## Phase 5 — Paystack
+## Phase 5 — Monnify (payments)
 
-1. [ ] Complete **Compliance / business verification** (CAC certificate, director's ID/BVN, business bank account, address).
-2. [ ] *Settings → API Keys & Webhooks*:
-   - [ ] Save **Live Secret Key** (`sk_live_…`) and **Live Public Key**
-   - [ ] **Webhook URL** → `https://<your-project>.supabase.co/functions/v1/paystack-webhook`
-3. [ ] Keep test keys too, for testing before go-live.
+How it works: the customer pays in Monnify's own window (card, bank transfer or USSD). Our server then
+asks Monnify's API whether the money really arrived before the order is marked paid, and Monnify's
+webhook confirms it again in the background (useful for bank transfers that take a few minutes).
+
+1. [ ] Sign up at **app.monnify.com** and complete **business verification / KYC** (CAC certificate,
+       director's ID/BVN, business bank account, address).
+2. [ ] Start in **sandbox (test mode)**. On the dashboard, under *Developers → API Keys & Contracts*, note:
+   - [ ] **API Key** (`MK_TEST_…`) and **Contract Code**: these two are public and go on the website.
+   - [ ] **Secret Key**: private. It goes only into Supabase secrets (Phase 6), never the website or chat.
+3. [ ] *Developers → Webhook URLs → Transaction Completion* →
+       `https://<your-project>.supabase.co/functions/v1/monnify-webhook`
+4. [ ] *Settings → Contracts* → make sure over/under-payments are **rejected** (the default). The site
+       only confirms orders that are paid in full.
+5. [ ] After testing, repeat step 2 with the **live** keys (`MK_PROD_…`) and swap them in Phase 6.
 
 ---
 
@@ -139,6 +148,10 @@ Nightly: GitHub Action → database backup → private R2 bucket
 | `VITE_SUPPORT_PHONE_DISPLAY` | e.g. `0803 000 0000` |
 | `VITE_SUPPORT_PHONE_E164` | e.g. `+2348030000000` |
 | `VITE_WHATSAPP_NUMBER` | e.g. `2348030000000` |
+| `VITE_MONNIFY_API_KEY` | `MK_TEST_…` while testing, `MK_PROD_…` when live (Phase 5) |
+| `VITE_MONNIFY_CONTRACT_CODE` | your Monnify contract code (Phase 5) |
+
+Changing any of these needs a new build: *Deployments → ⋯ → Retry deployment*. Add them as **Text**, not Secret.
 
 Cloudflare Pages build settings: connect GitHub repo `Marketbasket` · Build command `npm run build` · Output folder `dist` · then *Custom domains* → add `getfoodbasket.com`.
 
@@ -150,7 +163,8 @@ Cloudflare Pages build settings: connect GitHub repo `Marketbasket` · Build com
 | `ADMIN_ALERT_EMAIL` | `orders@getfoodbasket.com` (forwards to your Gmail) |
 | `SITE_URL` | `https://getfoodbasket.com` |
 | `ALLOWED_ORIGINS` | `https://getfoodbasket.com,https://www.getfoodbasket.com` |
-| `PAYSTACK_SECRET_KEY` | `sk_live_…` from Phase 5 |
+| `MONNIFY_API_KEY` | same API key as the website (`MK_TEST_…` / `MK_PROD_…`) |
+| `MONNIFY_SECRET_KEY` | the matching **secret** key from Phase 5 |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` / `R2_PUBLIC_URL` | from Phase 3 *(used by the photo-upload function Claude will build)* |
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically.
@@ -167,9 +181,13 @@ the `BACKUPS_ENABLED` switch, and the restore drill to do before launch.
 - [x] Cloudflare Pages config (`public/_headers`); Vercel Analytics removed — turn on Cloudflare Web Analytics in the Pages project (no code needed)
 - [x] Rebrand MarketBasket Abuja → Food Basket; domain → getfoodbasket.com; new share image
 - [ ] R2 photo uploads (staff-only signed upload function + Admin upload change)
-- [ ] Content-Security-Policy updates for R2 and Paystack
+- [x] Monnify checkout on the website: real payment window, server-side verification (`verify-monnify`), webhook (`monnify-webhook`), migration `005_monnify_payments.sql`, CSP updated
+- [ ] Content-Security-Policy update for R2 photos
 - [x] Nightly encrypted backup GitHub Action → R2 (done — see docs/BACKUP_AND_RESTORE.md)
-- [ ] Deploy edge functions and run migrations on production
+- [ ] Deploy edge functions and run migrations on production:
+      `supabase db push` (runs `005_monnify_payments.sql`), then
+      `supabase functions deploy verify-monnify` and
+      `supabase functions deploy monnify-webhook --no-verify-jwt`
 
 ---
 
@@ -178,12 +196,14 @@ the `BACKUPS_ENABLED` switch, and the restore drill to do before launch.
 - [ ] Site loads on `https://getfoodbasket.com` on a phone using mobile data
 - [ ] Product photos load from `images.getfoodbasket.com`
 - [ ] Staff can upload a product photo in Admin
-- [ ] Test order with **Paystack test keys** → payment verified → confirmation email arrives (inbox, not spam)
+- [ ] Test order with **Monnify sandbox keys**: pay with a Monnify test card and with a test bank transfer →
+      order shows *Payment confirmed* → confirmation email arrives (inbox, not spam)
+- [ ] Close the Monnify window without paying → order shows *Awaiting payment* with a **Pay now** button that works
 - [ ] Quotation-ready and rider-dispatched emails arrive
 - [ ] Staff password reset email arrives
 - [ ] Email to `support@getfoodbasket.com` lands in Gmail
 - [ ] Backup ran overnight and a file appears in `foodbasket-backups`
-- [ ] Switch to **Paystack live keys**, place one real small order, refund it
+- [ ] Switch to **Monnify live keys** (website + Supabase), place one real small order, refund it
 - [ ] Soft launch with friends & family for a few days → then go public 🚀
 
 ---
@@ -193,4 +213,4 @@ the `BACKUPS_ENABLED` switch, and the restore drill to do before launch.
 - [ ] Supabase *Usage*: database size (upgrade to Pro at ~350 MB) and egress
 - [ ] Resend: emails sent this month (upgrade near 3,000/mo)
 - [ ] Latest backup file exists in R2
-- [ ] Paystack: payouts settling, no failed webhooks
+- [ ] Monnify: settlements arriving in your bank, no failed webhooks

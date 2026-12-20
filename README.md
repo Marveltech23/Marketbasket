@@ -35,7 +35,7 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
   - *Phase 2:* Utako & Jabi (₦1,200), Gwarinpa (₦1,800), Katampe & Mabushi (₦1,500), Guzape (₦1,800)
   - *Phase 3:* Apo & Gudu (₦2,000), Life Camp (₦1,800), Lokogoma (₦2,200)
   - *Suburbs:* Kubwa (₦2,800), Lugbe (₦2,500), Dawaki/Dutse (₦2,600), Bwari (₦3,500), Karu/Nyanya (₦3,000)
-- **Paystack Simulation:** Realistic card, bank transfer (dedicated virtual account), and USSD demo screens with verified webhook confirmation and celebration animations.
+- **Monnify Payments:** Card, bank transfer and USSD through Monnify's checkout. Every payment is confirmed server-side with Monnify's API (`verify-monnify`) and by a signed webhook (`monnify-webhook`) before an order is marked paid.
 
 ### 📝 C. Custom Shopping List ("Your List. Our Market Run.")
 - **Signature Differentiator:** Allows customers to request hard-to-find ingredients, regional soup thickeners, live snails, or specific varieties not in the standard catalogue.
@@ -47,7 +47,7 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
   2. MarketBasket checks live morning market vendor prices.
   3. MarketBasket issues an itemized quotation with expiry.
   4. Customer reviews, approves, or requests adjustments.
-  5. Customer pays approved amount via Paystack.
+  5. Customer pays approved amount via Monnify.
   6. Sourcing team executes market purchase and delivers.
 
 ### 📦 D. Customer Account & 7-Stage Order Tracker
@@ -81,7 +81,7 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
 | **Icons** | Lucide React |
 | **Build Tool** | Vite 6 |
 | **Planned Backend** | Supabase (PostgreSQL, Row-Level Security, Auth, Storage) |
-| **Planned Payments** | Paystack (Server-side HMAC webhook signature validation) |
+| **Payments** | Monnify (server-side verification + HMAC-SHA512 webhook signature validation) |
 
 ---
 

@@ -2,18 +2,8 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { inferAbujaDistrictFromText } from '../lib/abujaLocation';
 import { getAbujaOperatingStatus } from '../lib/abujaHours';
-import confetti from 'canvas-confetti';
 import { Badge, Button, FieldLabel, Input, Modal, Select } from './ui';
-import {
-  CreditCard,
-  Building2,
-  Smartphone,
-  CheckCircle2,
-  ArrowRight,
-  Lock,
-  LocateFixed,
-  Loader2,
-} from 'lucide-react';
+import { CheckCircle2, ArrowRight, Lock, LocateFixed, Loader2 } from 'lucide-react';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -30,7 +20,7 @@ export const CheckoutModal: React.FC = () => {
     customerProfile,
     restoreCustomerSession,
     setActiveTab,
-    setAccountInitialTab,
+    setOrderAwaitingPayment,
     showToast,
   } = useApp();
 
@@ -57,15 +47,10 @@ export const CheckoutModal: React.FC = () => {
   const [restoreEmail, setRestoreEmail] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
 
-  const [paymentMethod, setPaymentMethod] = useState<
-    'paystack_card' | 'paystack_transfer' | 'paystack_ussd'
-  >('paystack_card');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [step, setStep] = useState<'details' | 'paystack_simulator'>('details');
 
   React.useEffect(() => {
     if (isCheckoutOpen) {
-      setStep('details');
       setLocationConfirmed(false);
       setDistrict(selectedDistrict.name);
       if (customerProfile) {
@@ -103,16 +88,16 @@ export const CheckoutModal: React.FC = () => {
     if (found) setSelectedDistrict(found);
   };
 
-  const handleProceedToPayment = (e: React.FormEvent) => {
+  // 1. The server creates the order from database prices (payment: pending).
+  // 2. The Monnify payment window opens for that order (OrderPaymentModal).
+  // 3. The order only becomes paid once Monnify confirms it server-side.
+  const handleProceedToPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isProcessing) return;
     if (!customerName || !phone || !email || !address) {
       showToast('Please complete all required customer & delivery fields', 'warning');
       return;
     }
-    setStep('paystack_simulator');
-  };
-
-  const handleSimulatePaymentSuccess = async () => {
     setIsProcessing(true);
 
     const trimmedNotes = deliveryInstructions.trim();
@@ -130,7 +115,7 @@ export const CheckoutModal: React.FC = () => {
         landmark: landmark.trim() || undefined,
         deliveryInstructions: combinedDeliveryNotes,
       },
-      paymentMethod,
+      'monnify',
       marketingOptIn
     );
 
@@ -142,23 +127,13 @@ export const CheckoutModal: React.FC = () => {
 
     setIsCheckoutOpen(false);
 
-    try {
-      confetti({
-        particleCount: 80,
-        spread: 70,
-        origin: { y: 0.6 },
-      });
-    } catch {
-      // ignore
+    if (res.order.paymentStatus === 'paid') {
+      // Offline demo mode (no Supabase): nothing to pay online.
+      showToast(`Order #${res.order.orderNumber} placed!`, 'success');
+      setActiveTab('account');
+      return;
     }
-
-    showToast(
-      `Order #${res.order.orderNumber} verified & placed! Total: ₦${res.order.total.toLocaleString()}`,
-      'success'
-    );
-    setAccountInitialTab('orders');
-    setActiveTab('account');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setOrderAwaitingPayment(res.order);
   };
 
   return (
@@ -166,15 +141,10 @@ export const CheckoutModal: React.FC = () => {
       open={isCheckoutOpen}
       onClose={() => setIsCheckoutOpen(false)}
       maxWidthClass="max-w-2xl"
-      title={step === 'details' ? 'Abuja Foodstuff Checkout' : 'Secure Paystack Payment'}
-      subtitle={
-        step === 'details'
-          ? 'Delivery address & order verification'
-          : 'Fast payment via Paystack'
-      }
+      title="Abuja Foodstuff Checkout"
+      subtitle="Delivery address & order verification"
     >
-      {step === 'details' ? (
-        <form onSubmit={handleProceedToPayment} className="space-y-6">
+      <form onSubmit={handleProceedToPayment} className="space-y-6">
           {/* Returning Customer Banner or Quick-Restore */}
           {customerProfile ? (
             <div className="p-3.5 bg-brand-soft rounded-card border border-brand-border flex items-center gap-2.5 text-[14px] text-ink">
@@ -433,131 +403,22 @@ export const CheckoutModal: React.FC = () => {
               Cancel &amp; Return
             </Button>
 
-            <Button type="submit" size="lg" fullWidthOnMobile>
-              <span className="num">Continue to Pay ₦{grandTotal.toLocaleString()}</span>
-              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-            </Button>
-          </div>
-        </form>
-      ) : (
-        /* STEP 2: Paystack Simulator Screen */
-        <div className="space-y-5">
-          {/* Paystack Header */}
-          <div className="bg-brand text-ink-inverse p-5 rounded-card flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium text-white/75 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Food Basket Gateway</span>
-              </p>
-              <p className="text-[22px] font-semibold mt-1 num tracking-[-0.02em]">
-                Pay ₦{grandTotal.toLocaleString()}
-              </p>
-              <p className="text-[13px] text-white/75 truncate">{email}</p>
-            </div>
-            <Badge tone="success" className="bg-surface text-brand border-transparent">
-              Paystack Secured
-            </Badge>
-          </div>
-
-          {/* Payment Method Selector */}
-          <div className="grid grid-cols-3 gap-2.5">
-            {(
-              [
-                { id: 'paystack_card', label: 'Card', icon: CreditCard },
-                { id: 'paystack_transfer', label: 'Transfer', icon: Building2 },
-                { id: 'paystack_ussd', label: 'USSD', icon: Smartphone },
-              ] as const
-            ).map((m) => {
-              const Icon = m.icon;
-              const active = paymentMethod === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.id)}
-                  className={`min-h-[68px] p-3 rounded-card border text-[13px] font-medium flex flex-col items-center justify-center gap-1.5 transition-colors ${
-                    active
-                      ? 'border-brand bg-brand-soft text-brand'
-                      : 'border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" strokeWidth={1.75} />
-                  <span>{m.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Simulated Method Details */}
-          {paymentMethod === 'paystack_card' && (
-            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
-              <div className="flex items-center justify-between text-ink-secondary">
-                <span>Card Number</span>
-                <span className="font-mono text-ink">4084 08 •••• •••• 1192</span>
-              </div>
-              <div className="flex items-center justify-between text-ink-secondary">
-                <span>Expires</span>
-                <span className="font-mono text-ink">12 / 28</span>
-              </div>
-              <p className="text-[12px] text-ink-muted">
-                Simulating automated Paystack card authentication for Nigerian Mastercard/Visa/Verve.
-              </p>
-            </div>
-          )}
-
-          {paymentMethod === 'paystack_transfer' && (
-            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
-              <p className="font-medium text-ink">Simulated Dedicated Virtual Account:</p>
-              <div className="bg-surface p-3.5 rounded-control border border-line flex items-center justify-between">
-                <div>
-                  <p className="text-[12px] text-ink-muted">Wema Bank / Titan</p>
-                  <p className="text-[15px] font-semibold font-mono text-ink">9938 1204 88</p>
-                </div>
-                <Badge tone="success">Active</Badge>
-              </div>
-            </div>
-          )}
-
-          {paymentMethod === 'paystack_ussd' && (
-            <div className="p-4 bg-subtle rounded-card border border-line text-[14px] space-y-2.5">
-              <p className="font-medium text-ink">Simulated Bank USSD Code:</p>
-              <div className="bg-surface p-3.5 rounded-control border border-line text-center font-mono font-semibold text-[15px] text-ink">
-                *737*000*4928#
-              </div>
-            </div>
-          )}
-
-          {/* Pay Action */}
-          <div className="space-y-3 pt-1">
-            <Button
-              size="lg"
-              disabled={isProcessing}
-              onClick={handleSimulatePaymentSuccess}
-              className="w-full"
-            >
+            <Button type="submit" size="lg" fullWidthOnMobile disabled={isProcessing}>
               {isProcessing ? (
-                <span className="flex items-center gap-2">
-                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Verifying Paystack Webhook...</span>
-                </span>
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                  <span>Saving your order…</span>
+                </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
-                  <span className="num">Pay ₦{grandTotal.toLocaleString()} Securely</span>
+                  <Lock className="w-4 h-4" strokeWidth={1.75} />
+                  <span className="num">Continue to Pay ₦{grandTotal.toLocaleString()}</span>
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                 </>
               )}
             </Button>
-
-            <button
-              type="button"
-              onClick={() => setStep('details')}
-              className="w-full min-h-[40px] text-center text-[13px] font-medium text-ink-muted hover:text-ink transition-colors"
-            >
-              ← Back to Delivery Details
-            </button>
           </div>
-        </div>
-      )}
+        </form>
     </Modal>
   );
 };

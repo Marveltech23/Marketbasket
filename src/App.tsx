@@ -18,6 +18,7 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { QuotationReviewModal } from './components/QuotationReviewModal';
+import { OrderPaymentModal } from './components/OrderPaymentModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Toast } from './components/Toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -107,6 +108,7 @@ const AppShell: React.FC = () => {
       <CartDrawer />
       <CheckoutModal />
       <QuotationReviewModal />
+      <OrderPaymentModal />
       <Toast />
     </div>
   );
