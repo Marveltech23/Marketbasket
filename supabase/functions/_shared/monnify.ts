@@ -60,7 +60,8 @@ const getAccessToken = async (cfg: MonnifyConfig): Promise<string> => {
   const json = await res.json().catch(() => null);
   const token = json?.responseBody?.accessToken;
   if (!res.ok || !json?.requestSuccessful || !token) {
-    throw new Error('Monnify authentication failed');
+    console.error('Monnify auth failed', res.status, json?.responseCode, json?.responseMessage);
+    throw new Error(`auth_failed:${res.status}`);
   }
   const expiresInSec = Number(json.responseBody.expiresIn) || 3000;
   cachedToken = { token, expiresAt: Date.now() + expiresInSec * 1000 };
@@ -93,7 +94,8 @@ export const queryTransaction = async (
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.requestSuccessful || !json?.responseBody) {
     if (res.status >= 400 && res.status < 500) return null;
-    throw new Error('Monnify transaction lookup failed');
+    console.error('Monnify lookup failed', res.status, json?.responseCode, json?.responseMessage);
+    throw new Error(`lookup_failed:${res.status}:${json?.responseCode ?? ''}`);
   }
   const tx = json.responseBody;
   return {

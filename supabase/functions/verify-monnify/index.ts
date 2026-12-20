@@ -14,7 +14,7 @@ const getAllowedOrigin = (req: Request): string => {
   const origin = req.headers.get('origin') || '';
   const configured = (
     Deno.env.get('ALLOWED_ORIGINS') ||
-    'https://getfoodbasket.com,http://localhost:5173'
+    'https://getfoodbasket.com,https://www.getfoodbasket.com,http://localhost:5173'
   )
     .split(',')
     .map((s) => s.trim().replace(/\/$/, ''))
@@ -66,7 +66,9 @@ serve(async (req: Request) => {
       return json({ ok: false, pending: true, paymentStatus: outcome.paymentStatus }, 202);
     }
     return json({ ok: false, error: outcome.error }, outcome.httpStatus);
-  } catch {
-    return json({ ok: false, error: 'Could not reach Monnify to verify this payment' }, 502);
+  } catch (err) {
+    const stage = err instanceof Error ? err.message.slice(0, 60) : 'unknown';
+    console.error('verify-monnify failed', stage);
+    return json({ ok: false, error: 'Could not reach Monnify to verify this payment', stage }, 502);
   }
 });
