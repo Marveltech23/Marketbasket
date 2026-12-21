@@ -1301,36 +1301,40 @@ export const supabaseService = {
   },
 
   // 13. Secure Customer Storefront Live Tracking (Orders by exact ID or Order Number, capped at 25)
-  async getTrackedOrders(identifiers: string[]): Promise<Order[] | null> {
+  async getTrackedOrders(identifiers: string[], phones: string[] = []): Promise<Order[] | null> {
     if (!this.isConnected() || !supabase || identifiers.length === 0) return null;
 
     try {
+      // Migration 007: personal details come back only with the owner's phone.
       const { data, error } = await supabase.rpc('get_tracked_orders', {
         p_identifiers: identifiers.slice(0, 25),
+        p_phones: phones.slice(0, 5),
       });
 
       if (error || !Array.isArray(data)) {
         return null;
       }
-      return data.map(mapDbOrderToAppOrder);
+      return data.map((row: any) => ({ ...mapDbOrderToAppOrder(row), isLimited: row?.limited === true }));
     } catch {
       return null;
     }
   },
 
   // 14. Secure Customer Storefront Live Tracking (Custom Lists & Quotations, capped at 25)
-  async getTrackedCustomRequests(identifiers: string[]): Promise<CustomShoppingRequest[] | null> {
+  async getTrackedCustomRequests(identifiers: string[], phones: string[] = []): Promise<CustomShoppingRequest[] | null> {
     if (!this.isConnected() || !supabase || identifiers.length === 0) return null;
 
     try {
+      // Migration 007: personal details come back only with the owner's phone.
       const { data, error } = await supabase.rpc('get_tracked_custom_requests', {
         p_identifiers: identifiers.slice(0, 25),
+        p_phones: phones.slice(0, 5),
       });
 
       if (error || !Array.isArray(data)) {
         return null;
       }
-      return data.map(mapDbRequestToAppRequest);
+      return data.map((row: any) => ({ ...mapDbRequestToAppRequest(row), isLimited: row?.limited === true }));
     } catch {
       return null;
     }
@@ -1863,10 +1867,10 @@ export const updateQuotationDecisionInDb = (
     ownerPhone,
     ownerEmail
   );
-export const getTrackedOrdersFromDb = (identifiers: string[]) =>
-  supabaseService.getTrackedOrders(identifiers);
-export const getTrackedCustomRequestsFromDb = (identifiers: string[]) =>
-  supabaseService.getTrackedCustomRequests(identifiers);
+export const getTrackedOrdersFromDb = (identifiers: string[], phones: string[] = []) =>
+  supabaseService.getTrackedOrders(identifiers, phones);
+export const getTrackedCustomRequestsFromDb = (identifiers: string[], phones: string[] = []) =>
+  supabaseService.getTrackedCustomRequests(identifiers, phones);
 export const subscribeToLiveChanges = (
   onScopesChanged: (scopes: Set<'catalog' | 'orders' | 'requests' | 'crm'>) => void
 ) => supabaseService.subscribeToLiveChanges(onScopesChanged);

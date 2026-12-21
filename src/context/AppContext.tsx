@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { collectKnownPhones, mergeTrackedOrder, mergeTrackedRequest } from '../lib/trackedMerge';
 import { 
   Product, 
   ProductVariant, 
@@ -621,6 +622,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  // Phone numbers this device knows (saved profile + its own orders and lists).
+  // Sent with tracking lookups so the server returns full details (migration 007).
+  const getKnownCustomerPhones = (): string[] => {
+    let profilePhone: string | undefined;
+    try {
+      profilePhone = JSON.parse(localStorage.getItem('mb_customer_profile') || 'null')?.phone;
+    } catch {
+      profilePhone = undefined;
+    }
+    return collectKnownPhones(
+      profilePhone,
+      ordersRef.current.map((o) => o.customer?.phone),
+      customRequestsRef.current.map((r) => r.phone)
+    );
+  };
+
   // Admin CRM Customers, Subscribers & Contact Leads (kept strictly in memory — NEVER persisted to localStorage)
   const [customers, setCustomers] = useState<CustomerRecord[]>(() => {
     try {
@@ -1060,10 +1077,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
 
         if (orderKeys.length > 0 || requestKeys.length > 0) {
-          const [trackedOrders, trackedRequests] = await Promise.all([
-            orderKeys.length > 0 ? getTrackedOrdersFromDb(orderKeys) : Promise.resolve(null),
-            requestKeys.length > 0 ? getTrackedCustomRequestsFromDb(requestKeys) : Promise.resolve(null),
+          const knownPhones = getKnownCustomerPhones();
+          const [rawTrackedOrders, rawTrackedRequests] = await Promise.all([
+            orderKeys.length > 0 ? getTrackedOrdersFromDb(orderKeys, knownPhones) : Promise.resolve(null),
+            requestKeys.length > 0 ? getTrackedCustomRequestsFromDb(requestKeys, knownPhones) : Promise.resolve(null),
           ]);
+          // Keep personal details this device already has if the server sent a
+          // status-only row (migration 007).
+          const prevOrdersById = new Map(ordersRef.current.map((o) => [o.id, o]));
+          const prevRequestsById = new Map(customRequestsRef.current.map((r) => [r.id, r]));
+          const trackedOrders = rawTrackedOrders
+            ? rawTrackedOrders.map((o) => mergeTrackedOrder(prevOrdersById.get(o.id), o))
+            : null;
+          const trackedRequests = rawTrackedRequests
+            ? rawTrackedRequests.map((r) => mergeTrackedRequest(prevRequestsById.get(r.id), r))
+            : null;
 
           if (trackedOrders && trackedOrders.length > 0) {
             const prevById = new Map(ordersRef.current.map((o) => [o.id, o]));
@@ -1378,8 +1406,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Query live Supabase database
     if (isSupabaseLive()) {
       const [foundOrders, foundRequests] = await Promise.all([
-        getTrackedOrdersFromDb([code]),
-        getTrackedCustomRequestsFromDb([code]),
+        getTrackedOrdersFromDb([code], getKnownCustomerPhones()),
+        getTrackedCustomRequestsFromDb([code], getKnownCustomerPhones()),
       ]);
 
       if (foundOrders && foundOrders.length > 0) {

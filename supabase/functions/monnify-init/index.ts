@@ -72,6 +72,7 @@ serve(async (req: Request) => {
   // table itself grants no direct read access).
   const { data: tracked, error: orderErr } = await admin.rpc('get_tracked_orders', {
     p_identifiers: [orderId],
+    p_phones: [phone],
   });
   const order = Array.isArray(tracked)
     ? (tracked as Array<Record<string, unknown>>).find((o) => o?.id === orderId) ?? null

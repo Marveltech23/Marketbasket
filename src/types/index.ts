@@ -193,6 +193,8 @@ export interface Order {
   paymentReference?: string;
   isCustomListOrder?: boolean;
   quotationId?: string;
+  /** Status-only row from the public tracker (no personal details). */
+  isLimited?: boolean;
 }
 
 export type CustomListStatus =
@@ -274,6 +276,8 @@ export interface CustomShoppingRequest {
   editCount?: number;
   hasUnreadEdit?: boolean;
   quotation?: CustomQuotation;
+  /** Status-only row from the public tracker (no personal details). */
+  isLimited?: boolean;
 }
 
 // Saved Guest Customer Profile (stored locally & synced to Supabase CRM without requiring signup)
