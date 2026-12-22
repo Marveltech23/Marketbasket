@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { inferAbujaDistrictFromText } from '../lib/abujaLocation';
-import { getAbujaOperatingStatus } from '../lib/abujaHours';
+import { getDeliverySchedule } from '../lib/abujaHours';
 import { DELIVERY_POLICY } from '../lib/businessConfig';
-import { Badge, Button, FieldLabel, Input, Modal, Select } from './ui';
+import { Button, FieldLabel, Input, Modal, Select } from './ui';
 import { CheckCircle2, ArrowRight, Lock, LocateFixed, Loader2 } from 'lucide-react';
 
 export const CheckoutModal: React.FC = () => {
@@ -12,6 +12,7 @@ export const CheckoutModal: React.FC = () => {
     setIsCheckoutOpen,
     cart,
     cartSubtotal,
+    minOrder,
     districts,
     selectedDistrict,
     setSelectedDistrict,
@@ -31,10 +32,7 @@ export const CheckoutModal: React.FC = () => {
   const [address, setAddress] = useState(customerProfile?.address || '');
   const [district, setDistrict] = useState(customerProfile?.district || selectedDistrict.name);
   const [landmark, setLandmark] = useState(customerProfile?.landmark || '');
-  const abujaHours = getAbujaOperatingStatus();
-  const [selectedDeliverySlot, setSelectedDeliverySlot] = useState<string>(
-    abujaHours.availableSlots[0]?.label || 'Next Available Delivery Window'
-  );
+  const schedule = getDeliverySchedule();
   const [deliveryInstructions, setDeliveryInstructions] = useState(
     customerProfile?.deliveryInstructions || ''
   );
@@ -42,7 +40,6 @@ export const CheckoutModal: React.FC = () => {
     customerProfile?.marketingOptIn ?? true
   );
   const [locationConfirmed, setLocationConfirmed] = useState<boolean>(false);
-  const [riderPaymentAgreed, setRiderPaymentAgreed] = useState<boolean>(false);
 
   const [showRestoreBox, setShowRestoreBox] = useState(false);
   const [restorePhone, setRestorePhone] = useState('');
@@ -81,9 +78,9 @@ export const CheckoutModal: React.FC = () => {
   if (!isCheckoutOpen) return null;
 
   const currentDistrictObj = districts.find((d) => d.name === district) || selectedDistrict;
-  // Delivery is paid by the customer directly to the rider on arrival, so the
-  // online total is the foodstuffs subtotal only (the server enforces this).
+  // Delivery is free for the customer (the server enforces the total).
   const grandTotal = cartSubtotal;
+  const shortfall = Math.max(0, minOrder - cartSubtotal);
 
   const handleDistrictChange = (distName: string) => {
     setDistrict(distName);
@@ -92,8 +89,8 @@ export const CheckoutModal: React.FC = () => {
   };
 
   // 1. The server creates the order from database prices (payment: pending).
-  // 2. The Monnify payment window opens for that order (OrderPaymentModal).
-  // 3. The order only becomes paid once Monnify confirms it server-side.
+  // 2. The Paystack payment window opens for that order (OrderPaymentModal).
+  // 3. The order only becomes paid once Paystack confirms it server-side.
   const handleProceedToPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isProcessing) return;
@@ -101,16 +98,7 @@ export const CheckoutModal: React.FC = () => {
       showToast('Please complete all required customer & delivery fields', 'warning');
       return;
     }
-    if (!riderPaymentAgreed) {
-      showToast('Please confirm that you will pay the rider for delivery on arrival', 'warning');
-      return;
-    }
     setIsProcessing(true);
-
-    const trimmedNotes = deliveryInstructions.trim();
-    const combinedDeliveryNotes = selectedDeliverySlot
-      ? `[Delivery Window: ${selectedDeliverySlot}]${trimmedNotes ? ` — ${trimmedNotes}` : ''}`
-      : trimmedNotes || undefined;
 
     const res = await createOrderFromCart(
       {
@@ -120,9 +108,9 @@ export const CheckoutModal: React.FC = () => {
         address: address.trim(),
         district: currentDistrictObj.name,
         landmark: landmark.trim() || undefined,
-        deliveryInstructions: combinedDeliveryNotes,
+        deliveryInstructions: deliveryInstructions.trim() || undefined,
       },
-      'monnify',
+      'paystack',
       marketingOptIn
     );
 
@@ -298,7 +286,7 @@ export const CheckoutModal: React.FC = () => {
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.name}>
-                      {d.name} ({d.zone} &middot; {d.estimatedHours})
+                      {d.name} ({d.zone})
                     </option>
                   ))}
                 </Select>
@@ -313,29 +301,12 @@ export const CheckoutModal: React.FC = () => {
                   placeholder="e.g. Near Banex Plaza"
                 />
               </div>
-              <div className="sm:col-span-2 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="co-window"
-                    className="block text-[13px] font-medium text-ink-secondary"
-                  >
-                    Preferred Abuja Delivery Window *
-                  </label>
-                  <Badge tone={abujaHours.isSameDayAvailable ? 'success' : 'warning'}>
-                    {abujaHours.nextDeliveryLabel} ({abujaHours.watTimeFormatted})
-                  </Badge>
-                </div>
-                <Select
-                  id="co-window"
-                  value={selectedDeliverySlot}
-                  onChange={(e) => setSelectedDeliverySlot(e.target.value)}
-                >
-                  {abujaHours.availableSlots.map((slot) => (
-                    <option key={slot.id} value={slot.label}>
-                      {slot.label} — {slot.sublabel}
-                    </option>
-                  ))}
-                </Select>
+              <div className="sm:col-span-2 p-3 rounded-control bg-brand-soft border border-brand-border text-[14px] text-ink">
+                <p className="font-semibold">Free delivery on {schedule.nextLabel}</p>
+                <p className="text-[13px] text-ink-secondary mt-0.5">
+                  Pay by {schedule.cutoffLabel}. If your payment arrives later, we deliver on the next Wednesday or
+                  Saturday and show you the new day.
+                </p>
               </div>
               <div className="sm:col-span-2">
                 <FieldLabel htmlFor="co-instructions">
@@ -370,40 +341,23 @@ export const CheckoutModal: React.FC = () => {
 
           {/* Order Cost Breakdown */}
           <div className="p-4 rounded-card bg-subtle border border-line space-y-2 text-[14px]">
-            <div className="flex justify-between text-ink-secondary">
-              <span>Items Subtotal ({cart.length} items):</span>
-              <span className="font-medium text-ink num">₦{cartSubtotal.toLocaleString()}</span>
-            </div>
             <div className="flex justify-between gap-3 text-ink-secondary">
-              <span>Delivery ({currentDistrictObj.name}):</span>
+              <span>Delivery to {currentDistrictObj.name}</span>
               <span className="font-medium text-ink text-right">{DELIVERY_POLICY.lineLabel}</span>
             </div>
             <div className="pt-3 border-t border-line flex justify-between items-baseline">
-              <span className="text-[15px] font-semibold text-ink">Pay Now (foodstuffs):</span>
+              <span className="text-[15px] font-semibold text-ink">Total ({cart.length} {cart.length === 1 ? 'item' : 'items'})</span>
               <span className="text-[20px] font-semibold text-ink num tracking-[-0.02em]">
                 ₦{grandTotal.toLocaleString()}
               </span>
             </div>
           </div>
 
-          {/* Delivery is paid to the rider on arrival */}
-          <div className="p-3 rounded-control bg-amber-50 border border-amber-200 text-[13px] text-ink space-y-2">
-            <p>
-              <strong className="font-semibold">{DELIVERY_POLICY.shortNote}</strong>{' '}
-              {DELIVERY_POLICY.estimate} We'll send you the rider's name, phone number and exact fare
-              before they arrive.
+          {shortfall > 0 && (
+            <p className="p-3 rounded-control bg-status-warning-bg border border-status-warning-border text-[13px] text-ink">
+              The minimum order is ₦{minOrder.toLocaleString()}. Please add ₦{shortfall.toLocaleString()} more.
             </p>
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                required
-                checked={riderPaymentAgreed}
-                onChange={(e) => setRiderPaymentAgreed(e.target.checked)}
-                className="w-4 h-4 mt-0.5 accent-brand shrink-0"
-              />
-              <span>{DELIVERY_POLICY.consent}</span>
-            </label>
-          </div>
+          )}
 
           {/* NDPA Transparency & Market Price Alert Opt-in */}
           <div className="space-y-2 text-[13px] text-ink-secondary">
@@ -415,7 +369,7 @@ export const CheckoutModal: React.FC = () => {
                 className="mt-1 w-4 h-4 accent-brand rounded"
               />
               <span>
-                Send me weekly Abuja market price drops &amp; fresh seasonal harvest alerts.
+                Send me weekly deals and fresh seasonal harvest alerts.
               </span>
             </label>
             <p className="text-[12px] text-ink-muted leading-[1.45]">
@@ -429,7 +383,7 @@ export const CheckoutModal: React.FC = () => {
               Cancel &amp; Return
             </Button>
 
-            <Button type="submit" size="lg" fullWidthOnMobile disabled={isProcessing}>
+            <Button type="submit" size="lg" fullWidthOnMobile disabled={isProcessing || shortfall > 0}>
               {isProcessing ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />

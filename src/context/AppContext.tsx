@@ -77,6 +77,10 @@ import {
 } from '../services/supabaseService';
 import { detectUserAbujaDistrict } from '../lib/abujaLocation';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
+import { getDeliverySchedule } from '../lib/abujaHours';
+import { cartSignature, checkoutSignature, readPendingCheckout } from '../lib/pendingCheckout';
+import { DEFAULT_STORE_SETTINGS } from '../lib/pricingTiers';
+import { fetchMinOrder } from '../services/accountsService';
 import { generateSecureId } from '../lib/securityUtils';
 import {
   initLiveAlertAudioUnlock,
@@ -225,7 +229,9 @@ interface AppContextType {
   ) => void;
   selectedOrderForTracking: Order | null;
   setSelectedOrderForTracking: (order: Order | null) => void;
-  // Online payment (Monnify): the order whose payment window is open, if any
+  // Smallest order we accept (set by the owner)
+  minOrder: number;
+  // Online payment: the order whose payment window is open, if any
   orderAwaitingPayment: Order | null;
   setOrderAwaitingPayment: (order: Order | null) => void;
   markOrderPaidLocally: (orderId: string, reference: string) => void;
@@ -565,16 +571,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [selectedOrderForTracking, setSelectedOrderForTracking] = useState<Order | null>(null);
   const [orderAwaitingPayment, setOrderAwaitingPayment] = useState<Order | null>(null);
+  const [minOrder, setMinOrder] = useState<number>(DEFAULT_STORE_SETTINGS.minOrder);
 
-  // Called after verify-monnify confirms a payment on the server, so the
+  // Called after verify-paystack confirms a payment on the server, so the
   // customer sees it at once (the database is already updated by then).
   const markOrderPaidLocally = (orderId: string, reference: string) => {
+    const paidOrder = orders.find((o) => o.id === orderId);
+    if (paidOrder && paidOrder.paymentStatus !== 'paid') {
+      // Staff are only told about an order once its money has arrived.
+      void triggerOperationalNotification({
+        event: 'new_order',
+        referenceNumber: paidOrder.orderNumber,
+        customerName: paidOrder.customer.name,
+        customerEmail: paidOrder.customer.email,
+        customerPhone: paidOrder.customer.phone,
+        district: paidOrder.customer.district,
+        totalNaira: paidOrder.total,
+        itemCount: paidOrder.items.length,
+        deliveryPin: getOrderDeliveryPin(paidOrder),
+      });
+    }
     const apply = (o: Order): Order => {
       if (o.id !== orderId || o.paymentStatus === 'paid') return o;
       const nextStatus: OrderStatus = o.orderStatus === 'order_received' ? 'payment_confirmed' : o.orderStatus;
       return {
         ...o,
         paymentStatus: 'paid',
+        deliveryDate: o.deliveryDate ?? getDeliverySchedule().nextDate,
         paymentReference: reference,
         orderStatus: nextStatus,
         statusHistory:
@@ -585,7 +608,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 {
                   status: nextStatus,
                   timestamp: new Date().toISOString(),
-                  note: 'Payment verified with Monnify',
+                  note: 'Payment confirmed',
                 },
               ],
       };
@@ -997,7 +1020,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (wants('catalog') && (forceCatalog || !silent || isAdminRouteRef.current || lastCatalogSyncAtRef.current === 0 || catalogStale || scopes !== 'all')) {
         const [liveCategories, liveProducts] = await Promise.all([
           getCategories(),
-          getProducts(),
+          getProducts(isAdminRouteRef.current && adminUserRef.current?.authMode === 'supabase'),
         ]);
 
         // Never overwrite state if a staff catalogue write began while this read was in flight
@@ -1646,7 +1669,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => { safeStore('mb_cart', cart); }, [cart]);
-  useEffect(() => { safeStore('mb_products', products); }, [products]);
+  // Buying costs (staff only) are never written to this browser's storage.
+  useEffect(() => {
+    safeStore(
+      'mb_products',
+      products.map((p) => ({
+        ...p,
+        variants: p.variants.map(({ obmSupplyPrice: _s, marketPurchaseEstCost: _m, marvabMarkup: _o, ...v }) => v),
+      }))
+    );
+  }, [products]);
+
+  useEffect(() => {
+    void fetchMinOrder().then((value) => {
+      if (value !== null) setMinOrder(value);
+    });
+  }, []);
+
+  // Empty the basket only once its payment is confirmed, however late that is.
+  useEffect(() => {
+    const pending = readPendingCheckout();
+    if (!pending || !orders.some((o) => o.id === pending.orderId && o.paymentStatus === 'paid')) return;
+    localStorage.removeItem('mb_pending_checkout');
+    setCart((current) => (pending.signature.startsWith(`${cartSignature(current)}||`) ? [] : current));
+  }, [orders]);
   useEffect(() => { safeStore('mb_categories', categories); }, [categories]);
   useEffect(() => { safeStore('mb_orders', orders); }, [orders]);
   useEffect(() => { safeStore('mb_custom_requests', customRequests); }, [customRequests]);
@@ -1742,7 +1788,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handleStorageChange = (e: StorageEvent) => {
       if (!e.newValue) return;
       try {
-        if (e.key === 'mb_products') {
+        // Stored products have no cost prices, so they must not replace the admin's list.
+        if (e.key === 'mb_products' && !isAdminRouteRef.current) {
           setProducts(JSON.parse(e.newValue));
         } else if (e.key === 'mb_categories') {
           setCategories(JSON.parse(e.newValue));
@@ -2081,8 +2128,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    if (cartSubtotal < minOrder) {
+      const err = `The minimum order is ₦${minOrder.toLocaleString()}. Please add ₦${(minOrder - cartSubtotal).toLocaleString()} more.`;
+      showToast(err, 'error');
+      return { ok: false, error: err };
+    }
+
     // 1. Live Supabase Mode: NEVER send frontend prices or totals — server computes everything from DB
     if (isSupabaseLive()) {
+      // The same unpaid basket checked out again reuses its order, so a late
+      // bank transfer and a second try can never become two orders.
+      const signature = checkoutSignature(cart, customer);
+      const previous = readPendingCheckout();
+      const reusable =
+        previous?.signature === signature &&
+        Date.now() - previous.at < 2 * 60 * 60 * 1000 &&
+        ordersRef.current.find((o) => o.id === previous.orderId && o.paymentStatus === 'pending' && !o.isLimited);
+      if (reusable) return { ok: true, order: reusable };
+
       const serverRes = await createVerifiedOrderInDb({
         customer,
         paymentMethod,
@@ -2115,26 +2178,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deliveryInstructions: verifiedOrder.customer.deliveryInstructions,
         marketingOptIn,
       });
-      clearCart();
+      // The basket stays saved until the payment is confirmed (see the effect
+      // that watches the pending checkout).
+      safeStore('mb_pending_checkout', { orderId: verifiedOrder.id, signature, at: Date.now() });
       setSelectedOrderForTracking(verifiedOrder);
-      void triggerOperationalNotification({
-        event: 'new_order',
-        referenceNumber: verifiedOrder.orderNumber,
-        customerName: verifiedOrder.customer.name,
-        customerEmail: verifiedOrder.customer.email,
-        customerPhone: verifiedOrder.customer.phone,
-        district: verifiedOrder.customer.district,
-        totalNaira: verifiedOrder.total,
-        itemCount: verifiedOrder.items.length,
-        deliveryPin: getOrderDeliveryPin(verifiedOrder),
-      });
       return { ok: true, order: verifiedOrder };
     }
 
     // 2. Offline / Local fallback mode (only when Supabase is not configured)
     const matchedDistrict = districts.find(d => d.name === customer.district) || selectedDistrict;
-    void matchedDistrict; // district still required to book the rider
-    const deliveryFee = 0; // delivery is paid to the rider on arrival
+    void matchedDistrict; // district still required to plan the delivery route
+    const deliveryFee = 0; // free for the customer
     const subtotal = cartSubtotal;
     const total = subtotal;
 
@@ -2147,7 +2201,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const product = products.find(p => p.id === item.productId);
         const variant = product?.variants.find(v => v.id === item.variantId);
         const authoritativePrice = variant?.price ?? item.unitPrice;
-        const estCost = variant?.marketPurchaseEstCost ? variant.marketPurchaseEstCost * item.quantity : authoritativePrice * 0.78 * item.quantity;
         return {
           id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
           productId: item.productId,
@@ -2158,7 +2211,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           quantity: item.quantity,
           subtotal: authoritativePrice * item.quantity,
           instructions: item.specialInstructions,
-          actualMarketCost: Math.round(estCost),
           substitutionStatus: 'original',
         };
       }),
@@ -2176,11 +2228,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         marketLocation: 'Abuja Operations Hub',
         shopperName: 'Assigned Shopper Pool',
         actualMarketTotalCost: Math.round(subtotal * 0.78),
-        packagingCost: 500,
+        packagingCost: 0,
         riderDeliveryFeePaid: 0,
         customerDeliveryFeeCollected: 0,
         productRevenue: subtotal,
-        netContribution: Math.round(subtotal * 0.22 - 500),
+        netContribution: Math.round(subtotal * 0.22),
       }
     };
 
@@ -2405,8 +2457,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     showToast(
       fullRefund
-        ? `Full refund (₦${cleanAmount.toLocaleString()}) recorded & KPIs updated for ${existing.orderNumber}`
-        : `Partial refund (₦${cleanAmount.toLocaleString()}) deducted from revenue & margins for ${existing.orderNumber}`,
+        ? `Full refund (₦${cleanAmount.toLocaleString()}) recorded for ${existing.orderNumber}`
+        : `Partial refund (₦${cleanAmount.toLocaleString()}) recorded for ${existing.orderNumber}`,
       'success'
     );
   };
@@ -2440,7 +2492,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
     }
-    showToast('Updated order sourcing and profit records', 'success');
+    showToast('Order updated', 'success');
   };
 
   const assignRider = (
@@ -2815,7 +2867,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     staffNotes?: string
   ) => {
     const subtotal = lineItems.reduce((acc, item) => acc + item.itemSubtotal, 0);
-    // Delivery is paid to the rider on arrival: quotations are foodstuffs only.
+    // Delivery is free for the customer; its cost is already in the item prices.
     void deliveryFee;
     const quotedDeliveryFee = 0;
     const totalPayable = subtotal;
@@ -3154,6 +3206,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         assignRider,
         selectedOrderForTracking,
         setSelectedOrderForTracking,
+        minOrder,
         orderAwaitingPayment,
         setOrderAwaitingPayment,
         markOrderPaidLocally,

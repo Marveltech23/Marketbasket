@@ -14,7 +14,7 @@ interface LegalPageProps {
 }
 
 export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
-  const { setActiveTab } = useApp();
+  const { setActiveTab, minOrder } = useApp();
   const isPrivacy = mode === 'privacy';
 
   return (
@@ -108,7 +108,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
                     3. Data Protection &amp; Payment Security
                   </h2>
                   <p>
-                    We do not sell, rent, or trade your personal details to third parties. Order records are stored in access-controlled encrypted databases with strict row-level security so customers only access their own orders. Online card, transfer, and USSD payments are handled securely via PCI-DSS compliant Nigerian payment processors — Food Basket never stores your full card number or CVV.
+                    We do not sell, rent, or trade your personal details to third parties. Order records are stored in access-controlled encrypted databases with strict row-level security so customers only access their own orders. Online card, transfer, and USSD payments are handled securely by Paystack, a PCI-DSS compliant payment company. Support chats are handled by tawk.to; please never share a card number, PIN or one-time code in a chat. Food Basket never stores your full card number or CVV.
                   </p>
                 </section>
 
@@ -125,10 +125,10 @@ export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
               <div className="space-y-6 text-[15px] text-ink-secondary leading-[1.6]">
                 <section className="space-y-2">
                   <h2 className="text-[18px] font-semibold text-ink tracking-[-0.02em]">
-                    1. Abuja Operating Hours &amp; Delivery Windows
+                    1. Opening Hours, Delivery Days &amp; Minimum Order
                   </h2>
                   <p>
-                    Food Basket operates <strong className="font-semibold text-ink">{BUSINESS_CONFIG.operatingHours}</strong> across Abuja FCT districts. Orders confirmed before <strong className="font-semibold text-ink">4:30 PM WAT</strong> (Monday–Saturday) qualify for same-day fresh selection and doorstep dispatch. Orders placed after 4:30 PM or on Sundays are scheduled for the next morning&rsquo;s fresh dispatch window.
+                    Food Basket operates <strong className="font-semibold text-ink">{BUSINESS_CONFIG.operatingHours}</strong> across Abuja FCT districts. We deliver every <strong className="font-semibold text-ink">Wednesday and Saturday</strong>. Orders paid by Monday 8:00 PM go out on Wednesday, and orders paid by Thursday 8:00 PM go out on Saturday. If your payment is confirmed after a cut-off, your order goes out on the next delivery day. The minimum order is <strong className="font-semibold text-ink">₦{minOrder.toLocaleString()}</strong>.
                   </p>
                 </section>
 
@@ -138,7 +138,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
                   </h2>
                   <ul className="list-disc pl-5 space-y-2">
                     <li>
-                      <strong className="font-semibold text-ink">Catalogue Orders:</strong> All catalogue prices are verified on our server at checkout and never silently increased after confirmation. Delivery is not charged online: you pay the dispatch rider (Bolt, inDrive or our own rider) directly when your order arrives, and we share the rider's fare with you before arrival.
+                      <strong className="font-semibold text-ink">Catalogue Orders:</strong> All catalogue prices are verified on our server at checkout and never silently increased after confirmation. The price you see is the full price you pay; there is no separate delivery charge and nothing to pay the rider.
                     </li>
                     <li>
                       <strong className="font-semibold text-ink">Traditional Measures:</strong> Items sold in Nigerian measures (Paint Bucket, Mudu, Derica, Tubers, Bunches, Heaps) are hand-picked for freshness and fullness. Natural agricultural weight/size variations apply to whole tubers, fruits, and live/fresh produce.

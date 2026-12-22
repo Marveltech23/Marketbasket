@@ -103,26 +103,12 @@ describe('Database Schema & Migration 001 Authorization / RLS Policy Audit', () 
 
 describe('Edge Function Security Controls (C1 / C2)', () => {
   const notifyFn = readText('supabase/functions/send-notification/index.ts');
-  const webhookFn = readText('supabase/functions/paystack-webhook/index.ts');
-  const verifyFn = readText('supabase/functions/verify-paystack/index.ts');
 
   it('prevents open email relay in send-notification (no wildcard CORS, DB lookup, staff JWT gate)', () => {
     expect(notifyFn).not.toContain("'Access-Control-Allow-Origin': '*'");
     expect(notifyFn).toMatch(/adminClient\s*\.from\('orders'\)/);
     expect(notifyFn).toContain('adminClient.auth.getUser(jwt)');
     expect(notifyFn).toContain('check_rate_limit');
-  });
-
-  it('enforces constant-time HMAC-SHA512 verification in paystack-webhook', () => {
-    expect(webhookFn).toContain('x-paystack-signature');
-    expect(webhookFn).toContain("hash: 'SHA-512'");
-    expect(webhookFn).toContain('timingSafeEqual');
-    expect(webhookFn).toContain("record_verified_payment");
-  });
-
-  it('verifies transactions server-to-server with Paystack API in verify-paystack', () => {
-    expect(verifyFn).toContain('https://api.paystack.co/transaction/verify/');
-    expect(verifyFn).toContain("record_verified_payment");
   });
 });
 

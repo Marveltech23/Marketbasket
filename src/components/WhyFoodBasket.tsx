@@ -19,7 +19,7 @@ export const WhyFoodBasket: React.FC = () => {
     },
     {
       title: 'Transparent Pricing',
-      desc: 'Fair, honest daily foodstuff rates with clear itemized breakdowns and zero hidden supermarket inflation.',
+      desc: 'The price you see is the price you pay, with free delivery to your door.',
       icon: Scale,
       span: 'lg:col-span-5',
     },

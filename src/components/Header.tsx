@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { getAbujaOperatingStatus } from '../lib/abujaHours';
+import { getDeliverySchedule } from '../lib/abujaHours';
 import {
   BUSINESS_CONFIG,
   getSupportPhoneHref,
@@ -45,7 +45,7 @@ export const Header: React.FC = () => {
   } = useApp();
 
   const firstName = customerProfile?.name?.trim().split(/\s+/)[0] || '';
-  const abujaHours = getAbujaOperatingStatus();
+  const { banner } = getDeliverySchedule();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
@@ -129,12 +129,10 @@ export const Header: React.FC = () => {
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                abujaHours.isSameDayAvailable ? 'bg-status-success' : 'bg-status-warning'
-              }`}
+              className="w-1.5 h-1.5 rounded-full shrink-0 bg-status-success"
               aria-hidden="true"
             />
-            <span className="truncate">{abujaHours.shortBanner}</span>
+            <span className="truncate">{banner}</span>
           </div>
 
           <div className="hidden md:flex items-center gap-4 lg:gap-5 text-ink-secondary shrink-0">
@@ -188,7 +186,7 @@ export const Header: React.FC = () => {
                       <div>
                         <p className="text-[13px] font-semibold text-ink">Confirm Abuja Location</p>
                         <p className="text-[12px] text-ink-muted">
-                          Select your area &middot; delivery is paid to the rider on arrival
+                          Select your area &middot; free delivery every Wednesday &amp; Saturday
                         </p>
                       </div>
                       {districtSource === 'gps' && <Badge tone="success">Auto</Badge>}
@@ -235,7 +233,7 @@ export const Header: React.FC = () => {
                               selectedDistrict.id === d.id ? 'text-white/75' : 'text-ink-muted'
                             }`}
                           >
-                            {d.zone} &middot; {d.estimatedHours}
+                            {d.zone}
                           </p>
                         </div>
                         {selectedDistrict.id === d.id && (
@@ -451,7 +449,7 @@ export const Header: React.FC = () => {
                 )}
               </span>
               <span className="hidden sm:inline-flex items-baseline gap-1.5 text-[13px]">
-                <span className="text-white/75 font-normal">Basket</span>
+                <span className="lg:hidden xl:inline text-white/75 font-normal">Basket</span>
                 <span className="font-semibold num">₦{cartSubtotal.toLocaleString()}</span>
               </span>
             </button>
@@ -574,7 +572,7 @@ export const Header: React.FC = () => {
             >
               {districts.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.zone} &middot; {d.estimatedHours})
+                  {d.name} ({d.zone})
                 </option>
               ))}
             </Select>

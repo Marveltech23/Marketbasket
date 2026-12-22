@@ -4,14 +4,19 @@ import { uploadCatalogImage } from '../services/supabaseService';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { AdminErrorLogPanel } from './AdminErrorLogPanel';
 import { AdminAccountingSection } from './AdminAccountingSection';
+import { AdminPaymentProblems } from './AdminPaymentProblems';
+import { AdminPricesPanel } from './AdminPricesPanel';
+import { fetchOwnerFinance, fetchShopperAccount, fetchStoreSettings } from '../services/accountsService';
+import { type AccountTotals, LOW_GAIN, gainOnMinimumOrder, paystackFee, sumAccounts } from '../lib/accounts';
+import { formatDeliveryDate } from '../lib/abujaHours';
 import {
+  DEFAULT_STORE_SETTINGS,
   DELIVERY_PROVIDERS,
   applyCustomListPricingMode,
   calculateTieredPricing,
   decomposeCustomerPrice,
 } from '../lib/pricingTiers';
 import {
- isDeliveryPaidToRider,
  getCustomerWhatsAppHref,
  buildOrderWhatsAppMessage,
  buildCustomListWhatsAppMessage,
@@ -205,6 +210,7 @@ export const AdminDashboard: React.FC = () => {
  isFullHistoryLoaded,
  loadFullAdminHistory,
  optimizeDatabaseStorage,
+ syncFromSupabase,
  showToast 
   } = useApp();
 
@@ -212,7 +218,7 @@ export const AdminDashboard: React.FC = () => {
  const [isLoadingFullHistory, setIsLoadingFullHistory] = useState(false);
  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
 
- const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
+ const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'prices' | 'payment-problems' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
 
  // Catalogue & Categories Manager state
  const [catalogueSubTab, setCatalogueSubTab] = useState<'products' | 'categories'>('products');
@@ -256,8 +262,7 @@ export const AdminDashboard: React.FC = () => {
  name: '1 Paint Bucket',
  unit: 'paint bucket',
  unitAmount: 1,
- price: 3500,
- marketPurchaseEstCost: 2700,
+ price: 0,
  inStock: true,
         },
  ],
@@ -400,6 +405,34 @@ export const AdminDashboard: React.FC = () => {
  if (adminUser?.role === 'shopper') setStaffRole('shopper');
  else if (adminUser?.role === 'dispatcher') setStaffRole('dispatcher');
   }, [adminUser?.role]);
+
+ // The owner's delivery cost, delivery share and minimum order
+ const [storeSettings, setStoreSettings] = useState(DEFAULT_STORE_SETTINGS);
+ const loadStoreSettings = async () => {
+   const saved = await fetchStoreSettings();
+   if (saved) setStoreSettings(saved);
+ };
+ useEffect(() => {
+   void loadStoreSettings();
+ }, [adminUser?.role]);
+
+ // Money totals for the owner's overview. Null until loaded, so we never show a false ₦0.
+ const [ownerTotals, setOwnerTotals] = useState<AccountTotals | null>(null);
+ const ordersKey = orders.map((o) => `${o.id}:${o.paymentStatus}`).join(',');
+ useEffect(() => {
+   if (staffRole !== 'lead' || activeSection !== 'overview') return;
+   let stale = false;
+   Promise.all([fetchShopperAccount(), fetchOwnerFinance()])
+     .then(([account, finance]) => {
+       if (!stale) setOwnerTotals(sumAccounts(account.orders, finance));
+     })
+     .catch(() => {
+       if (!stale) setOwnerTotals(null);
+     });
+   return () => {
+     stale = true;
+   };
+ }, [staffRole, activeSection, ordersKey]);
 
  // 4-Digit Proof-of-Delivery PIN Confirmation Modal state
  const [orderForPinDelivery, setOrderForPinDelivery] = useState<Order | null>(null);
@@ -663,9 +696,6 @@ export const AdminDashboard: React.FC = () => {
 
  // Order detail, sourcing & dispatch rider modal state (works across Orders AND Delivery tabs)
  const [selectedAdminOrder, setSelectedAdminOrder] = useState<Order | null>(null);
- const [marketCostInput, setMarketCostInput] = useState<number>(0);
- const [packagingCostInput, setPackagingCostInput] = useState<number>(0);
- const [riderFeePaidInput, setRiderFeePaidInput] = useState<number>(0);
  const [deliveryProviderInput, setDeliveryProviderInput] = useState<DeliveryProvider>('Bolt');
  const [quotePricingMode, setQuotePricingMode] = useState<'per_item' | 'whole_list_bulk'>('per_item');
  const [riderNameInput, setRiderNameInput] = useState('');
@@ -674,15 +704,10 @@ export const AdminDashboard: React.FC = () => {
  const [riderPlateInput, setRiderPlateInput] = useState('');
  const [riderEtaInput, setRiderEtaInput] = useState('35 - 45 mins');
  const [riderDispatchNoteInput, setRiderDispatchNoteInput] = useState('');
- const [riderFareInput, setRiderFareInput] = useState<number>(0);
  const [dispatchOutImmediately, setDispatchOutImmediately] = useState<boolean>(false);
 
  const openRiderAndSourcingModal = (o: Order) => {
  setSelectedAdminOrder(o);
- setMarketCostInput(o.sourcing?.actualMarketTotalCost || Math.round(o.subtotal * 0.78));
- setPackagingCostInput(o.sourcing?.packagingCost ?? 0);
- setRiderFeePaidInput(isDeliveryPaidToRider(o) ? 0 : (o.sourcing?.riderDeliveryFeePaid ?? o.deliveryFee));
- setRiderFareInput(o.assignedRider?.riderFare ?? 0);
  setDeliveryProviderInput(o.sourcing?.deliveryProvider || 'Bolt');
  setRiderNameInput(o.assignedRider?.name || '');
  setRiderPhoneInput(o.assignedRider?.phone || '');
@@ -711,22 +736,6 @@ export const AdminDashboard: React.FC = () => {
  const [substitutionAction, setSubstitutionAction] = useState<'substitute' | 'refund'>('substitute');
  const [refundAmount, setRefundAmount] = useState<number>(3500);
  const [substitutionNote, setSubstitutionNote] = useState('Customer contacted and approved change via phone.');
-
- // Calculations for Overview & Role Queues (uses real refund-adjusted revenue & contribution)
- const totalRevenue = orders.reduce(
-    (sum, o) =>
- sum +
-      (o.paymentStatus === 'paid'
-        ? o.sourcing?.productRevenue !== undefined
-          ? o.sourcing.productRevenue
- : o.subtotal
- : 0),
- 0
-  );
- const totalDeliveryCollected = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.deliveryFee : 0), 0);
- const totalMarketCost = orders.reduce((sum, o) => sum + (o.sourcing?.actualMarketTotalCost || 0), 0);
- const totalPackaging = orders.reduce((sum, o) => sum + (o.sourcing?.packagingCost || 0), 0);
- const totalGrossContribution = orders.reduce((sum, o) => sum + (o.sourcing?.netContribution || 0), 0);
 
  const newOrdersCount = orders.filter(
     (o) => o.orderStatus === 'order_received' || o.orderStatus === 'payment_confirmed'
@@ -923,39 +932,27 @@ export const AdminDashboard: React.FC = () => {
  setQuoteDeliveryFee(districtObj.deliveryFee);
 
  // Seed quotation line items from customer's latest list (carrying over any previously quoted unit prices)
- const prevPriceByItemId = new Map(
-      (req.quotation?.items || []).map((qi) => [qi.originalRequestItemId, qi.unitPrice])
-    );
+ const prevByItemId = new Map((req.quotation?.items || []).map((qi) => [qi.originalRequestItemId, qi]));
+ // New items start without a price: a guess here could be sent to the customer by mistake.
  const initialLineItems: QuotationLineItem[] = req.items.map((item, idx) => {
- let estPrice = prevPriceByItemId.get(item.id) ?? 3000;
- if (!prevPriceByItemId.has(item.id)) {
- if (item.foodstuffName.toLowerCase().includes('yam')) estPrice = 3500;
- if (item.foodstuffName.toLowerCase().includes('garri')) estPrice = 4500;
- if (item.foodstuffName.toLowerCase().includes('snail')) estPrice = 2200;
- if (item.foodstuffName.toLowerCase().includes('fish')) estPrice = 3800;
- if (item.foodstuffName.toLowerCase().includes('rice')) estPrice = 6800;
-      }
-      
-  const qtyNumber = parseFloat(item.quantity) || 1;
-  const pricing = decomposeCustomerPrice(estPrice, Math.round(estPrice * 0.75));
-
+  const previous = prevByItemId.get(item.id);
+  const unitPrice = previous?.unitPrice ?? 0;
   return {
-  id: `qi-${idx}-${Date.now()}`,
-  originalRequestItemId: item.id,
-  foodstuffName: `${item.foodstuffName} ${item.qualityVariety ? `(${item.qualityVariety})` : ''}`.trim(),
-  quantityRequested: `${item.quantity} ${item.unit}`,
-  quantityQuoted: `${item.quantity} ${item.unit}`,
-  unit: item.unit,
-  unitPrice: estPrice,
-  itemSubtotal: estPrice * qtyNumber,
-  marketCost: pricing.marketCost,
-  obmSupplyPrice: pricing.obmSupplyPrice,
-  marvabMarkup: pricing.marvabMarkup,
-  availability: 'available',
-  sourcingMarket: 'OBM Foods Network',
-  staffComment: 'Inspected and priced from today\'s fresh supply',
-       };
-     });
+    id: `qi-${idx}-${Date.now()}`,
+    originalRequestItemId: item.id,
+    foodstuffName: `${item.foodstuffName} ${item.qualityVariety ? `(${item.qualityVariety})` : ''}`.trim(),
+    quantityRequested: `${item.quantity} ${item.unit}`,
+    quantityQuoted: `${item.quantity} ${item.unit}`,
+    unit: item.unit,
+    unitPrice,
+    itemSubtotal: Math.round(unitPrice * parsePositiveQuantity(item.quantity, 1)),
+    obmSupplyPrice: previous?.obmSupplyPrice,
+    marvabMarkup: previous?.marvabMarkup,
+    availability: 'available',
+    sourcingMarket: 'OBM Foods Network',
+    staffComment: '',
+  };
+ });
 
   setQuotePricingMode('per_item');
   setQuoteItems(initialLineItems);
@@ -967,11 +964,10 @@ export const AdminDashboard: React.FC = () => {
   if (item.id === id) {
   const qtyNum = parsePositiveQuantity(item.quantityQuoted, 1);
   const safePrice = sanitizeNairaInput(newUnitPrice);
-  const safeObm = item.obmSupplyPrice ?? decomposeCustomerPrice(safePrice, item.marketCost).obmSupplyPrice;
   return {
            ...item,
   unitPrice: safePrice,
-  marvabMarkup: Math.max(0, safePrice - safeObm),
+  marvabMarkup: calculateTieredPricing(item.obmSupplyPrice ?? 0, 0, safePrice, storeSettings).marvabMarkup,
   itemSubtotal: Math.round(safePrice * qtyNum),
          };
        }
@@ -985,7 +981,7 @@ export const AdminDashboard: React.FC = () => {
       if (item.id === id) {
         const qtyNum = parsePositiveQuantity(item.quantityQuoted, 1);
         const safeObm = sanitizeNairaInput(newObmPrice);
-        const calc = calculateTieredPricing(safeObm, item.marketCost);
+        const calc = calculateTieredPricing(safeObm, item.marketCost, undefined, storeSettings);
         return {
           ...item,
           obmSupplyPrice: calc.obmSupplyPrice,
@@ -997,14 +993,9 @@ export const AdminDashboard: React.FC = () => {
       return item;
     });
     return quotePricingMode === 'whole_list_bulk'
-      ? applyCustomListPricingMode(updated, 'whole_list_bulk')
+      ? applyCustomListPricingMode(updated, 'whole_list_bulk', storeSettings)
       : updated;
   });
-  };
-
-  const handleUpdateQuoteItemMarketCost = (id: string, newMarketCost: number) => {
-  const safeCost = sanitizeNairaInput(newMarketCost);
-  setQuoteItems(prev => prev.map(item => (item.id === id ? { ...item, marketCost: safeCost } : item)));
   };
 
  const handleSendQuotationToCustomer = () => {
@@ -1024,6 +1015,18 @@ export const AdminDashboard: React.FC = () => {
  const zeroPriced = validItems.find((item) => !Number.isFinite(item.itemSubtotal) || item.itemSubtotal <= 0);
  if (zeroPriced) {
  showToast(`Please enter a price greater than ₦0 for "${zeroPriced.foodstuffName}" before sending.`, 'warning');
+ return;
+    }
+
+ const noShopperPrice = validItems.find((item) => !item.obmSupplyPrice);
+ if (noShopperPrice) {
+ showToast(`Please type the shopper's price for "${noShopperPrice.foodstuffName}".`, 'warning');
+ return;
+    }
+
+ const listTotal = validItems.reduce((sum, item) => sum + item.itemSubtotal, 0);
+ if (listTotal < storeSettings.minOrder) {
+ showToast(`This list is ₦${(storeSettings.minOrder - listTotal).toLocaleString()} below the ₦${storeSettings.minOrder.toLocaleString()} minimum order. Ask the customer to add more items.`, 'warning');
  return;
     }
 
@@ -1061,7 +1064,7 @@ export const AdminDashboard: React.FC = () => {
  const openErrorLogsCount = errorLogs.filter((l) => (l.status || 'open') !== 'resolved').length;
 
  const allNavItems: {
- id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'sourcing-margins' | 'error-logs';
+ id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'prices' | 'payment-problems' | 'sourcing-margins' | 'error-logs';
  label: string;
  count?: number;
  roles: ('lead' | 'shopper' | 'dispatcher')[];
@@ -1073,7 +1076,9 @@ export const AdminDashboard: React.FC = () => {
     { id: 'delivery', label: 'Delivery & Dispatch', count: dispatchQueueOrders.length || orders.length, roles: ['lead', 'dispatcher'], icon: <Truck className="w-4 h-4" /> },
     { id: 'customers', label: 'Customers CRM', count: customers.length, roles: ['lead'], icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: 'Catalogue & Categories', count: products.length, roles: ['lead', 'shopper'], icon: <ShoppingBag className="w-4 h-4" /> },
-    { id: 'sourcing-margins', label: 'Accounting & Split', roles: ['lead', 'shopper'], icon: <DollarSign className="w-4 h-4" /> },
+    { id: 'prices', label: 'Prices & Delivery Cost', roles: ['lead', 'shopper'], icon: <DollarSign className="w-4 h-4" /> },
+    { id: 'payment-problems', label: 'Payment Problems', roles: ['lead'], icon: <AlertCircle className="w-4 h-4" /> },
+    { id: 'sourcing-margins', label: 'Accounts', roles: ['lead', 'shopper'], icon: <DollarSign className="w-4 h-4" /> },
     { id: 'error-logs', label: 'Error Logs', count: openErrorLogsCount, roles: ['lead'], icon: <BadgeAlert className="w-4 h-4" /> },
  ];
 
@@ -1082,7 +1087,7 @@ export const AdminDashboard: React.FC = () => {
  const roleMeta = {
  lead: {
  title: 'Lead Manager',
- subtitle: 'Full access — revenue, margins, CRM, catalogue, picking & dispatch',
+ subtitle: 'Everything: orders, prices, accounts, customers and delivery',
     },
  shopper: {
  title: 'Shopper Desk',
@@ -1408,10 +1413,10 @@ export const AdminDashboard: React.FC = () => {
  className="p-5 text-left hover:bg-subtle/50 transition-colors"
                 >
                   <span className="text-[13px] font-medium text-ink-muted block">
- Product Revenue
+ Money customers paid
                   </span>
                   <span className="text-[26px] font-semibold text-ink mt-1.5 block num tracking-[-0.02em]">
-                    ₦{totalRevenue.toLocaleString()}
+                    {ownerTotals ? `₦${ownerTotals.received.toLocaleString()}` : '–'}
                   </span>
                   <span className="text-[13px] text-ink-muted mt-1 block num">
  From {orders.length} {orders.length === 1 ? 'order' : 'orders'} &middot; {deliveredOrdersCount} delivered
@@ -1424,13 +1429,13 @@ export const AdminDashboard: React.FC = () => {
  className="p-5 text-left hover:bg-subtle/50 transition-colors"
                 >
                   <span className="text-[13px] font-medium text-ink-muted block">
- Gross Contribution
+ My gain
                   </span>
                   <span className="text-[26px] font-semibold text-ink mt-1.5 block num tracking-[-0.02em]">
-                    ₦{totalGrossContribution.toLocaleString()}
+                    {ownerTotals ? `₦${ownerTotals.ownerGain.toLocaleString()}` : '–'}
                   </span>
                   <span className="text-[13px] text-ink-muted mt-1 block">
- After procurement &amp; packaging
+ After food, delivery and Paystack fees
                   </span>
                 </button>
 
@@ -2057,7 +2062,7 @@ export const AdminDashboard: React.FC = () => {
                         </td>
                         <td className="p-3">
                           <p className="font-bold text-brand num">₦{o.total.toLocaleString()}</p>
-                          <p className="text-[10px] text-ink-muted num">{isDeliveryPaidToRider(o) ? 'Food only · delivery paid to rider' : `Items: ₦${o.subtotal.toLocaleString()} + Del: ₦${o.deliveryFee.toLocaleString()}`}</p>
+                          <p className="text-[10px] text-ink-muted num">{o.deliveryDate ? `Delivery: ${formatDeliveryDate(o.deliveryDate)}` : ''}</p>
                         </td>
                         <td className="p-3">
                           {(() => {
@@ -2217,7 +2222,7 @@ export const AdminDashboard: React.FC = () => {
                                   </div>
                                   <div className="flex justify-between text-ink-secondary">
                                     <span>Delivery ({o.customer.district})</span>
-                                    <span className="font-bold num">{isDeliveryPaidToRider(o) ? `Customer pays rider${o.assignedRider?.riderFare ? ` ₦${o.assignedRider.riderFare.toLocaleString()}` : ''}` : `₦${o.deliveryFee.toLocaleString()}`}</span>
+                                    <span className="font-bold num">{o.deliveryFee > 0 ? `₦${o.deliveryFee.toLocaleString()}` : 'Free'}</span>
                                   </div>
                                   <div className="flex justify-between text-sm font-semibold text-brand pt-1 border-t border-stone-100">
                                     <span>Total Paid ({o.paymentMethod.replace(/_/g, ' ').toUpperCase()})</span>
@@ -2388,23 +2393,6 @@ export const AdminDashboard: React.FC = () => {
                                   </div>
                                 </div>
 
-                                {staffRole === 'lead' && o.sourcing && (
-                                  <div className="bg-brand-soft rounded-xl border border-emerald-200 p-3 text-[11px] space-y-1">
-                                    <p className="font-bold text-brand uppercase text-[10px]">
- Internal Margin Snapshot
-                                    </p>
-                                    <div className="flex justify-between text-ink-secondary">
-                                      <span>Market + Pack Cost:</span>
-                                      <span className="font-bold num">
-                                        ₦{(o.sourcing.actualMarketTotalCost + o.sourcing.packagingCost).toLocaleString()}
-                                      </span>
-                                    </div>
-                                    <div className="flex justify-between font-semibold text-emerald-900">
-                                      <span>Net Contribution:</span>
-                                      <span className="num">₦{o.sourcing.netContribution.toLocaleString()}</span>
-                                    </div>
-                                  </div>
-                                )}
                               </div>
                             </div>
                           </td>
@@ -3123,7 +3111,7 @@ export const AdminDashboard: React.FC = () => {
                                       ))}
                                     </div>
                                     <div className="pt-1.5 border-t border-emerald-200 flex justify-between font-semibold text-brand text-xs">
-                                      <span>{req.quotation.deliveryFee > 0 ? `Total Quoted (incl. ₦${req.quotation.deliveryFee.toLocaleString()} dispatch)` : 'Total Quoted (food only · delivery paid to rider)'}</span>
+                                      <span>Total Quoted (free delivery)</span>
                                       <span className="num">₦{req.quotation.totalPayable.toLocaleString()}</span>
                                     </div>
                                   </div>
@@ -3332,10 +3320,10 @@ export const AdminDashboard: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-bold text-ink uppercase tracking-wider">
-                          Itemize Foodstuff Prices (OBM Shopper &rarr; Auto 7-Tier Buyer Price):
+                          Item prices
                         </p>
                         <p className="text-[11px] text-ink-muted">
-                          Enter OBM Market Cost &amp; OBM Price — Marvab&apos;s tiered markup adds automatically (still editable).
+                          Type the shopper&apos;s price for each item. The customer price is worked out for you, and you can still change it.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -3344,7 +3332,7 @@ export const AdminDashboard: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setQuotePricingMode('per_item');
-                              setQuoteItems((prev) => applyCustomListPricingMode(prev, 'per_item'));
+                              setQuoteItems((prev) => applyCustomListPricingMode(prev, 'per_item', storeSettings));
                             }}
                             className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
                               quotePricingMode === 'per_item'
@@ -3358,7 +3346,7 @@ export const AdminDashboard: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setQuotePricingMode('whole_list_bulk');
-                              setQuoteItems((prev) => applyCustomListPricingMode(prev, 'whole_list_bulk'));
+                              setQuoteItems((prev) => applyCustomListPricingMode(prev, 'whole_list_bulk', storeSettings));
                             }}
                             className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
                               quotePricingMode === 'whole_list_bulk'
@@ -3404,11 +3392,8 @@ export const AdminDashboard: React.FC = () => {
                     <div className="border border-line rounded-2xl overflow-hidden divide-y divide-line">
                       {quoteItems.map((item) => {
                         const qtyNum = parseFloat(item.quantityQuoted) || 1;
-                        const obmUnit =
-                          item.obmSupplyPrice ?? decomposeCustomerPrice(item.unitPrice, item.marketCost).obmSupplyPrice;
-                        const mktUnit = item.marketCost ?? 0;
-                        const marvabUnit = Math.max(0, item.unitPrice - obmUnit);
-                        const obmGainUnit = mktUnit > 0 ? obmUnit - mktUnit : 0;
+                        const obmUnit = item.obmSupplyPrice ?? 0;
+                        const pricing = calculateTieredPricing(obmUnit, 0, item.unitPrice, storeSettings);
 
                         return (
                           <div key={item.id} className="p-3.5 space-y-2.5 bg-surface">
@@ -3461,24 +3446,10 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end bg-subtle p-2.5 rounded-xl border border-line">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end bg-subtle p-2.5 rounded-xl border border-line">
                               <div>
                                 <label className="block text-[10px] font-semibold text-ink-muted mb-0.5">
-                                  Market Cost (₦)
-                                </label>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  placeholder="e.g. 2600"
-                                  value={formatPositiveInputValue(mktUnit)}
-                                  onKeyDown={blockInvalidMoneyKeys}
-                                  onChange={(e) => handleUpdateQuoteItemMarketCost(item.id, sanitizeNairaInput(e.target.value))}
-                                  className="w-full p-1.5 border border-line rounded-lg bg-surface text-right font-medium text-ink num"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] font-semibold text-ink-muted mb-0.5">
-                                  OBM Price (₦)
+                                  Shopper&apos;s price (₦)
                                 </label>
                                 <input
                                   type="text"
@@ -3492,7 +3463,7 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                               <div>
                                 <label className="block text-[10px] font-semibold text-brand mb-0.5">
-                                  Buyer Unit Price (₦)
+                                  Customer price (₦)
                                 </label>
                                 <input
                                   type="text"
@@ -3509,10 +3480,11 @@ export const AdminDashboard: React.FC = () => {
                                 <span className="font-semibold text-[13px] text-ink num">
                                   ₦{item.itemSubtotal.toLocaleString()}
                                 </span>
-                                <span className="block text-[10px] text-ink-secondary num">
-                                  OBM: +₦{Math.round(obmGainUnit * qtyNum).toLocaleString()} &middot; Marvab: +₦
-                                  {Math.round(marvabUnit * qtyNum).toLocaleString()}
-                                </span>
+                                {staffRole === 'lead' && obmUnit > 0 && (
+                                  <span className={`block text-[10px] num ${pricing.marvabMarkup <= 0 ? 'text-status-danger font-semibold' : 'text-ink-secondary'}`}>
+                                    My part: ₦{Math.round(pricing.marvabMarkup * qtyNum).toLocaleString()}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -3521,67 +3493,41 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Stand-Alone Delivery Fee, 3-Bucket Split Preview & Staff Note */}
+                  {/* Total, the shopper's part and a note for the customer */}
                   {(() => {
-                    const foodTotal = quoteItems.reduce((acc, i) => acc + i.itemSubtotal, 0);
-                    const totalObmSupply = quoteItems.reduce((acc, i) => {
-                      const q = parseFloat(i.quantityQuoted) || 1;
-                      const obmU = i.obmSupplyPrice ?? decomposeCustomerPrice(i.unitPrice, i.marketCost).obmSupplyPrice;
-                      return acc + Math.round(obmU * q);
-                    }, 0);
-                    const totalMarvab = Math.max(0, foodTotal - totalObmSupply);
-                    const totalMktCost = quoteItems.reduce((acc, i) => {
-                      const q = parseFloat(i.quantityQuoted) || 1;
-                      return acc + Math.round((i.marketCost ?? 0) * q);
-                    }, 0);
-                    const totalObmGain = totalMktCost > 0 ? totalObmSupply - totalMktCost : 0;
+                    const listTotal = quoteItems.reduce((acc, i) => acc + i.itemSubtotal, 0);
+                    const shopperTotal = quoteItems.reduce(
+                      (acc, i) => acc + Math.round((i.obmSupplyPrice ?? 0) * (parseFloat(i.quantityQuoted) || 1)),
+                      0
+                    );
+                    const missing = storeSettings.minOrder - listTotal;
+                    const gain = listTotal - shopperTotal - storeSettings.deliveryCost - paystackFee(listTotal);
+                    const allPriced = quoteItems.every((i) => i.obmSupplyPrice);
 
                     return (
                       <div className="space-y-3 text-xs pt-2">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-ink-secondary font-bold mb-1">
-                              Delivery — Bolt / inDrive to {activeRequestForQuoting.district}:
-                            </label>
-                            <div className="p-2.5 rounded-xl border border-line bg-subtle font-semibold text-ink">
-                              Customer pays the rider on arrival
+                        <div className="p-3 bg-brand-soft/60 rounded-xl border border-brand/25 space-y-1 num">
+                          <div className="flex justify-between text-base font-semibold text-ink">
+                            <span>Customer pays (free delivery)</span>
+                            <span>₦{listTotal.toLocaleString()}</span>
+                          </div>
+                          <div className="flex justify-between text-ink-secondary">
+                            <span>Food money for the shopper</span>
+                            <span>₦{shopperTotal.toLocaleString()}</span>
+                          </div>
+                          {staffRole === 'lead' && allPriced && listTotal > 0 && (
+                            <div className={`flex justify-between ${gain < LOW_GAIN ? 'text-status-danger font-semibold' : 'text-ink-secondary'}`}>
+                              <span>My gain after delivery and Paystack fee</span>
+                              <span>{gain < 0 ? '-' : ''}₦{Math.abs(gain).toLocaleString()}</span>
                             </div>
-                            <p className="text-[10px] text-ink-muted mt-1">
-                              Not charged online. Enter the exact fare when you assign the rider.
-                            </p>
-                          </div>
-
-                          <div>
-                            <label className="block text-ink-secondary font-bold mb-1">
-                              Total Payable Online by Customer (Foodstuffs only):
-                            </label>
-                            <div className="p-2.5 bg-brand-soft/60 rounded-xl border border-brand/25 text-base font-semibold text-ink num">
-                              ₦{foodTotal.toLocaleString()}
-                            </div>
-                            <p className="text-[10px] text-ink-muted mt-1 num">
-                              Delivery is paid by the customer directly to the rider.
-                            </p>
-                          </div>
+                          )}
                         </div>
-
-                        {/* Internal 3-Bucket Split Preview (Never shown to customer) */}
-                        <div className="p-3 rounded-xl bg-subtle border border-line grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] num">
-                          <div>
-                            <span className="text-ink-muted block">OBM Shopper (Excl. Delivery)</span>
-                            <span className="font-semibold text-ink">
-                              ₦{totalObmSupply.toLocaleString()}
-                              {totalMktCost > 0 && ` (Earning: ₦${totalObmGain.toLocaleString()})`}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-ink-muted block">Marvab Technology Earning</span>
-                            <span className="font-semibold text-brand">₦{totalMarvab.toLocaleString()}</span>
-                          </div>
-                          <div>
-                            <span className="text-ink-muted block">Delivery (Driver)</span>
-                            <span className="font-semibold text-ink">Paid by customer to rider</span>
-                          </div>
-                        </div>
+                        {listTotal > 0 && missing > 0 && (
+                          <p className="font-semibold text-status-danger">
+                            ₦{missing.toLocaleString()} below the ₦{storeSettings.minOrder.toLocaleString()} minimum order.
+                            Ask the customer to add more items.
+                          </p>
+                        )}
 
                         <div>
                           <label className="block text-ink-secondary font-bold mb-1">Staff Sourcing Note for Customer:</label>
@@ -3659,6 +3605,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
 
                       <p className="text-[11px] text-ink-muted">
+                        {o.deliveryDate ? `${formatDeliveryDate(o.deliveryDate)} · ` : ''}
                         {rider ? `Rider: ${rider.name} (${rider.phone})` : 'No rider assigned yet'}
                       </p>
 
@@ -3713,7 +3660,7 @@ export const AdminDashboard: React.FC = () => {
                     <tr className="bg-stone-100 text-ink-secondary font-bold border-b border-line">
                       <th className="p-3">Order</th>
                       <th className="p-3">Customer Destination</th>
-                      <th className="p-3">Customer Fee / Rider Payout</th>
+                      <th className="p-3">Delivery Day</th>
                       <th className="p-3">Assigned Dispatch Rider</th>
                       <th className="p-3">Dispatch Status</th>
                       <th className="p-3 text-right">Actions</th>
@@ -3723,8 +3670,6 @@ export const AdminDashboard: React.FC = () => {
                     {orders.map((o) => {
  const isDelivered = o.orderStatus === 'delivered';
  const rider = o.assignedRider;
- const paidToRider = isDeliveryPaidToRider(o);
- const riderPaid = o.sourcing?.riderDeliveryFeePaid || o.deliveryFee;
 
  return (
                         <tr key={o.id} className="hover:bg-stone-50">
@@ -3737,24 +3682,7 @@ export const AdminDashboard: React.FC = () => {
                             )}
                           </td>
                           <td className="p-3">
-                            {paidToRider ? (
-                              <>
-                                <span className="font-bold text-ink">Customer pays rider</span>
-                                <span className="text-[11px] text-ink-muted block">
-                                  {rider?.riderFare ? `Fare: ₦${rider.riderFare.toLocaleString()}` : 'Fare not entered yet'}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="font-bold text-ink">₦{o.deliveryFee.toLocaleString()}</span>
-                                <span className="text-[11px] text-ink-muted block">
-                                  Rider gets: ₦{riderPaid.toLocaleString()}
-                                </span>
-                                <span className="text-[10px] text-emerald-700 font-medium">
-                                  Net delivery spread: ₦{(o.deliveryFee - riderPaid).toLocaleString()}
-                                </span>
-                              </>
-                            )}
+                            <span className="font-bold text-ink">{formatDeliveryDate(o.deliveryDate) || 'Not set'}</span>
                           </td>
                           <td className="p-3">
                             {rider ? (
@@ -4327,10 +4255,10 @@ export const AdminDashboard: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-bold text-ink uppercase tracking-wider">
-                          Measurement Units &amp; 7-Tier Auto Pricing (₦)
+                          Sizes and prices (₦)
                         </p>
                         <p className="text-[11px] text-ink-muted">
-                          Enter OBM Price to auto-calculate Marvab&apos;s tiered markup &amp; Buyer Price (you can override Buyer Price anytime).
+                          Type the shopper&apos;s price. The customer price is worked out for you, and you can still change it.
                         </p>
                       </div>
                       <button
@@ -4342,9 +4270,6 @@ export const AdminDashboard: React.FC = () => {
                             unit: 'paint bucket',
                             unitAmount: 1,
                             price: 0,
-                            marketPurchaseEstCost: 0,
-                            obmSupplyPrice: 0,
-                            marvabMarkup: 0,
                             inStock: true,
                           };
                           setFoodDraft({ ...foodDraft, variants: [...foodDraft.variants, newVar] });
@@ -4358,12 +4283,9 @@ export const AdminDashboard: React.FC = () => {
 
                     <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                       {foodDraft.variants.map((v, idx) => {
-                        const obmBase =
-                          v.obmSupplyPrice ?? decomposeCustomerPrice(v.price, v.marketPurchaseEstCost).obmSupplyPrice;
-                        const mktBase = v.marketPurchaseEstCost || 0;
-                        const marvabGain = Math.max(0, v.price - obmBase);
-                        const obmGain = mktBase > 0 ? obmBase - mktBase : 0;
-                        const tierInfo = calculateTieredPricing(obmBase, mktBase, v.price > 0 ? v.price : undefined);
+                        const shopperPrice = v.obmSupplyPrice ?? 0;
+                        const pricing = calculateTieredPricing(shopperPrice, 0, v.price > 0 ? v.price : undefined, storeSettings);
+                        const lowestGain = gainOnMinimumOrder(shopperPrice, v.price, storeSettings);
 
                         return (
                           <div
@@ -4427,44 +4349,25 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                             </div>
 
-                            {/* Row 2: Wide 3-Column Pricing Fields (fits ₦500,000+ with zero clipping) */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            {/* Row 2: prices */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                               <div>
                                 <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">
-                                  Market Cost (₦)
-                                </label>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  placeholder="e.g. 2600"
-                                  value={formatPositiveInputValue(mktBase)}
-                                  onKeyDown={blockInvalidMoneyKeys}
-                                  onChange={(e) => {
-                                    const updated = [...foodDraft.variants];
-                                    updated[idx] = { ...v, marketPurchaseEstCost: sanitizeNairaInput(e.target.value) };
-                                    setFoodDraft({ ...foodDraft, variants: updated });
-                                  }}
-                                  className="w-full p-2 rounded-lg border border-line-strong bg-white num"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] text-ink-muted font-semibold mb-0.5">
-                                  OBM Price (₦)
+                                  Shopper&apos;s price (₦)
                                 </label>
                                 <input
                                   type="text"
                                   inputMode="numeric"
                                   placeholder="e.g. 3000"
-                                  value={formatPositiveInputValue(obmBase)}
+                                  value={formatPositiveInputValue(shopperPrice)}
                                   onKeyDown={blockInvalidMoneyKeys}
                                   onChange={(e) => {
                                     const nextObm = sanitizeNairaInput(e.target.value);
-                                    const calc = calculateTieredPricing(nextObm, mktBase);
+                                    const calc = calculateTieredPricing(nextObm, 0, undefined, storeSettings);
                                     const updated = [...foodDraft.variants];
                                     updated[idx] = {
                                       ...v,
                                       obmSupplyPrice: calc.obmSupplyPrice,
-                                      marvabMarkup: calc.marvabMarkup,
                                       price: calc.customerPrice,
                                     };
                                     setFoodDraft({ ...foodDraft, variants: updated });
@@ -4474,7 +4377,7 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                               <div>
                                 <label className="block text-[10px] text-brand font-semibold mb-0.5">
-                                  Buyer Price (₦) *
+                                  Customer price (₦) *
                                 </label>
                                 <input
                                   type="text"
@@ -4488,8 +4391,6 @@ export const AdminDashboard: React.FC = () => {
                                     updated[idx] = {
                                       ...v,
                                       price: nextPrice,
-                                      obmSupplyPrice: obmBase,
-                                      marvabMarkup: Math.max(0, nextPrice - obmBase),
                                     };
                                     setFoodDraft({ ...foodDraft, variants: updated });
                                   }}
@@ -4498,20 +4399,11 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                             </div>
 
-                            {v.price > 0 && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary bg-surface px-2.5 py-1.5 rounded-lg border border-line num">
-                                <span>
-                                  OBM Shopper Gain:{' '}
-                                  <strong className="text-ink">₦{obmGain.toLocaleString()}</strong>
-                                </span>
-                                <span>
-                                  Marvab ({tierInfo.tier.name} &middot; {tierInfo.effectiveMarkupPercent}%):{' '}
-                                  <strong className="text-brand">+₦{marvabGain.toLocaleString()}</strong>
-                                </span>
-                                <span>
-                                  Buyer Pays: <strong className="text-ink">₦{v.price.toLocaleString()}</strong>
-                                </span>
-                              </div>
+                            {staffRole === 'lead' && v.price > 0 && shopperPrice > 0 && (
+                              <p className={`text-[11px] num ${lowestGain < LOW_GAIN ? 'text-status-danger font-semibold' : 'text-ink-secondary'}`}>
+                                My part ₦{pricing.marvabMarkup.toLocaleString()} · Delivery share ₦{pricing.deliveryShare.toLocaleString()} ·
+                                My gain on a minimum order ₦{lowestGain.toLocaleString()}
+                              </p>
                             )}
                           </div>
                         );
@@ -4767,15 +4659,27 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* SECTION 6: MARVAB & OBM FOODS ACCOUNTING & SPLIT */}
-        {activeSection === 'sourcing-margins' && (
-          <AdminAccountingSection
-            orders={orders}
+        {/* SECTION 6: PRICES, ACCOUNTS & PAYMENT PROBLEMS */}
+        {activeSection === 'prices' && (
+          <AdminPricesPanel
+            key={JSON.stringify(storeSettings)}
             products={products}
-            staffRole={staffRole}
-            onUpdateOrderSourcing={updateOrderSourcing}
+            settings={storeSettings}
+            isOwner={staffRole === 'lead'}
+            onSaved={async () => {
+              await syncFromSupabase(true);
+              await loadStoreSettings();
+            }}
             onNotify={showToast}
           />
+        )}
+
+        {activeSection === 'sourcing-margins' && (
+          <AdminAccountingSection isOwner={staffRole === 'lead'} refreshKey={ordersKey} onNotify={showToast} />
+        )}
+
+        {activeSection === 'payment-problems' && staffRole === 'lead' && (
+          <AdminPaymentProblems onOrderPaid={() => syncFromSupabase(true)} onNotify={showToast} />
         )}
 
         {/* SECTION 7: CUSTOMERS & MARKETING LEADS (ZERO-SIGNUP CRM) */}
@@ -5118,39 +5022,20 @@ export const AdminDashboard: React.FC = () => {
  className="w-full p-2.5 rounded-xl border border-line-strong"
  />
                   </div>
-                  {isDeliveryPaidToRider(selectedAdminOrder) ? (
-                    <div>
-                      <label className="block text-ink-secondary mb-1 font-semibold">Fare Customer Pays Rider (₦)</label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="e.g. 2300"
-                        value={formatPositiveInputValue(riderFareInput)}
-                        onKeyDown={blockInvalidMoneyKeys}
-                        onChange={(e) => setRiderFareInput(sanitizeNairaInput(e.target.value))}
-                        className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
-                      />
-                      <span className="text-[10px] text-ink-muted mt-0.5 block">
-                        Shown to the customer as &ldquo;pay the rider ₦X on arrival&rdquo;. Not charged online.
-                      </span>
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="block text-ink-secondary mb-1 font-semibold">Rider Payout Fee (₦)</label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="Enter driver fare"
-                        value={formatPositiveInputValue(riderFeePaidInput)}
-                        onKeyDown={blockInvalidMoneyKeys}
-                        onChange={(e) => setRiderFeePaidInput(sanitizeNairaInput(e.target.value))}
-                        className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
-                      />
-                      <span className="text-[10px] text-ink-muted mt-0.5 block">
-                        Customer paid ₦{selectedAdminOrder.deliveryFee.toLocaleString()} (Spread: ₦{(selectedAdminOrder.deliveryFee - riderFeePaidInput).toLocaleString()})
-                      </span>
-                    </div>
-                  )}
+                  <div>
+                    <label className="block text-ink-secondary mb-1 font-semibold">Delivery company</label>
+                    <select
+                      value={deliveryProviderInput}
+                      onChange={(e) => setDeliveryProviderInput(e.target.value as DeliveryProvider)}
+                      className="w-full p-2.5 rounded-xl border border-line-strong font-semibold bg-white"
+                    >
+                      {DELIVERY_PROVIDERS.filter((p) => p !== 'Pay Driver on Arrival' || p === deliveryProviderInput).map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="sm:col-span-2">
                     <label className="block text-ink-secondary mb-1 font-semibold">Dispatch Note for Customer (Optional)</label>
                     <input
@@ -5176,59 +5061,6 @@ export const AdminDashboard: React.FC = () => {
                 </label>
               </div>
 
-              {/* Section 2: Sourcing Financials & Stand-Alone Delivery */}
-              <div className="space-y-3 text-xs pt-3 border-t border-line">
-                <h4 className="font-bold text-ink uppercase tracking-wider">2. OBM Shopper Costs &amp; Stand-Alone Delivery (Staff Only)</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-ink-secondary mb-1 font-semibold">OBM Market Cost (₦):</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="Enter market cost"
-                      value={formatPositiveInputValue(marketCostInput)}
-                      onKeyDown={blockInvalidMoneyKeys}
-                      onChange={(e) => setMarketCostInput(sanitizeNairaInput(e.target.value))}
-                      className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-ink-secondary mb-1 font-semibold">Packaging Expenses (₦):</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="Optional"
-                      value={formatPositiveInputValue(packagingCostInput)}
-                      onKeyDown={blockInvalidMoneyKeys}
-                      onChange={(e) => setPackagingCostInput(sanitizeNairaInput(e.target.value))}
-                      className="w-full p-2.5 rounded-xl border border-line-strong font-bold num"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-ink-secondary mb-1 font-semibold">Stand-Alone Delivery Provider:</label>
-                    <select
-                      value={deliveryProviderInput}
-                      onChange={(e) => setDeliveryProviderInput(e.target.value as DeliveryProvider)}
-                      className="w-full p-2.5 rounded-xl border border-line-strong font-semibold bg-white"
-                    >
-                      {DELIVERY_PROVIDERS.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-stone-50 rounded-xl flex flex-wrap justify-between gap-2 font-bold text-xs num">
-                  <span>Food Subtotal: ₦{selectedAdminOrder.subtotal.toLocaleString()}</span>
-                  <span>{isDeliveryPaidToRider(selectedAdminOrder) ? `Delivery (${deliveryProviderInput}): paid by customer to rider` : `Stand-Alone Delivery (${deliveryProviderInput}): ₦${selectedAdminOrder.deliveryFee.toLocaleString()}`}</span>
-                  <span className="text-emerald-700">
-                    Food Margin: ₦{(selectedAdminOrder.subtotal - marketCostInput - packagingCostInput).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-
               {/* Save button */}
               <div className="pt-3 border-t border-line flex justify-end gap-2">
                 <button
@@ -5241,13 +5073,9 @@ export const AdminDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    updateOrderSourcing(selectedAdminOrder.id, {
-                      shopperName: 'OBM Foods',
-                      actualMarketTotalCost: marketCostInput,
-                      packagingCost: packagingCostInput,
-                      riderDeliveryFeePaid: riderFeePaidInput,
-                      deliveryProvider: deliveryProviderInput,
-                    });
+                    if (deliveryProviderInput !== (selectedAdminOrder.sourcing?.deliveryProvider || 'Bolt')) {
+                      updateOrderSourcing(selectedAdminOrder.id, { deliveryProvider: deliveryProviderInput });
+                    }
  if (riderNameInput.trim()) {
  if (!riderPhoneInput.trim()) {
  showToast('Please enter the dispatch rider phone number', 'warning');
@@ -5262,7 +5090,6 @@ export const AdminDashboard: React.FC = () => {
  vehiclePlate: riderPlateInput.trim() || undefined,
  eta: riderEtaInput.trim() || undefined,
  dispatchNote: riderDispatchNoteInput.trim() || undefined,
- riderFare: isDeliveryPaidToRider(selectedAdminOrder) && riderFareInput > 0 ? riderFareInput : undefined,
                         },
  dispatchOutImmediately
                       );

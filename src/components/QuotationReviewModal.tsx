@@ -36,6 +36,7 @@ export const QuotationReviewModal: React.FC = () => {
     setAccountInitialTab,
     setOrderAwaitingPayment,
     showToast,
+    minOrder,
   } = useApp();
 
   const [step, setStep] = useState<'review' | 'payment'>('review');
@@ -66,6 +67,8 @@ export const QuotationReviewModal: React.FC = () => {
       })
     : '24 hours from issue';
 
+  const shortfall = Math.max(0, minOrder - quotation.totalPayable);
+
   const handleProceedToPaymentStep = () => {
     if (isExpired) {
       showToast('This quotation has expired. Please request a refreshed quote.', 'warning');
@@ -83,9 +86,9 @@ export const QuotationReviewModal: React.FC = () => {
     setIsProcessing(true);
 
     // The server turns the quote into an order (payment: pending), then the
-    // Monnify window opens for it. The order is only marked paid after Monnify
+    // Paystack window opens for it. The order is only marked paid after Paystack
     // confirms the money on the server.
-    const res = await approveQuotationAndPay(quotation.id, 'monnify');
+    const res = await approveQuotationAndPay(quotation.id, 'paystack');
     setIsProcessing(false);
 
     if (!res.ok || !res.order) {
@@ -360,7 +363,7 @@ export const QuotationReviewModal: React.FC = () => {
               </p>
             </div>
             <Badge tone="success" className="bg-surface text-brand border-transparent">
-              Secured by Monnify
+              Secured by Paystack
             </Badge>
           </div>
 
@@ -371,7 +374,7 @@ export const QuotationReviewModal: React.FC = () => {
               {quotation.itemsSubtotal.toLocaleString()})
               {quotation.deliveryFee > 0
                 ? ` + ${quotation.customer.district} delivery (₦${quotation.deliveryFee.toLocaleString()})`
-                : ` · delivery paid to rider on arrival`}
+                : ` · free delivery`}
             </span>
             <span className="font-semibold text-ink num">
               Total: ₦{quotation.totalPayable.toLocaleString()}
@@ -379,15 +382,22 @@ export const QuotationReviewModal: React.FC = () => {
           </div>
 
           <p className="text-[13px] text-ink-muted">
-            Approving creates your order and opens Monnify&apos;s secure payment window. Pay by card, bank
-            transfer or USSD; your order is confirmed as soon as Monnify tells us the money has arrived.
+            Approving creates your order and opens Paystack&apos;s secure payment window. Pay by card, bank
+            transfer or USSD; your order is confirmed as soon as the money has arrived.
           </p>
+
+          {shortfall > 0 && (
+            <p className="p-3 rounded-control bg-status-warning-bg border border-status-warning-border text-[13px] text-ink">
+              The minimum order is ₦{minOrder.toLocaleString()}. Please go back and ask us to add ₦
+              {shortfall.toLocaleString()} more to this list.
+            </p>
+          )}
 
           {/* Pay Action */}
           <div className="space-y-3 pt-1">
             <Button
               size="lg"
-              disabled={isProcessing || isExpired}
+              disabled={isProcessing || isExpired || shortfall > 0}
               onClick={handleCompletePayment}
               className="w-full"
             >

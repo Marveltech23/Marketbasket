@@ -10,7 +10,7 @@ export const TestimonialsSection: React.FC = () => {
       areas: 'Wuse 2 · Maitama · Central Area · Utako',
       headline: 'Skip the crowded weekend market run',
       detail:
-        'Order weekly soup ingredients, tubers, grains, and cooking oils from your phone. Same-day dispatch runs Monday to Saturday for orders placed before 4:30 PM.',
+        'Order weekly soup ingredients, tubers, grains, and cooking oils from your phone. We deliver free every Wednesday and Saturday.',
       promise: 'Freshness inspected before packing',
     },
     {

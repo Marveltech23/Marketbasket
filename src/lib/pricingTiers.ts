@@ -1,5 +1,12 @@
-import type { DeliveryProvider, MarvabSettlementStatus, Order, Product } from '../types';
-import { parsePositiveQuantity, sanitizeCsvCell } from './securityUtils';
+import type { DeliveryProvider, StoreSettings } from '../types';
+import { parsePositiveQuantity } from './securityUtils';
+
+/** Used until the owner's saved settings load. Keep in step with migration 008. */
+export const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  deliveryCost: 3000,
+  deliverySharePercent: 8,
+  minOrder: 35000,
+};
 
 export interface PricingTier {
   id: string;
@@ -50,109 +57,82 @@ export function getTierForSupplyPrice(obmSupplyPrice: number): PricingTier {
 export interface TieredPricingBreakdown {
   tier: PricingTier;
   marketCost: number;
+  /** What the shopper charges us. Their own profit is already inside it. */
   obmSupplyPrice: number;
-  obmGain: number;
+  /** The owner's part: our percentage on top of the shopper's price. */
   marvabMarkup: number;
+  /** The part of the price that pays for "free" delivery. */
+  deliveryShare: number;
   customerPrice: number;
-  effectiveMarkupPercent: number;
+}
+
+export function getOwnerMarkup(shopperPrice: number): number {
+  if (shopperPrice <= 0) return 0;
+  const tier = getTierForSupplyPrice(shopperPrice);
+  return Math.max(tier.floorAmount, roundToNearest50((shopperPrice * tier.percent) / 100));
+}
+
+export function getDeliveryShare(priceBeforeDelivery: number, settings: StoreSettings): number {
+  return Math.min(
+    settings.deliveryCost,
+    roundToNearest50((priceBeforeDelivery * settings.deliverySharePercent) / 100)
+  );
 }
 
 /**
- * Forward pricing: given OBM Foods' supply price (and optional market stall cost),
- * compute Marvab Technology's auto-tiered markup and final Customer Selling Price.
+ * Customer price = shopper's price + our percentage + a delivery share.
+ * The database has the same rule (customer_price in migration 008).
+ * With a hand-typed price, our part is whatever that price leaves (it can be
+ * negative, which the admin page shows in red).
  */
 export function calculateTieredPricing(
-  obmSupplyPriceInput: number,
+  shopperPriceInput: number,
   marketCostInput?: number,
-  customCustomerPriceOverride?: number
+  customCustomerPrice?: number,
+  settings: StoreSettings = DEFAULT_STORE_SETTINGS
 ): TieredPricingBreakdown {
-  const obmSupplyPrice = Math.max(0, Math.round(Number(obmSupplyPriceInput) || 0));
+  const obmSupplyPrice = Math.max(0, Math.round(Number(shopperPriceInput) || 0));
   const marketCost = Math.max(0, Math.round(Number(marketCostInput ?? 0) || 0));
   const tier = getTierForSupplyPrice(obmSupplyPrice);
-
   if (obmSupplyPrice <= 0) {
-    return {
-      tier,
-      marketCost,
-      obmSupplyPrice: 0,
-      obmGain: 0,
-      marvabMarkup: 0,
-      customerPrice: 0,
-      effectiveMarkupPercent: 0,
-    };
+    return { tier, marketCost, obmSupplyPrice: 0, marvabMarkup: 0, deliveryShare: 0, customerPrice: 0 };
   }
 
-  const rawPercentMarkup = roundToNearest50((obmSupplyPrice * tier.percent) / 100);
-  const autoMarkup = Math.max(tier.floorAmount, rawPercentMarkup);
+  const autoMarkup = getOwnerMarkup(obmSupplyPrice);
+  const deliveryShare = getDeliveryShare(obmSupplyPrice + autoMarkup, settings);
   const customerPrice =
-    customCustomerPriceOverride !== undefined && Number.isFinite(customCustomerPriceOverride) && customCustomerPriceOverride > 0
-      ? Math.round(customCustomerPriceOverride)
-      : obmSupplyPrice + autoMarkup;
-
-  const marvabMarkup = Math.max(0, customerPrice - obmSupplyPrice);
-  const obmGain = marketCost > 0 ? obmSupplyPrice - marketCost : 0;
-  const effectiveMarkupPercent =
-    obmSupplyPrice > 0 ? Number(((marvabMarkup / obmSupplyPrice) * 100).toFixed(1)) : 0;
+    customCustomerPrice !== undefined && Number.isFinite(customCustomerPrice) && customCustomerPrice > 0
+      ? Math.round(customCustomerPrice)
+      : obmSupplyPrice + autoMarkup + deliveryShare;
 
   return {
     tier,
     marketCost,
     obmSupplyPrice,
-    obmGain,
-    marvabMarkup,
+    marvabMarkup: customerPrice - obmSupplyPrice - deliveryShare,
+    deliveryShare,
     customerPrice,
-    effectiveMarkupPercent,
   };
 }
 
 /**
- * Reverse decomposition for legacy/existing catalogue products or historical orders
- * where only customerPrice (and optionally marketCost) was recorded before tiered fields were saved.
+ * For an item with a customer price but no saved shopper price yet: the highest
+ * shopper price (in ₦50 steps) that still gives this customer price or less.
  */
 export function decomposeCustomerPrice(
   customerPriceInput: number,
-  marketCostInput?: number
+  marketCostInput?: number,
+  settings: StoreSettings = DEFAULT_STORE_SETTINGS
 ): TieredPricingBreakdown {
   const customerPrice = Math.max(0, Math.round(Number(customerPriceInput) || 0));
-  const marketCost = Math.max(0, Math.round(Number(marketCostInput ?? 0) || 0));
-
-  if (customerPrice <= 0) {
-    return calculateTieredPricing(0, marketCost);
+  let low = 0;
+  let high = Math.floor(customerPrice / 50);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (calculateTieredPricing(mid * 50, 0, undefined, settings).customerPrice <= customerPrice) low = mid;
+    else high = mid - 1;
   }
-
-  // Approximate the tier using customerPrice divided by (1 + pct)
-  let matchedTier = PRICING_TIERS[0];
-  for (const t of PRICING_TIERS) {
-    const estSupply = customerPrice / (1 + t.percent / 100);
-    if (estSupply >= t.minPrice && (t.maxPrice === null || estSupply <= t.maxPrice)) {
-      matchedTier = t;
-      break;
-    }
-  }
-
-  const estSupplyRaw = Math.round(customerPrice / (1 + matchedTier.percent / 100));
-  const rawMarkup = Math.max(matchedTier.floorAmount, roundToNearest50(customerPrice - estSupplyRaw));
-  // Never let Marvab markup push OBM supply price below marketCost (when marketCost is known and below customerPrice)
-  const maxSafeMarkup =
-    marketCost > 0 && customerPrice > marketCost
-      ? Math.min(rawMarkup, customerPrice - marketCost)
-      : Math.min(rawMarkup, Math.round(customerPrice * 0.2));
-
-  const marvabMarkup = Math.max(0, maxSafeMarkup);
-  const obmSupplyPrice = Math.max(0, customerPrice - marvabMarkup);
-  const obmGain = marketCost > 0 ? obmSupplyPrice - marketCost : 0;
-  const effectiveMarkupPercent =
-    obmSupplyPrice > 0 ? Number(((marvabMarkup / obmSupplyPrice) * 100).toFixed(1)) : 0;
-
-  return {
-    tier: matchedTier,
-    marketCost,
-    obmSupplyPrice,
-    obmGain,
-    marvabMarkup,
-    customerPrice,
-    effectiveMarkupPercent,
-  };
+  return calculateTieredPricing(low * 50, marketCostInput, customerPrice, settings);
 }
 
 /**
@@ -170,7 +150,7 @@ export function applyCustomListPricingMode<
     obmSupplyPrice?: number;
     marvabMarkup?: number;
   }
->(items: T[], mode: 'per_item' | 'whole_list_bulk'): T[] {
+>(items: T[], mode: 'per_item' | 'whole_list_bulk', settings: StoreSettings = DEFAULT_STORE_SETTINGS): T[] {
   if (items.length === 0) return items;
 
   if (mode === 'per_item') {
@@ -179,8 +159,8 @@ export function applyCustomListPricingMode<
       const baseObmUnit =
         item.obmSupplyPrice && item.obmSupplyPrice > 0
           ? item.obmSupplyPrice
-          : decomposeCustomerPrice(item.unitPrice, item.marketCost).obmSupplyPrice;
-      const calc = calculateTieredPricing(baseObmUnit, item.marketCost);
+          : decomposeCustomerPrice(item.unitPrice, item.marketCost, settings).obmSupplyPrice;
+      const calc = calculateTieredPricing(baseObmUnit, item.marketCost, undefined, settings);
       return {
         ...item,
         obmSupplyPrice: calc.obmSupplyPrice,
@@ -197,7 +177,7 @@ export function applyCustomListPricingMode<
     const baseObmUnit =
       item.obmSupplyPrice && item.obmSupplyPrice > 0
         ? item.obmSupplyPrice
-        : decomposeCustomerPrice(item.unitPrice, item.marketCost).obmSupplyPrice;
+        : decomposeCustomerPrice(item.unitPrice, item.marketCost, settings).obmSupplyPrice;
     return sum + baseObmUnit * qty;
   }, 0);
 
@@ -208,9 +188,9 @@ export function applyCustomListPricingMode<
     const baseObmUnit =
       item.obmSupplyPrice && item.obmSupplyPrice > 0
         ? item.obmSupplyPrice
-        : decomposeCustomerPrice(item.unitPrice, item.marketCost).obmSupplyPrice;
+        : decomposeCustomerPrice(item.unitPrice, item.marketCost, settings).obmSupplyPrice;
     const unitMarkup = Math.max(50, roundToNearest50((baseObmUnit * wholeTier.percent) / 100));
-    const nextUnitPrice = baseObmUnit + unitMarkup;
+    const nextUnitPrice = baseObmUnit + unitMarkup + getDeliveryShare(baseObmUnit + unitMarkup, settings);
     return {
       ...item,
       obmSupplyPrice: baseObmUnit,
@@ -219,210 +199,4 @@ export function applyCustomListPricingMode<
       itemSubtotal: Math.round(nextUnitPrice * qty),
     };
   });
-}
-
-export interface OrderAccountingBreakdown {
-  orderId: string;
-  orderNumber: string;
-  createdAt: string;
-  customerName: string;
-  district: string;
-  isCustomListOrder: boolean;
-  paymentStatus: Order['paymentStatus'];
-  orderStatus: Order['orderStatus'];
-  // Total cash received in OBM Foods' Moniepoint account
-  totalReceivedMoniepoint: number;
-  foodSubtotal: number;
-  // Bucket 1: Marvab Technology (To Transfer from OBM -> Marvab)
-  marvabEarnings: number;
-  marvabSettlementStatus: MarvabSettlementStatus;
-  marvabSettlementRef?: string;
-  marvabSettledAt?: string;
-  // Bucket 2: OBM Foods (Shopper Account — Delivery Strictly Excluded)
-  obmMarketCapital: number;
-  obmPackagingCost: number;
-  obmSupplyTotal: number;
-  obmShopperEarnings: number;
-  obmTotalAccount: number; // obmMarketCapital + obmPackagingCost + obmShopperEarnings (=== obmSupplyTotal)
-  // Bucket 3: Stand-Alone Delivery Record (Bolt / inDrive / Rider — NOT in OBM or Marvab earnings)
-  deliveryCollected: number;
-  deliveryDriverPaid: number;
-  deliveryVariance: number; // deliveryCollected - deliveryDriverPaid
-  deliveryProvider: DeliveryProvider;
-  // Reconciliation check (should always be 0)
-  reconciliationVariance: number;
-}
-
-/**
- * Breaks down any order into the exact 3 independent Moniepoint buckets:
- * 1) Marvab Technology Earning (To Transfer)
- * 2) OBM Foods Shopper Account (Market Cost + Packaging + OBM Earning — Delivery EXCLUDED)
- * 3) Stand-Alone Delivery Record (Bolt / inDrive / Rider — NOT added to OBM or Marvab)
- */
-export function calculateOrderAccounting(
-  order: Order,
-  products: Product[] = []
-): OrderAccountingBreakdown {
-  const s = order.sourcing;
-  const foodSubtotal = Math.max(0, Math.round(order.subtotal || 0));
-  const deliveryCollected = Math.max(0, Math.round(order.deliveryFee || 0));
-  const totalReceivedMoniepoint = foodSubtotal + deliveryCollected;
-
-  // Build quick variant lookup for products that already have saved obmSupplyPrice / marketPurchaseEstCost
-  const variantLookup = new Map<string, { marketCost?: number; obmSupplyPrice?: number; marvabMarkup?: number }>();
-  for (const p of products) {
-    for (const v of p.variants || []) {
-      variantLookup.set(`${p.id}::${v.name}`, {
-        marketCost: v.marketPurchaseEstCost,
-        obmSupplyPrice: v.obmSupplyPrice,
-        marvabMarkup: v.marvabMarkup,
-      });
-    }
-  }
-
-  // Estimate per-item breakdown when explicit order sourcing totals aren't saved yet
-  let itemMarketSum = 0;
-  let itemObmSupplySum = 0;
-  let itemMarvabSum = 0;
-
-  for (const item of order.items || []) {
-    const qty = Math.max(0, Number(item.quantity) || 1);
-    const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
-    const lookup = item.productId ? variantLookup.get(`${item.productId}::${item.variantName}`) : undefined;
-
-    const unitMarketCost =
-      item.actualMarketCost !== undefined && item.actualMarketCost > 0
-        ? item.actualMarketCost
-        : lookup?.marketCost ?? Math.round(unitPrice * 0.78);
-
-    let unitObmSupply = item.obmSupplyPrice ?? lookup?.obmSupplyPrice;
-    let unitMarvab = item.marvabMarkup ?? lookup?.marvabMarkup;
-
-    if (unitObmSupply === undefined || unitMarvab === undefined) {
-      const dec = decomposeCustomerPrice(unitPrice, unitMarketCost);
-      unitObmSupply = dec.obmSupplyPrice;
-      unitMarvab = dec.marvabMarkup;
-    }
-
-    itemMarketSum += Math.round(unitMarketCost * qty);
-    itemObmSupplySum += Math.round(unitObmSupply * qty);
-    itemMarvabSum += Math.round(unitMarvab * qty);
-  }
-
-  // Prefer explicit saved sourcing values when present
-  const marvabEarnings =
-    s?.marvabEarnings !== undefined && Number.isFinite(s.marvabEarnings)
-      ? Math.max(0, Math.round(s.marvabEarnings))
-      : Math.min(foodSubtotal, Math.max(0, Math.round(itemMarvabSum)));
-
-  const obmSupplyTotal =
-    s?.obmSupplyTotal !== undefined && Number.isFinite(s.obmSupplyTotal)
-      ? Math.max(0, Math.round(s.obmSupplyTotal))
-      : Math.max(0, foodSubtotal - marvabEarnings);
-
-  const obmMarketCapital =
-    s?.actualMarketTotalCost !== undefined && Number.isFinite(s.actualMarketTotalCost)
-      ? Math.max(0, Math.round(s.actualMarketTotalCost))
-      : Math.min(obmSupplyTotal, Math.max(0, Math.round(itemMarketSum)));
-
-  const obmPackagingCost =
-    s?.packagingCost !== undefined && Number.isFinite(s.packagingCost)
-      ? Math.max(0, Math.round(s.packagingCost))
-      : 0;
-
-  // OBM Shopper Earnings strictly exclude delivery fees!
-  const obmShopperEarnings =
-    s?.obmEarnings !== undefined && Number.isFinite(s.obmEarnings)
-      ? Math.round(s.obmEarnings)
-      : obmSupplyTotal - obmMarketCapital - obmPackagingCost;
-
-  // OBM Total Account = Market Capital + Packaging + OBM Shopper Earnings (always equals foodSubtotal - marvabEarnings)
-  const obmTotalAccount = foodSubtotal - marvabEarnings;
-
-  // Stand-Alone Delivery Record (Bolt / inDrive / Rider)
-  const deliveryDriverPaid =
-    s?.riderDeliveryFeePaid !== undefined && Number.isFinite(s.riderDeliveryFeePaid)
-      ? Math.max(0, Math.round(s.riderDeliveryFeePaid))
-      : deliveryCollected;
-
-  const deliveryProvider: DeliveryProvider = s?.deliveryProvider || 'Bolt';
-  const deliveryVariance = deliveryCollected - deliveryDriverPaid;
-
-  const reconciliationVariance =
-    totalReceivedMoniepoint - (marvabEarnings + obmTotalAccount + deliveryCollected);
-
-  return {
-    orderId: order.id,
-    orderNumber: order.orderNumber,
-    createdAt: order.createdAt,
-    customerName: order.customer.name,
-    district: order.customer.district,
-    isCustomListOrder: Boolean(order.isCustomListOrder),
-    paymentStatus: order.paymentStatus,
-    orderStatus: order.orderStatus,
-    totalReceivedMoniepoint,
-    foodSubtotal,
-    marvabEarnings,
-    marvabSettlementStatus: s?.marvabSettlementStatus || 'unsettled',
-    marvabSettlementRef: s?.marvabSettlementRef,
-    marvabSettledAt: s?.marvabSettledAt,
-    obmMarketCapital,
-    obmPackagingCost,
-    obmSupplyTotal,
-    obmShopperEarnings,
-    obmTotalAccount,
-    deliveryCollected,
-    deliveryDriverPaid,
-    deliveryVariance,
-    deliveryProvider,
-    reconciliationVariance,
-  };
-}
-
-export function generateAccountingCsv(rows: OrderAccountingBreakdown[]): string {
-  const headers = [
-    'Order Number',
-    'Date',
-    'Customer',
-    'District',
-    'Order Type',
-    'Status',
-    'Total Received (Moniepoint NGN)',
-    'Food Subtotal (NGN)',
-    'OBM Market Cost (NGN)',
-    'OBM Packaging (NGN)',
-    'OBM Shopper Earning (NGN)',
-    'Marvab Technology Earning (NGN)',
-    'Stand-Alone Delivery Collected (NGN)',
-    'Delivery Provider',
-    'Delivery Driver Paid (NGN)',
-    'Marvab Transfer Status',
-    'Moniepoint Transfer Ref',
-  ];
-
-  const lines = rows.map((r) =>
-    [
-      r.orderNumber,
-      new Date(r.createdAt).toLocaleDateString('en-NG'),
-      r.customerName,
-      r.district,
-      r.isCustomListOrder ? 'Custom List' : 'Catalogue',
-      r.orderStatus,
-      r.totalReceivedMoniepoint,
-      r.foodSubtotal,
-      r.obmMarketCapital,
-      r.obmPackagingCost,
-      r.obmShopperEarnings,
-      r.marvabEarnings,
-      r.deliveryCollected,
-      r.deliveryProvider,
-      r.deliveryDriverPaid,
-      r.marvabSettlementStatus,
-      r.marvabSettlementRef || '',
-    ]
-      .map((val) => sanitizeCsvCell(val))
-      .join(',')
-  );
-
-  return [headers.map((h) => sanitizeCsvCell(h)).join(','), ...lines].join('\n');
 }

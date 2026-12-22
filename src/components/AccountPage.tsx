@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
-import { DELIVERY_POLICY, formatRiderFareLine, getSupportWhatsAppHref, isDeliveryPaidToRider } from '../lib/businessConfig';
-import { isMonnifyConfigured } from '../lib/monnify';
+import { DELIVERY_POLICY, getSupportWhatsAppHref } from '../lib/businessConfig';
+import { formatDeliveryDate } from '../lib/abujaHours';
+import { openSupportChat } from '../lib/liveChat';
 import { sanitizeQuantityInput } from '../lib/securityUtils';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
 import {
@@ -386,6 +387,12 @@ export const AccountPage: React.FC = () => {
             </span>
           </div>
 
+          {order.paymentStatus === 'paid' && order.deliveryDate && order.orderStatus !== 'delivered' && (
+            <p className="text-[14px] text-ink">
+              Delivery day: <strong className="font-semibold">{formatDeliveryDate(order.deliveryDate)}</strong>
+            </p>
+          )}
+
           {/* Solid Tokenized Progress Bar */}
           <div className="space-y-1.5">
             <div className="h-2 w-full bg-subtle rounded-full overflow-hidden">
@@ -417,7 +424,7 @@ export const AccountPage: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-col sm:items-end gap-2 shrink-0">
-              {isMonnifyConfigured() && (
+              {order.paymentMethod === 'paystack' && !order.isLimited && (
                 <button
                   type="button"
                   onClick={() => setOrderAwaitingPayment(order)}
@@ -426,17 +433,14 @@ export const AccountPage: React.FC = () => {
                   Pay ₦{order.total.toLocaleString()} now
                 </button>
               )}
-              <a
-                href={getSupportWhatsAppHref(
-                  `Hello Food Basket! I need help paying for Order #${order.orderNumber} (₦${order.total.toLocaleString()}).`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => void openSupportChat(order.orderNumber)}
                 className="min-h-[36px] text-[13px] font-medium text-brand hover:underline inline-flex items-center justify-center gap-1.5"
               >
                 <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
-                <span>Need help? WhatsApp us</span>
-              </a>
+                <span>Chat with support</span>
+              </button>
             </div>
           </div>
         )}
@@ -517,11 +521,6 @@ export const AccountPage: React.FC = () => {
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
-                    {formatRiderFareLine(order) && (
-                      <p className="text-[13px] font-semibold text-ink pt-0.5">
-                        {formatRiderFareLine(order)}
-                      </p>
-                    )}
                     {order.assignedRider.dispatchNote && (
                       <p className="text-[13px] text-ink pt-0.5">
                         {order.assignedRider.dispatchNote}
@@ -531,7 +530,8 @@ export const AccountPage: React.FC = () => {
                 ) : (
                   <p className="text-[13px] text-ink-muted mt-1">
                     Rider will be assigned as soon as your basket is packed.
-                    {isDeliveryPaidToRider(order) ? ` ${DELIVERY_POLICY.shortNote}` : ''}
+                    {' '}
+                    {DELIVERY_POLICY.shortNote}
                   </p>
                 )}
               </div>
@@ -655,8 +655,8 @@ export const AccountPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[13px] text-ink-secondary">
             <span className="num">
-              {isDeliveryPaidToRider(order)
-                ? `Items ₦${order.subtotal.toLocaleString()} · Delivery (${order.customer.district}): ${DELIVERY_POLICY.lineLabel.toLowerCase()}`
+              {order.deliveryFee === 0
+                ? `Free delivery to ${order.customer.district}`
                 : `Items ₦${order.subtotal.toLocaleString()} + Delivery (${order.customer.district}) ₦${order.deliveryFee.toLocaleString()}`}
             </span>
             <span className="font-semibold text-[16px] text-ink num">
@@ -1098,7 +1098,7 @@ export const AccountPage: React.FC = () => {
                   <span className="num">
                     ₦{readyQuoteRequests[0].quotation?.totalPayable.toLocaleString()}
                   </span>{' '}
-                  (foodstuffs; delivery paid to rider)
+                  with free delivery
                 </p>
               </div>
             </div>
@@ -1467,7 +1467,7 @@ export const AccountPage: React.FC = () => {
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.name}>
-                      {d.name} ({d.zone} &middot; {d.estimatedHours})
+                      {d.name} ({d.zone})
                     </option>
                   ))}
                 </Select>

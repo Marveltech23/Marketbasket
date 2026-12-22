@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isLiveChatConfigured, openSupportChat } from '../lib/liveChat';
 import { useApp } from '../context/AppContext';
 import {
   BUSINESS_CONFIG,
@@ -80,6 +81,15 @@ export const ContactPage: React.FC = () => {
                 <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Chat on WhatsApp</span>
               </a>
+              {isLiveChatConfigured() && (
+                <button
+                  type="button"
+                  onClick={() => void openSupportChat()}
+                  className="mt-2 block text-[13px] font-medium text-brand hover:underline min-h-[36px]"
+                >
+                  Or chat with us live here
+                </button>
+              )}
             </div>
           </Card>
 
@@ -238,7 +248,7 @@ export const ContactPage: React.FC = () => {
                     <div>
                       <span className="text-[14px] font-medium text-ink">{d.name}</span>
                       <span className="text-[13px] text-ink-muted block">
-                        {d.zone} &middot; {d.estimatedHours}
+                        {d.zone}
                       </span>
                     </div>
                     <span className="text-[12px] font-medium text-ink-secondary shrink-0">

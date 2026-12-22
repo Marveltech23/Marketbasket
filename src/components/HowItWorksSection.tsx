@@ -15,7 +15,7 @@ export const HowItWorksSection: React.FC = () => {
     {
       step: '02',
       title: 'Confirm Your Order',
-      desc: 'Review exact prices and measures. You pay for foodstuffs online; delivery is paid to the rider on arrival. For custom lists, we send an itemized quote for your approval first.',
+      desc: 'Review exact prices and measures. The price you see is all you pay: delivery is free. For custom lists, we send an itemized quote for your approval first.',
     },
     {
       step: '03',
@@ -25,7 +25,7 @@ export const HowItWorksSection: React.FC = () => {
     {
       step: '04',
       title: 'Delivered to Your Door',
-      desc: 'Your foodstuffs are neatly packed into clean, sanitized crates and dispatched straight to your home or kitchen in Abuja.',
+      desc: 'Your foodstuffs are neatly packed into clean, sanitized crates and delivered free to your home or kitchen in Abuja every Wednesday and Saturday.',
     },
   ];
 

@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { ResilientImage } from './ResilientImage';
 import { DELIVERY_POLICY } from '../lib/businessConfig';
+import { getDeliverySchedule } from '../lib/abujaHours';
 import { Button, Select, Badge, StatePanel } from './ui';
 import {
   X,
@@ -25,6 +26,7 @@ export const CartDrawer: React.FC = () => {
     removeFromCart,
     updateCartInstructions,
     cartSubtotal,
+    minOrder,
     selectedDistrict,
     setSelectedDistrict,
     districtSource,
@@ -45,6 +47,9 @@ export const CartDrawer: React.FC = () => {
   }, [isCartOpen, setIsCartOpen]);
 
   if (!isCartOpen) return null;
+
+  const schedule = getDeliverySchedule();
+  const shortfall = Math.max(0, minOrder - cartSubtotal);
 
   const handleProceedToCheckout = () => {
     setIsCartOpen(false);
@@ -154,12 +159,12 @@ export const CartDrawer: React.FC = () => {
                 >
                   {districts.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({d.zone} &middot; {d.estimatedHours})
+                      {d.name} ({d.zone})
                     </option>
                   ))}
                 </Select>
                 <p className="text-[12px] text-ink-muted">
-                  Confirm your Abuja area &mdash; delivery is paid to the rider on arrival.
+                  Free delivery on {schedule.nextLabel} if you order by {schedule.cutoffLabel}.
                 </p>
               </div>
 
@@ -251,30 +256,46 @@ export const CartDrawer: React.FC = () => {
         {cart.length > 0 && (
           <div className="p-5 border-t border-line bg-surface space-y-4">
             <div className="space-y-2 text-[14px] text-ink-secondary">
-              <div className="flex justify-between">
-                <span>Foodstuffs Subtotal</span>
-                <span className="font-medium text-ink num">₦{cartSubtotal.toLocaleString()}</span>
-              </div>
               <div className="flex justify-between gap-3">
                 <span>Delivery ({selectedDistrict.name})</span>
                 <span className="font-medium text-ink text-right">{DELIVERY_POLICY.lineLabel}</span>
               </div>
               <div className="flex justify-between items-baseline pt-3 border-t border-line">
-                <span className="text-[15px] font-semibold text-ink">Foodstuffs Total</span>
+                <span className="text-[15px] font-semibold text-ink">Total</span>
                 <span className="text-[18px] font-semibold text-ink num">
                   ₦{cartSubtotal.toLocaleString()}
                 </span>
               </div>
             </div>
 
-            <Button onClick={handleProceedToCheckout} size="lg" className="w-full">
+            {shortfall > 0 && (
+              <div className="space-y-2" role="status">
+                <p className="text-[14px] text-ink">
+                  Add <strong className="font-semibold num">₦{shortfall.toLocaleString()}</strong> more to check out.
+                </p>
+                <div className="h-1.5 rounded-full bg-subtle overflow-hidden">
+                  <div
+                    className="h-full bg-brand rounded-full"
+                    style={{ width: `${Math.min(100, (cartSubtotal / minOrder) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-[12px] text-ink-muted num">Minimum order ₦{minOrder.toLocaleString()}</p>
+              </div>
+            )}
+
+            <Button
+              onClick={handleProceedToCheckout}
+              disabled={shortfall > 0}
+              size="lg"
+              className="w-full"
+            >
               <span>Proceed to Checkout</span>
               <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
             </Button>
 
             <div className="flex items-center justify-center gap-1.5 text-[12px] text-ink-muted">
               <ShieldCheck className="w-3.5 h-3.5 text-brand" strokeWidth={1.75} />
-              <span>Secured checkout &middot; Door-to-door Abuja dispatch</span>
+              <span>Secured checkout &middot; Free door-to-door delivery</span>
             </div>
           </div>
         )}

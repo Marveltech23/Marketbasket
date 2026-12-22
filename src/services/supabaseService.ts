@@ -168,6 +168,7 @@ const mapDbOrderToAppOrder = (row: any): Order => {
     statusHistory: Array.isArray(row.status_history) ? row.status_history : [],
     assignedRider: row.assigned_rider || undefined,
     deliveryPin: row.delivery_pin || undefined,
+    deliveryDate: row.delivery_date || undefined,
     paymentReference: row.payment_reference || undefined,
     isCustomListOrder: Boolean(row.is_custom_list_order),
     quotationId: row.quotation_id || undefined,
@@ -261,9 +262,8 @@ const mapDbRequestToAppRequest = (row: any): CustomShoppingRequest => {
           },
           items: Array.isArray(latestQuote.items) ? latestQuote.items : [],
           itemsSubtotal: Number(latestQuote.items_subtotal || 0),
-          // Migration 006: a quotation still awaiting approval is charged for
-          // foodstuffs only (the customer pays the rider for delivery), so an
-          // older quote that listed a delivery fee is shown without it.
+          // Delivery is free for the customer, so an older quote that listed a
+          // delivery fee is shown without it while it awaits approval.
           deliveryFee:
             latestQuote.status === 'awaiting_customer_approval'
               ? 0
@@ -278,6 +278,10 @@ const mapDbRequestToAppRequest = (row: any): CustomShoppingRequest => {
       : undefined,
   };
 };
+
+// Messages the server writes for customers; everything else stays masked.
+const customerMessage = (error: { message?: string } | null): string | null =>
+  /^(The minimum order is|Please refresh the page)/.test(error?.message || '') ? error!.message! : null;
 
 export const supabaseService = {
   isConnected(): boolean {
@@ -311,7 +315,8 @@ export const supabaseService = {
   },
 
   // 2. Fetch Products + Variants
-  async getProducts(): Promise<Product[]> {
+  // Buying costs are staff-only (variant_costs), so only the admin page asks for them.
+  async getProducts(withCosts = false): Promise<Product[]> {
     if (!this.isConnected() || !supabase) {
       return INITIAL_PRODUCTS;
     }
@@ -328,6 +333,11 @@ export const supabaseService = {
         if (prodErr) console.warn('Falling back to local products:', prodErr.message);
         return INITIAL_PRODUCTS;
       }
+
+      const { data: costRows } = withCosts
+        ? await supabase.from('variant_costs').select('variant_id, shopper_price, market_cost')
+        : { data: [] };
+      const costs = new Map((costRows || []).map((c: any) => [c.variant_id as string, c]));
 
       return productsData.map((p: any) => ({
         id: p.id,
@@ -350,15 +360,8 @@ export const supabaseService = {
             unit: v.unit,
             unitAmount: Number(v.unit_amount || 1),
             price: Number(v.price || 0),
-            marketPurchaseEstCost: Number(v.market_purchase_est_cost || 0),
-            obmSupplyPrice:
-              v.obm_supply_price !== null && v.obm_supply_price !== undefined
-                ? Number(v.obm_supply_price)
-                : undefined,
-            marvabMarkup:
-              v.marvab_markup !== null && v.marvab_markup !== undefined
-                ? Number(v.marvab_markup)
-                : undefined,
+            marketPurchaseEstCost: costs.get(v.id)?.market_cost ?? undefined,
+            obmSupplyPrice: costs.get(v.id)?.shopper_price ?? undefined,
             inStock: Boolean(v.in_stock),
           }))
           .sort((a: any, b: any) => a.price - b.price || a.id.localeCompare(b.id)),
@@ -455,35 +458,15 @@ export const supabaseService = {
           unit_amount: v.unitAmount,
           price: v.price,
           market_purchase_est_cost: v.marketPurchaseEstCost ?? null,
-          obm_supply_price: v.obmSupplyPrice ?? null,
-          marvab_markup: v.marvabMarkup ?? null,
+          obm_supply_price: v.obmSupplyPrice || null,
           in_stock: Boolean(v.inStock),
         }));
 
-        let { data: savedVars, error: varErr } = await supabase
+        // The database moves the two cost columns to the private variant_costs table.
+        const { data: savedVars, error: varErr } = await supabase
           .from('product_variants')
           .upsert(extendedVariantPayload, { onConflict: 'id' })
           .select('id');
-
-        // Graceful fallback if 004_accounting_and_settlements.sql hasn't been executed on Supabase yet
-        if (varErr && /obm_supply_price|marvab_markup|column|PGRST204/i.test(`${varErr.code || ''} ${varErr.message || ''}`)) {
-          const coreVariantPayload = product.variants.map((v) => ({
-            id: v.id,
-            product_id: product.id,
-            name: v.name,
-            unit: v.unit,
-            unit_amount: v.unitAmount,
-            price: v.price,
-            market_purchase_est_cost: v.marketPurchaseEstCost ?? null,
-            in_stock: Boolean(v.inStock),
-          }));
-          const retryRes = await supabase
-            .from('product_variants')
-            .upsert(coreVariantPayload, { onConflict: 'id' })
-            .select('id');
-          savedVars = retryRes.data;
-          varErr = retryRes.error;
-        }
 
         if (varErr) {
           const masked = reportAndMaskError(
@@ -708,6 +691,8 @@ export const supabaseService = {
       let query = supabase
         .from('orders')
         .select('*, order_items(*), order_sourcing_records(*)')
+        // Unpaid checkouts are not orders; the owner finds them under Payment problems.
+        .in('payment_status', ['paid', 'refunded'])
         .order('created_at', { ascending: false });
 
       if (limit > 0) {
@@ -770,6 +755,8 @@ export const supabaseService = {
         })),
       });
 
+      const shown = customerMessage(error);
+      if (shown) return { ok: false, error: shown };
       if (error || !data) {
         const masked = reportAndMaskError(
           'checkout.create_verified_order',
@@ -809,6 +796,8 @@ export const supabaseService = {
         p_email: ownerEmail?.trim().toLowerCase() || null,
       });
 
+      const shown = customerMessage(error);
+      if (shown) return { ok: false, error: shown };
       if (error || !data) {
         const masked = reportAndMaskError(
           'quotation.approve_and_create_order',
@@ -1045,7 +1034,32 @@ export const supabaseService = {
         return null;
       }
 
-      return (data || []).map(mapDbRequestToAppRequest);
+      // The shopper's prices are kept apart from the quotation customers see.
+      const quotationIds = (data || []).flatMap((r: any) => (r.custom_quotations || []).map((q: any) => q.id));
+      const { data: costRows } = quotationIds.length
+        ? await supabase.from('quotation_costs').select('quotation_id, items').in('quotation_id', quotationIds)
+        : { data: [] };
+      const costs = new Map<string, any>(
+        (costRows || []).flatMap((row: any) =>
+          (row.items || []).map((c: any) => [`${row.quotation_id}|${c.id}`, c] as [string, any])
+        )
+      );
+      return (data || []).map(mapDbRequestToAppRequest).map((req) =>
+        req.quotation
+          ? {
+              ...req,
+              quotation: {
+                ...req.quotation,
+                items: req.quotation.items.map((item) => {
+                  const cost = costs.get(`${req.quotation!.id}|${item.id}`);
+                  return cost
+                    ? { ...item, obmSupplyPrice: cost.shopperUnit ?? undefined, marketCost: cost.marketCost ?? undefined }
+                    : item;
+                }),
+              },
+            }
+          : req
+      );
     } catch (err) {
       console.error('Error in getCustomRequests:', err);
       return null;
@@ -1781,7 +1795,7 @@ export const supabaseService = {
 export const getCategories = () => supabaseService.getCategories();
 export const upsertCategoryInDb = (category: Category) => supabaseService.upsertCategory(category);
 export const deleteCategoryInDb = (categoryId: string) => supabaseService.deleteCategory(categoryId);
-export const getProducts = () => supabaseService.getProducts();
+export const getProducts = (withCosts?: boolean) => supabaseService.getProducts(withCosts);
 export const upsertProductInDb = (product: Product) => supabaseService.upsertProduct(product);
 export const deleteProductInDb = (productId: string) => supabaseService.deleteProduct(productId);
 export const uploadCatalogImage = (

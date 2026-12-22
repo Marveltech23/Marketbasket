@@ -140,7 +140,7 @@ export const ProductDetailModal: React.FC = () => {
                   <span>Freshness &amp; Quality Checked</span>
                 </div>
                 <p className="text-[13px] text-ink-muted leading-[1.45]">
-                  Hand-inspected daily by our Abuja quality team and packed hygienically for doorstep delivery.
+                  Hand-inspected by our Abuja quality team and packed hygienically for doorstep delivery.
                 </p>
               </div>
             </div>
@@ -155,7 +155,7 @@ export const ProductDetailModal: React.FC = () => {
                   </Badge>
                   <span className="text-[13px] text-ink-muted inline-flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>Price refreshed today</span>
+                    <span>Price updated {new Date(product.lastPriceUpdated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</span>
                   </span>
                 </div>
 

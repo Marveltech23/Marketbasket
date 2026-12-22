@@ -20,7 +20,7 @@ export const Hero: React.FC = () => {
           <div className="lg:col-span-7 space-y-6 text-left">
             <p className="inline-flex items-center gap-2 text-[13px] font-medium text-ink-secondary">
               <span className="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true" />
-              <span>Abuja Daily Foodstuff Delivery</span>
+              <span>Foodstuff delivery across Abuja</span>
             </p>
 
             <h1 className="text-[34px] sm:text-[46px] lg:text-[54px] font-semibold text-ink tracking-[-0.02em] leading-[1.1]">
@@ -30,7 +30,7 @@ export const Hero: React.FC = () => {
             </h1>
 
             <p className="text-[15px] sm:text-[16px] text-ink-secondary leading-[1.55] max-w-[54ch]">
-              Shop fresh raw foodstuffs at honest prices without the market stress. Choose from our daily catalogue or send us your custom shopping list — we handle the selection and deliver directly to your doorstep across Abuja.
+              Shop fresh raw foodstuffs at honest prices without the market stress. Choose from our catalogue or send us your custom shopping list — we handle the selection and deliver directly to your doorstep across Abuja.
             </p>
 
             {/* Primary & Secondary CTAs */}
@@ -67,8 +67,8 @@ export const Hero: React.FC = () => {
                 <p className="text-[13px] text-ink-muted mt-0.5">Retail measures &amp; bulk bags</p>
               </div>
               <div>
-                <p className="text-[14px] font-semibold text-ink">Honest Daily Pricing</p>
-                <p className="text-[13px] text-ink-muted mt-0.5">No supermarket markups</p>
+                <p className="text-[14px] font-semibold text-ink">Free Delivery</p>
+                <p className="text-[13px] text-ink-muted mt-0.5">Every Wednesday &amp; Saturday</p>
               </div>
               <div>
                 <p className="text-[14px] font-semibold text-ink">Approve Before Paying</p>
@@ -108,7 +108,7 @@ export const Hero: React.FC = () => {
               </div>
               <div className="p-5 flex items-start justify-between gap-4 bg-surface border-t border-line">
                 <div className="min-w-0">
-                  <p className="text-[12px] font-medium text-ink-muted">Hand-Inspected Daily</p>
+                  <p className="text-[12px] font-medium text-ink-muted">Hand-inspected</p>
                   <p className="text-[16px] font-semibold text-ink mt-1 leading-[1.3]">
                     Fresh Yams, Grains, Oils &amp; Soup Ingredients
                   </p>

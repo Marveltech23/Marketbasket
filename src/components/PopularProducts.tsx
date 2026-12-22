@@ -16,12 +16,12 @@ export const PopularProducts: React.FC = () => {
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 mb-10 border-b border-line">
           <div>
-            <p className="text-[13px] font-medium text-ink-muted mb-1.5">Daily Staples</p>
+            <p className="text-[13px] font-medium text-ink-muted mb-1.5">Staples</p>
             <h2 className="text-[24px] sm:text-[28px] font-semibold text-ink tracking-[-0.02em] leading-[1.15]">
               Popular Abuja Foodstuffs
             </h2>
             <p className="text-[15px] text-ink-secondary mt-2 max-w-[58ch] leading-[1.5]">
-              Freshly inspected yams, clean stone-free grains, sweet Jos tomatoes and aromatic peppers hand-selected daily for Abuja kitchens.
+              Freshly inspected yams, clean stone-free grains, sweet Jos tomatoes and aromatic peppers hand-selected for Abuja kitchens.
             </p>
           </div>
 
@@ -52,7 +52,7 @@ export const PopularProducts: React.FC = () => {
           <div className="flex items-start sm:items-center gap-2.5">
             <span className="w-1.5 h-1.5 rounded-full bg-brand shrink-0 mt-2 sm:mt-0" aria-hidden="true" />
             <span>
-              <strong className="font-semibold text-ink">Fresh Daily Rates:</strong> Hand-selected daily for freshness and value across Abuja. Prices are locked upon checkout.
+              <strong className="font-semibold text-ink">Free delivery</strong> every Wednesday and Saturday. Your prices are locked when you check out.
             </span>
           </div>
 

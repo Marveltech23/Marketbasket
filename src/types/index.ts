@@ -88,9 +88,9 @@ export type PaymentStatus =
   | 'failed'
   | 'refunded';
 
-// 'monnify' = paid through Monnify's checkout (card, transfer or USSD chosen
-// there). The paystack_* values remain for older orders and the mobile app.
-export type PaymentMethod = 'monnify' | 'paystack_card' | 'paystack_transfer' | 'paystack_ussd';
+// 'paystack' = paid through Paystack's checkout (card, transfer or USSD chosen
+// there). The other values remain for older orders.
+export type PaymentMethod = 'paystack' | 'monnify' | 'paystack_card' | 'paystack_transfer' | 'paystack_ussd';
 
 export type DeliveryProvider =
   | 'Bolt'
@@ -139,17 +139,71 @@ export interface OrderSourcingRecord {
   internalStaffNotes?: string;
 }
 
-export interface MarvabSettlementRecord {
+/** Owner's settings (store_settings table). Customers only ever see minOrder. */
+export interface StoreSettings {
+  deliveryCost: number;
+  deliverySharePercent: number;
+  minOrder: number;
+}
+
+export interface FinanceItem {
+  name: string;
+  variant: string;
+  unit: string;
+  quantity: number;
+  shopperUnit: number;
+  shopperTotal: number;
+  estimated: boolean;
+}
+
+/** What one paid order owes the shopper. Safe for the shopper to see. */
+export interface ShopperOrderAccount {
+  orderId: string;
+  orderNumber: string;
+  paidAt: string | null;
+  deliveryDate: string | null;
+  district: string;
+  orderStatus: OrderStatus;
+  items: FinanceItem[];
+  foodDue: number;
+  deliveryDue: number;
+  hasEstimates: boolean;
+  payoutId: string | null;
+  marketCost: number | null;
+}
+
+export interface ShopperPayout {
   id: string;
-  amount: number;
-  moniepointReference: string;
-  orderIds: string[];
-  orderNumbers: string[];
-  note?: string;
-  loggedBy: 'OBM Foods' | 'Marvab Technology';
-  status: 'pending_confirmation' | 'confirmed';
   createdAt: string;
-  confirmedAt?: string;
+  food: number;
+  delivery: number;
+  orders: number;
+  reference: string | null;
+}
+
+export interface ShopperAccount {
+  orders: ShopperOrderAccount[];
+  payouts: ShopperPayout[];
+}
+
+/** Owner only: money in and Paystack's fee, by order ID. */
+export type OwnerFinance = Record<string, { customerTotal: number; paymentFee: number }>;
+
+export interface PaymentProblem {
+  reference: string | null;
+  status: 'not_started' | 'started' | 'pending' | 'failed' | 'paid' | 'review';
+  message: string | null;
+  lastCheckedAt: string | null;
+  resolvedAt: string | null;
+  orderId: string;
+  orderNumber: string;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  total: number;
+  amountReceived: number | null;
+  orderPaymentStatus: PaymentStatus;
 }
 
 export interface Order {
@@ -190,6 +244,8 @@ export interface Order {
     assignedAt?: string;
   };
   deliveryPin?: string;
+  /** Wednesday or Saturday, set by the server when the payment is confirmed. */
+  deliveryDate?: string;
   paymentReference?: string;
   isCustomListOrder?: boolean;
   quotationId?: string;

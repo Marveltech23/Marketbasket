@@ -1,167 +1,116 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_STORE_SETTINGS,
   PRICING_TIERS,
   applyCustomListPricingMode,
-  calculateOrderAccounting,
   calculateTieredPricing,
   decomposeCustomerPrice,
-  generateAccountingCsv,
 } from '../lib/pricingTiers';
-import type { Order } from '../types';
+import { accountsCsv, buildShoppingList, gainOnMinimumOrder, sumAccounts } from '../lib/accounts';
+import { getDeliverySchedule } from '../lib/abujaHours';
+import type { ShopperOrderAccount } from '../types';
 
-describe('7-Tier Pricing Engine (₦1 -> ₦500,000+)', () => {
-  it('computes fair tiered markups across all 7 price brackets', () => {
-    expect(calculateTieredPricing(1000, 800)).toMatchObject({
-      marvabMarkup: 150,
-      customerPrice: 1150,
-      obmGain: 200,
-    });
+const migration = fs.readFileSync(
+  path.resolve(__dirname, '../../supabase/migrations/008_free_delivery_and_paystack.sql'),
+  'utf8'
+);
 
-    expect(calculateTieredPricing(3000, 2600)).toMatchObject({
-      marvabMarkup: 450,
-      customerPrice: 3450,
-      obmGain: 400,
-    });
-
-    expect(calculateTieredPricing(10000, 8800)).toMatchObject({
-      marvabMarkup: 1200,
-      customerPrice: 11200,
-      obmGain: 1200,
-    });
-
-    expect(calculateTieredPricing(20000, 18000)).toMatchObject({
-      marvabMarkup: 1800,
-      customerPrice: 21800,
-      obmGain: 2000,
-    });
-
-    expect(calculateTieredPricing(50000, 46000)).toMatchObject({
-      marvabMarkup: 3250,
-      customerPrice: 53250,
-      obmGain: 4000,
-    });
-
-    expect(calculateTieredPricing(100000, 92000)).toMatchObject({
-      marvabMarkup: 5000,
-      customerPrice: 105000,
-      obmGain: 8000,
-    });
-
-    expect(calculateTieredPricing(200000, 185000)).toMatchObject({
-      marvabMarkup: 8000,
-      customerPrice: 208000,
-      obmGain: 15000,
-    });
-
-    expect(calculateTieredPricing(500000, 470000)).toMatchObject({
-      marvabMarkup: 15000,
-      customerPrice: 515000,
-      obmGain: 30000,
-    });
+describe('Customer price = shopper price + our percentage + delivery share', () => {
+  it('matches the agreed examples', () => {
+    expect(calculateTieredPricing(5000)).toMatchObject({ marvabMarkup: 600, deliveryShare: 450, customerPrice: 6050 });
+    expect(calculateTieredPricing(22000).customerPrice).toBe(25700);
+    // The delivery share never goes above the real delivery cost.
+    expect(calculateTieredPricing(71000)).toMatchObject({ marvabMarkup: 3550, deliveryShare: 3000, customerPrice: 77550 });
   });
 
-  it('has zero downward cliffs across every tier boundary', () => {
-    const boundaries = [3000, 10000, 20000, 50000, 100000, 200000];
-    for (const b of boundaries) {
-      const below = calculateTieredPricing(b);
-      const above = calculateTieredPricing(b + 1);
-      expect(above.marvabMarkup).toBeGreaterThanOrEqual(below.marvabMarkup);
-      expect(above.customerPrice).toBeGreaterThan(below.customerPrice);
+  it('uses the same percentages as the database', () => {
+    const tiers = PRICING_TIERS.map((t) => `(${t.minPrice}, ${t.percent.toFixed(1)}, ${t.floorAmount})`);
+    const inSql = [...migration.matchAll(/\((\d+), (\d+\.\d), (\d+)\)/g)].map((m) => m[0]);
+    expect(inSql).toEqual(tiers);
+  });
+
+  it('never drops when the shopper price goes up', () => {
+    let last = 0;
+    for (let p = 50; p <= 300000; p += 50) {
+      const { customerPrice } = calculateTieredPricing(p);
+      expect(customerPrice).toBeGreaterThanOrEqual(last);
+      last = customerPrice;
     }
-    expect(PRICING_TIERS).toHaveLength(7);
   });
 
-  it('supports manual customer price overrides cleanly', () => {
-    const overridden = calculateTieredPricing(3000, 2500, 3500);
-    expect(overridden.customerPrice).toBe(3500);
-    expect(overridden.marvabMarkup).toBe(500);
-    expect(overridden.obmGain).toBe(500);
+  it('never loses money on a minimum order of any single item', () => {
+    for (let p = 50; p <= 300000; p += 50) {
+      expect(gainOnMinimumOrder(p, calculateTieredPricing(p).customerPrice, DEFAULT_STORE_SETTINGS)).toBeGreaterThan(0);
+    }
   });
 
-  it('supports whole-list bulk tier mode for large ₦100k-₦200k+ custom lists', () => {
-    const lineItems = [
-      { id: '1', quantityQuoted: '10', unitPrice: 11200, itemSubtotal: 112000, obmSupplyPrice: 10000, marketCost: 9000, marvabMarkup: 1200 },
-      { id: '2', quantityQuoted: '10', unitPrice: 11200, itemSubtotal: 112000, obmSupplyPrice: 10000, marketCost: 9000, marvabMarkup: 1200 },
-    ];
-    // Total OBM supply = ₦200,000 -> Tier 6 (4%) -> ₦400/unit instead of 12% (₦1,200/unit)
-    const bulkPriced = applyCustomListPricingMode(lineItems, 'whole_list_bulk');
-    expect(bulkPriced[0].marvabMarkup).toBe(400);
-    expect(bulkPriced[0].unitPrice).toBe(10400);
-    expect(bulkPriced[0].itemSubtotal).toBe(104000);
+  it('shows a negative part when a typed price is too low', () => {
+    expect(calculateTieredPricing(5000, 0, 5200).marvabMarkup).toBeLessThan(0);
+  });
+
+  it('works back from a customer price without going over it', () => {
+    const back = decomposeCustomerPrice(6050);
+    expect(back.customerPrice).toBe(6050);
+    expect(calculateTieredPricing(back.obmSupplyPrice).customerPrice).toBeLessThanOrEqual(6050);
+  });
+
+  it('prices a big custom list at the bulk percentage', () => {
+    const line = { id: '1', quantityQuoted: '10', unitPrice: 0, itemSubtotal: 0, obmSupplyPrice: 10000 };
+    const [priced] = applyCustomListPricingMode([line, { ...line, id: '2' }], 'whole_list_bulk');
+    // 10,000 + 4% (400) + 8% delivery share (850)
+    expect(priced).toMatchObject({ marvabMarkup: 400, unitPrice: 11250, itemSubtotal: 112500 });
   });
 });
 
-describe('3-Bucket Moniepoint Accounting Reconciliation (Marvab + OBM Shopper + Stand-Alone Delivery)', () => {
-  const sampleOrder: Order = {
-    id: 'ord-test-1',
-    orderNumber: 'MB-ABJ-9001',
-    createdAt: '2026-12-16T10:00:00Z',
-    customer: {
-      name: 'Adaeze Obi',
-      phone: '+234 803 111 2222',
-      email: 'adaeze@example.com',
-      address: 'Wuse 2, Abuja',
-      district: 'Wuse 1 & 2',
-    },
+describe('Accounts', () => {
+  const order = (id: string, extra: Partial<ShopperOrderAccount> = {}): ShopperOrderAccount => ({
+    orderId: id,
+    orderNumber: `MB-${id}`,
+    paidAt: '2026-12-22T10:00:00Z',
+    deliveryDate: '2026-12-26',
+    district: 'Wuse 1 & 2',
+    orderStatus: 'payment_confirmed',
     items: [
-      {
-        id: 'i-1',
-        productName: 'Palm Oil',
-        variantName: '1 Litre',
-        unit: 'litre',
-        unitPrice: 3450,
-        quantity: 2,
-        subtotal: 6900,
-        actualMarketCost: 2600,
-        obmSupplyPrice: 3000,
-        marvabMarkup: 450,
-      },
+      { name: 'Rice', variant: '1 Paint', unit: 'paint', quantity: 6, shopperUnit: 5000, shopperTotal: 30000, estimated: false },
     ],
-    subtotal: 6900,
-    deliveryFee: 2500, // Custom Bolt fare added to total
-    total: 9400,
-    paymentStatus: 'paid',
-    paymentMethod: 'paystack_transfer',
-    orderStatus: 'delivered',
-    statusHistory: [],
-    sourcing: {
-      marketLocation: 'Wuse Market',
-      shopperName: 'OBM Foods',
-      actualMarketTotalCost: 5200,
-      packagingCost: 0,
-      riderDeliveryFeePaid: 2500,
-      customerDeliveryFeeCollected: 2500,
-      deliveryProvider: 'Bolt',
-      productRevenue: 6900,
-      netContribution: 1700,
-      obmSupplyTotal: 6000,
-      obmEarnings: 800,
-      marvabEarnings: 900,
-      marvabSettlementStatus: 'unsettled',
-    },
-  };
+    foodDue: 30000,
+    deliveryDue: 3000,
+    hasEstimates: false,
+    payoutId: null,
+    marketCost: null,
+    ...extra,
+  });
+  const finance = { a: { customerTotal: 36300, paymentFee: 645 }, b: { customerTotal: 36300, paymentFee: 645 } };
 
-  it('strictly separates Marvab earnings, OBM shopper earnings, and stand-alone Bolt/inDrive delivery with ₦0 variance', () => {
-    const acct = calculateOrderAccounting(sampleOrder);
-    expect(acct.totalReceivedMoniepoint).toBe(9400);
-    expect(acct.marvabEarnings).toBe(900);
-    expect(acct.obmMarketCapital).toBe(5200);
-    expect(acct.obmShopperEarnings).toBe(800);
-    // Delivery MUST NOT be included in OBM shopper account or Marvab earnings
-    expect(acct.obmTotalAccount).toBe(6000);
-    expect(acct.deliveryCollected).toBe(2500);
-    expect(acct.deliveryProvider).toBe('Bolt');
-    expect(acct.reconciliationVariance).toBe(0);
-    expect(acct.marvabEarnings + acct.obmTotalAccount + acct.deliveryCollected).toBe(9400);
+  it('splits every naira between the shopper, Paystack and the owner', () => {
+    const t = sumAccounts([order('a'), order('b')], finance);
+    expect(t).toMatchObject({ received: 72600, food: 60000, delivery: 6000, toShopper: 66000, paystackFees: 1290, ownerGain: 5310 });
+    expect(t.toShopper + t.paystackFees + t.ownerGain).toBe(t.received);
   });
 
-  it('decomposes legacy orders cleanly and generates valid CSV', () => {
-    const dec = decomposeCustomerPrice(3450, 2600);
-    expect(dec.obmSupplyPrice + dec.marvabMarkup).toBe(3450);
+  it('adds the same item across orders into one market line', () => {
+    expect(buildShoppingList([order('a'), order('b')])).toEqual([
+      expect.objectContaining({ name: 'Rice', quantity: 12, total: 60000 }),
+    ]);
+  });
 
-    const csv = generateAccountingCsv([calculateOrderAccounting(sampleOrder)]);
-    expect(csv).toContain('MB-ABJ-9001');
-    expect(csv).toContain('Bolt');
-    expect(csv).toContain('9400');
+  it("keeps the owner's gain out of the shopper's download, and blocks spreadsheet formulas", () => {
+    const evil = order('a', { district: '@SUM(1,1)' });
+    expect(accountsCsv([evil], null)).not.toMatch(/gain|Customer paid|36300/i);
+    expect(accountsCsv([evil], finance)).toContain('2655');
+    expect(accountsCsv([evil], null)).toContain(`"'@SUM(1,1)"`);
+  });
+});
+
+describe('Delivery days', () => {
+  it.each([
+    ['2026-12-21T18:59:00Z', '2026-12-23'], // Monday 7:59 PM in Abuja
+    ['2026-12-21T19:00:00Z', '2026-12-26'], // Monday 8 PM
+    ['2026-12-24T18:59:00Z', '2026-12-26'], // Thursday 7:59 PM
+    ['2026-12-24T19:00:00Z', '2026-12-30'], // Thursday 8 PM
+  ])('%s is delivered on %s', (now, date) => {
+    expect(getDeliverySchedule(new Date(now)).nextDate).toBe(date);
   });
 });

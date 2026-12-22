@@ -30,12 +30,9 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
 
 ### 🛒 B. Shopping Cart & District-Aware Checkout
 - **Slide-Over Basket Drawer:** Live quantity adjustments, unit displays, and per-item shopper notes (e.g., *"Select firm tubers with dry heads"*, *"Blend-ready peppers"*).
-- **Abuja Delivery Fee Matrix:** Dynamically calculates exact dispatch charges by district:
-  - *Phase 1:* Wuse 1 & 2 (₦1,200), Maitama (₦1,500), Garki (₦1,400), Asokoro (₦1,600)
-  - *Phase 2:* Utako & Jabi (₦1,200), Gwarinpa (₦1,800), Katampe & Mabushi (₦1,500), Guzape (₦1,800)
-  - *Phase 3:* Apo & Gudu (₦2,000), Life Camp (₦1,800), Lokogoma (₦2,200)
-  - *Suburbs:* Kubwa (₦2,800), Lugbe (₦2,500), Dawaki/Dutse (₦2,600), Bwari (₦3,500), Karu/Nyanya (₦3,000)
-- **Monnify Payments:** Card, bank transfer and USSD through Monnify's checkout. Every payment is confirmed server-side with Monnify's API (`verify-monnify`) and by a signed webhook (`monnify-webhook`) before an order is marked paid.
+- **Free delivery, Wednesday and Saturday:** Customers see one final price per item. Orders paid by Monday 8 PM arrive on Wednesday, and by Thursday 8 PM on Saturday (Lagos time).
+- **Minimum order ₦35,000:** Checked on the site and enforced in the database. The owner can change it in Admin.
+- **Paystack Payments:** Payments start on the server (`paystack-init`). An order counts as paid only after Paystack's API confirms it (`verify-paystack`, the signed `paystack-webhook`, or the automatic `paystack-recheck`). Wrong amounts and double payments go to *Payment Problems* in Admin.
 
 ### 📝 C. Custom Shopping List ("Your List. Our Market Run.")
 - **Signature Differentiator:** Allows customers to request hard-to-find ingredients, regional soup thickeners, live snails, or specific varieties not in the standard catalogue.
@@ -47,7 +44,7 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
   2. MarketBasket checks live morning market vendor prices.
   3. MarketBasket issues an itemized quotation with expiry.
   4. Customer reviews, approves, or requests adjustments.
-  5. Customer pays approved amount via Monnify.
+  5. Customer pays approved amount via Paystack.
   6. Sourcing team executes market purchase and delivers.
 
 ### 📦 D. Customer Account & 7-Stage Order Tracker
@@ -63,10 +60,11 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
 - **Quotation Management Hub:** Direct review and one-click demo approval of prepared quotes.
 
 ### ⚙️ E. Staff & Admin Operations Desk
-- **Overview Analytics:** Total revenue, gross contribution margin, active sourcing runs, and custom lists awaiting quotations.
+- **Overview Analytics:** Money received, the owner's gain, active orders, and custom lists awaiting quotations. Only paid orders are counted.
 - **Product & Price Manager:** Edit variant prices, update measurement units, toggle seasonal stock availability, and log new items.
-- **Custom Shopping Request Desk:** Price incoming customer lists line-by-line, calculate delivery fees, add staff notes, and issue quotations.
-- **Sourcing & Margin Analytics:** Record actual market purchase cost, packaging expenses, and compare customer delivery fees collected against dispatch rider payouts.
+- **Custom Shopping Request Desk:** Price incoming customer lists line-by-line, add staff notes, and issue quotations.
+- **Accounts:** The owner's account and the shopper's account, per order and per delivery day, with a combined shopping list. The shopper's login sees only the shopper's account.
+- **Prices & Delivery Cost:** Enter the shopper's price and the customer's price is worked out. The owner can change the delivery cost and minimum order.
 - **Rider Dispatch Coordinator:** Assign delivery riders and track transit times.
 
 ---
@@ -81,7 +79,7 @@ Unlike traditional supermarkets that mark up prices or multi-vendor marketplaces
 | **Icons** | Lucide React |
 | **Build Tool** | Vite 6 |
 | **Planned Backend** | Supabase (PostgreSQL, Row-Level Security, Auth, Storage) |
-| **Payments** | Monnify (server-side verification + HMAC-SHA512 webhook signature validation) |
+| **Payments** | Paystack (server-side verification + HMAC-SHA512 webhook signature validation) |
 
 ---
 

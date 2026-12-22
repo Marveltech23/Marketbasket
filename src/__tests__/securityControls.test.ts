@@ -17,7 +17,6 @@ import {
   sanitizePlainText,
   MAX_SAFE_NAIRA,
 } from '../lib/securityUtils';
-import { calculateOrderAccounting, generateAccountingCsv } from '../lib/pricingTiers';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { normalizeNigerianPhoneForWhatsApp } from '../lib/businessConfig';
 import { generateErrorId, inferErrorSeverity } from '../lib/errorHandler';
@@ -223,32 +222,7 @@ describe('Positive Figure, Overflow & Accounting CSV Injection Defense', () => {
     expect(parsePositiveQuantity('999999', 1)).toBe(1000);
   });
 
-  it('neutralizes Excel/Sheets CSV formula injection inside generateAccountingCsv and strips control bytes', () => {
-    const evilOrder = {
-      id: 'ord-evil-1',
-      orderNumber: 'MB-ABJ-EVIL',
-      createdAt: '2026-12-17T00:00:00Z',
-      customer: {
-        name: '=CMD|\' /C calc\'!A0',
-        phone: '+2348030000000',
-        email: 'evil@example.com',
-        address: 'Wuse 2',
-        district: '@SUM(1,1)',
-      },
-      items: [
-        { id: 'i1', productName: 'Yam', variantName: '1 Tuber', unit: 'tuber', unitPrice: 3450, quantity: 1, subtotal: 3450 },
-      ],
-      subtotal: 3450,
-      deliveryFee: 1500,
-      total: 4950,
-      paymentStatus: 'paid' as const,
-      paymentMethod: 'paystack_transfer' as const,
-      orderStatus: 'delivered' as const,
-      statusHistory: [],
-    };
-    const csv = generateAccountingCsv([calculateOrderAccounting(evilOrder)]);
-    expect(csv).toContain(`"'=CMD|' /C calc'!A0"`);
-    expect(csv).toContain(`"'@SUM(1,1)"`);
+  it('strips control bytes from plain text', () => {
     expect(sanitizePlainText('MNFY\u0000-123\u0007', 20)).toBe('MNFY-123');
   });
 });

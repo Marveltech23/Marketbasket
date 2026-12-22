@@ -93,7 +93,7 @@ export const ShopPage: React.FC = () => {
               {activeCategoryName || 'Shop Fresh Foodstuffs'}
             </h1>
             <p className="text-[15px] text-ink-secondary mt-2 max-w-[60ch] leading-[1.5]">
-              Browse fresh staples and soup ingredients hand-picked daily for Abuja homes. Each product size and measure is accurately priced in Nigerian Naira (₦).
+              Browse fresh staples and soup ingredients hand-picked for Abuja homes. Each product size and measure is accurately priced in Nigerian Naira (₦).
             </p>
           </div>
 

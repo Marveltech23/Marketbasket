@@ -37,6 +37,7 @@ export const CustomShoppingListPage: React.FC = () => {
     setActiveTab,
     setAccountInitialTab,
     showToast,
+    minOrder,
   } = useApp();
 
   const [customerName, setCustomerName] = useState(customerProfile?.name || '');
@@ -608,7 +609,7 @@ export const CustomShoppingListPage: React.FC = () => {
                   >
                     {districts.map((d) => (
                       <option key={d.id} value={d.name}>
-                        {d.name} ({d.zone} &middot; {d.estimatedHours})
+                        {d.name} ({d.zone})
                       </option>
                     ))}
                   </Select>
@@ -646,7 +647,7 @@ export const CustomShoppingListPage: React.FC = () => {
                     <span>
                       I confirm my Abuja delivery location is{' '}
                       <strong className="font-semibold">{district}</strong> and the street address
-                      above is accurate. I understand delivery is paid to the rider on arrival.
+                      above is accurate. I understand the minimum order is ₦{minOrder.toLocaleString()} and delivery is free every Wednesday and Saturday.
                     </span>
                   </label>
                 </div>

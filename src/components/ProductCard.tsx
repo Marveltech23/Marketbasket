@@ -155,8 +155,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
                 disabled={!product.inStock || !selectedVariant.inStock}
                 className={
                   justAdded
-                    ? 'bg-status-success hover:bg-status-success text-ink-inverse min-h-[44px]'
-                    : 'min-h-[44px]'
+                    ? 'bg-status-success hover:bg-status-success text-ink-inverse min-h-[44px] px-2.5 min-w-0'
+                    : 'min-h-[44px] px-2.5 min-w-0'
                 }
               >
                 {justAdded ? (
