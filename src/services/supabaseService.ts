@@ -281,7 +281,7 @@ const mapDbRequestToAppRequest = (row: any): CustomShoppingRequest => {
 
 // Messages the server writes for customers; everything else stays masked.
 const customerMessage = (error: { message?: string } | null): string | null =>
-  /^(The minimum order is|Please refresh the page|Only \d+ left of )|is sold out for this delivery|out of stock/.test(error?.message || '') ? error!.message! : null;
+  /^(The minimum order is|Please refresh the page)/.test(error?.message || '') ? error!.message! : null;
 
 export const supabaseService = {
   isConnected(): boolean {
@@ -334,14 +334,9 @@ export const supabaseService = {
         return INITIAL_PRODUCTS;
       }
 
-      const [{ data: costRows }, { data: lowSizes }] = await Promise.all([
-        withCosts
-          ? supabase.from('variant_costs').select('variant_id, shopper_price, market_cost')
-          : Promise.resolve({ data: [] }),
-        // Sizes nearly finished for the next delivery; the server checks again at checkout.
-        supabase.rpc('get_low_availability'),
-      ]);
-      const left = (lowSizes || {}) as Record<string, number>;
+      const { data: costRows } = withCosts
+        ? await supabase.from('variant_costs').select('variant_id, shopper_price, market_cost')
+        : { data: [] };
       const costs = new Map((costRows || []).map((c: any) => [c.variant_id as string, c]));
 
       return productsData.map((p: any) => ({
@@ -368,7 +363,6 @@ export const supabaseService = {
             marketPurchaseEstCost: costs.get(v.id)?.market_cost ?? undefined,
             obmSupplyPrice: costs.get(v.id)?.shopper_price ?? undefined,
             inStock: Boolean(v.in_stock),
-            leftForDelivery: v.id in left ? Number(left[v.id]) : undefined,
           }))
           .sort((a: any, b: any) => a.price - b.price || a.id.localeCompare(b.id)),
       }));

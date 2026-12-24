@@ -157,7 +157,7 @@ interface AppContextType {
   isLiveDatabase: boolean;
   isSyncingData: boolean;
   lastSyncedAt: string | null;
-  syncFromSupabase: (silent?: boolean, scopes?: 'all', forceCatalog?: boolean) => Promise<void>;
+  syncFromSupabase: (silent?: boolean) => Promise<void>;
   isFullHistoryLoaded: boolean;
   loadFullAdminHistory: () => Promise<void>;
   optimizeDatabaseStorage: (retentionDays?: number) => Promise<{
@@ -2161,7 +2161,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!serverRes.ok || !serverRes.order) {
         const errMsg = serverRes.error || 'Order verification failed on server.';
         showToast(errMsg, 'error');
-        void syncFromSupabase(true, new Set(['catalog'])); // show what sold out or changed
         return { ok: false, error: errMsg };
       }
 

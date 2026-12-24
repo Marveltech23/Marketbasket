@@ -21,43 +21,6 @@ export interface ProductVariant {
   obmSupplyPrice?: number; // OBM Foods shopper supply price before Marvab markup
   marvabMarkup?: number; // Marvab Technology platform gain per unit (NGN)
   inStock: boolean;
-  /** Set only when a limited size is nearly finished for the next delivery (0 = sold out). */
-  leftForDelivery?: number;
-}
-
-export type AvailabilityMode = 'available' | 'limited' | 'off';
-
-/** A paid order line the shopper still has to buy. */
-export interface ToBuyItem {
-  itemId: string;
-  orderNumber: string;
-  district: string;
-  deliveryDate: string | null;
-  name: string;
-  variant: string;
-  quantity: number;
-}
-
-/** A paid order line the shopper could not get. */
-export interface Shortage extends ToBuyItem {
-  note: string | null;
-  reportedBy: string;
-  reportedAt: string;
-  outcome: 'found' | 'replaced' | 'refunded' | null;
-  resolvedAt: string | null;
-  // Owner only:
-  customerName?: string;
-  customerPhone?: string;
-  amount?: number;
-}
-
-export interface AvailabilityBoard {
-  nextDeliveryDate: string;
-  limits: Record<string, { perDelivery: number; paid: number }>;
-  toBuy: ToBuyItem[];
-  shortages: Shortage[];
-  /** Owner only; empty for the shopper. */
-  history: { id: number; at: string; item: string; change: string; by: string }[];
 }
 
 export interface Product {

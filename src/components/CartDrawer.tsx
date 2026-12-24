@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { ResilientImage } from './ResilientImage';
 import { DELIVERY_POLICY } from '../lib/businessConfig';
-import { basketLineProblem } from '../lib/availability';
 import { getDeliverySchedule } from '../lib/abujaHours';
 import { Button, Select, Badge, StatePanel } from './ui';
 import {
@@ -21,7 +20,6 @@ import {
 export const CartDrawer: React.FC = () => {
   const {
     cart,
-    products,
     isCartOpen,
     setIsCartOpen,
     updateCartQuantity,
@@ -52,7 +50,6 @@ export const CartDrawer: React.FC = () => {
 
   const schedule = getDeliverySchedule();
   const shortfall = Math.max(0, minOrder - cartSubtotal);
-  const hasUnavailable = cart.some((item) => basketLineProblem(item, products));
 
   const handleProceedToCheckout = () => {
     setIsCartOpen(false);
@@ -173,9 +170,7 @@ export const CartDrawer: React.FC = () => {
 
               {/* Hairline-Divided Items List */}
               <div className="bg-surface rounded-card border border-line divide-y divide-line">
-                {cart.map((item) => {
-                  const problem = basketLineProblem(item, products);
-                  return (
+                {cart.map((item) => (
                   <div
                     key={`${item.productId}-${item.variantId}`}
                     className="p-4 space-y-3"
@@ -205,7 +200,6 @@ export const CartDrawer: React.FC = () => {
                         </div>
 
                         <p className="text-[13px] text-ink-muted mt-0.5">{item.variantName}</p>
-                        {problem && <p className="text-[13px] font-medium text-status-danger mt-1">{problem}</p>}
 
                         <div className="flex items-center justify-between mt-2.5">
                           <span className="text-[15px] font-semibold text-ink num">
@@ -252,8 +246,7 @@ export const CartDrawer: React.FC = () => {
                       className="w-full min-h-[38px] text-[13px] px-3 py-2 rounded-control border border-line bg-canvas text-ink placeholder:text-ink-muted focus:bg-surface focus:outline-none focus:border-brand"
                     />
                   </div>
-                  );
-                })}
+                ))}
               </div>
             </>
           )}
@@ -290,15 +283,9 @@ export const CartDrawer: React.FC = () => {
               </div>
             )}
 
-            {hasUnavailable && (
-              <p className="text-[14px] text-status-danger" role="status">
-                Please change the items marked in red to check out.
-              </p>
-            )}
-
             <Button
               onClick={handleProceedToCheckout}
-              disabled={shortfall > 0 || hasUnavailable}
+              disabled={shortfall > 0}
               size="lg"
               className="w-full"
             >

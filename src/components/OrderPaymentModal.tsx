@@ -24,7 +24,6 @@ export const OrderPaymentModal: React.FC = () => {
     markOrderPaidLocally,
     setAccountInitialTab,
     setActiveTab,
-    syncFromSupabase,
   } = useApp();
 
   const [phase, setPhase] = useState<Phase>('opening');
@@ -86,7 +85,6 @@ export const OrderPaymentModal: React.FC = () => {
       if (attempt.current !== id) return;
       setPhase('not_completed');
       setDetail(err instanceof Error ? err.message : '');
-      void syncFromSupabase(true, 'all', true); // something may have just sold out
     }
   };
 

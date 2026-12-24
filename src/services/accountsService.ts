@@ -1,8 +1,8 @@
-// Store settings, accounts, payment problems (migration 008) and availability (010).
+// Store settings, accounts and payment problems (see migration 008).
 // The database decides who may read or change each of these.
 
 import { supabase } from '../lib/supabase';
-import type { AvailabilityBoard, AvailabilityMode, OwnerFinance, PaymentProblem, ShopperAccount, StoreSettings } from '../types';
+import type { OwnerFinance, PaymentProblem, ShopperAccount, StoreSettings } from '../types';
 
 type Result = { ok: boolean; error?: string };
 
@@ -114,23 +114,6 @@ export const adjustOrderDues = (orderId: string, foodDue: number, deliveryDue: n
 
 export const saveShopperMarketCost = (orderId: string, marketCost: number | null) =>
   attempt(() => call('set_shopper_market_cost', { p_order_id: orderId, p_market_cost: marketCost }));
-
-export const fetchAvailabilityBoard = (): Promise<AvailabilityBoard> => call<AvailabilityBoard>('get_availability_board');
-
-export const saveAvailability = (changes: { variantId: string; mode: AvailabilityMode; limit?: number }[]) =>
-  attempt(() => call('set_availability', { p_changes: changes }));
-
-export const reportShortage = (itemIds: string[], note: string) =>
-  attempt(async () => {
-    const saved = await call<number>('report_shortage', { p_item_ids: itemIds, p_note: note.trim() || null });
-    if (!saved) throw new Error('These orders were already recorded or delivered. The list has been refreshed.');
-  });
-
-export const resolveShortage = (itemId: string, outcome: 'found' | 'replaced' | 'refunded') =>
-  attempt(async () => {
-    const saved = await call<boolean>('resolve_shortage', { p_item_id: itemId, p_outcome: outcome });
-    if (!saved) throw new Error('This was already sorted out. The list has been refreshed.');
-  });
 
 export const fetchPaymentProblems = (search: string): Promise<PaymentProblem[]> =>
   call<PaymentProblem[]>('get_payment_problems', { p_search: search.trim() });
