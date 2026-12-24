@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from './ProductCard';
+import { isProductSoldOut } from '../lib/availability';
 import { Button, Input, Select, StatePanel, Tabs } from './ui';
 import { Search, ArrowUpDown, X } from 'lucide-react';
 
@@ -32,7 +33,7 @@ export const ShopPage: React.FC = () => {
             (activeCatObj && (p.category === activeCatObj.id || p.category === activeCatObj.slug));
           if (!matchesCat) return false;
         }
-        if (onlyInStock && !p.inStock) return false;
+        if (onlyInStock && isProductSoldOut(p)) return false;
 
         const minVariantPrice =
           p.variants.length > 0 ? Math.min(...p.variants.map((v) => v.price)) : 0;

@@ -6,6 +6,7 @@ import { AdminErrorLogPanel } from './AdminErrorLogPanel';
 import { AdminAccountingSection } from './AdminAccountingSection';
 import { AdminPaymentProblems } from './AdminPaymentProblems';
 import { AdminPricesPanel } from './AdminPricesPanel';
+import { AdminAvailabilityPanel } from './AdminAvailabilityPanel';
 import { fetchOwnerFinance, fetchShopperAccount, fetchStoreSettings } from '../services/accountsService';
 import { type AccountTotals, LOW_GAIN, gainOnMinimumOrder, paystackFee, sumAccounts } from '../lib/accounts';
 import { formatDeliveryDate } from '../lib/abujaHours';
@@ -46,6 +47,7 @@ import {
 import { 
  ShieldCheck, 
  Package, 
+ PackageCheck,
  ShoppingBag, 
  ClipboardList, 
  TrendingUp, 
@@ -218,7 +220,7 @@ export const AdminDashboard: React.FC = () => {
  const [isLoadingFullHistory, setIsLoadingFullHistory] = useState(false);
  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
 
- const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'prices' | 'payment-problems' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
+ const [activeSection, setActiveSection] = useState<'overview' | 'orders' | 'custom-requests' | 'products' | 'availability' | 'prices' | 'payment-problems' | 'sourcing-margins' | 'delivery' | 'customers' | 'error-logs'>('overview');
 
  // Catalogue & Categories Manager state
  const [catalogueSubTab, setCatalogueSubTab] = useState<'products' | 'categories'>('products');
@@ -1064,7 +1066,7 @@ export const AdminDashboard: React.FC = () => {
  const openErrorLogsCount = errorLogs.filter((l) => (l.status || 'open') !== 'resolved').length;
 
  const allNavItems: {
- id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'prices' | 'payment-problems' | 'sourcing-margins' | 'error-logs';
+ id: 'overview' | 'orders' | 'custom-requests' | 'delivery' | 'customers' | 'products' | 'availability' | 'prices' | 'payment-problems' | 'sourcing-margins' | 'error-logs';
  label: string;
  count?: number;
  roles: ('lead' | 'shopper' | 'dispatcher')[];
@@ -1076,6 +1078,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'delivery', label: 'Delivery & Dispatch', count: dispatchQueueOrders.length || orders.length, roles: ['lead', 'dispatcher'], icon: <Truck className="w-4 h-4" /> },
     { id: 'customers', label: 'Customers CRM', count: customers.length, roles: ['lead'], icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: 'Catalogue & Categories', count: products.length, roles: ['lead', 'shopper'], icon: <ShoppingBag className="w-4 h-4" /> },
+    { id: 'availability', label: 'What Can We Get?', roles: ['lead', 'shopper'], icon: <PackageCheck className="w-4 h-4" /> },
     { id: 'prices', label: 'Prices & Delivery Cost', roles: ['lead', 'shopper'], icon: <DollarSign className="w-4 h-4" /> },
     { id: 'payment-problems', label: 'Payment Problems', roles: ['lead'], icon: <AlertCircle className="w-4 h-4" /> },
     { id: 'sourcing-margins', label: 'Accounts', roles: ['lead', 'shopper'], icon: <DollarSign className="w-4 h-4" /> },
@@ -4670,6 +4673,16 @@ export const AdminDashboard: React.FC = () => {
               await syncFromSupabase(true);
               await loadStoreSettings();
             }}
+            onNotify={showToast}
+          />
+        )}
+
+        {activeSection === 'availability' && (
+          <AdminAvailabilityPanel
+            products={products}
+            isOwner={staffRole === 'lead'}
+            refreshKey={ordersKey}
+            onSaved={() => syncFromSupabase(true)}
             onNotify={showToast}
           />
         )}

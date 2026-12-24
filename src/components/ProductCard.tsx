@@ -3,6 +3,7 @@ import { Product, ProductVariant } from '../types';
 import { useApp } from '../context/AppContext';
 import { ResilientImage } from './ResilientImage';
 import { Badge, Button } from './ui';
+import { firstAvailableSize, isProductSoldOut, isSizeSoldOut } from '../lib/availability';
 import { ShoppingBag, Check, Plus, Minus } from 'lucide-react';
 
 interface ProductCardProps {
@@ -17,7 +18,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     .reduce((sum, c) => sum + c.quantity, 0);
 
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(
-    product.variants[0] || {
+    firstAvailableSize(product) || {
       id: 'default',
       name: 'Standard Unit',
       unit: 'paint bucket',
@@ -32,13 +33,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   useEffect(() => {
     if (product.variants && product.variants.length > 0) {
       const refreshed = product.variants.find((v) => v.id === selectedVariant.id);
-      setSelectedVariant(refreshed || product.variants[0]);
+      setSelectedVariant(refreshed || firstAvailableSize(product)!);
     }
   }, [product.variants]);
 
+  const productSoldOut = isProductSoldOut(product);
+  const sizeSoldOut = isSizeSoldOut(product, selectedVariant);
+  const left = selectedVariant.leftForDelivery;
+
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!product.inStock || !selectedVariant.inStock) return;
+    if (sizeSoldOut) return;
 
     addToCart(product, selectedVariant, quantity);
     setJustAdded(true);
@@ -66,17 +71,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           </span>
         )}
 
-        {inBasketCount > 0 && product.inStock && (
+        {inBasketCount > 0 && !productSoldOut && (
           <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-brand text-ink-inverse text-[11px] font-medium flex items-center gap-1 num">
             <Check className="w-3 h-3" strokeWidth={2} />
             <span>In Basket ({inBasketCount})</span>
           </span>
         )}
 
-        {!product.inStock && (
+        {productSoldOut && (
           <div className="absolute inset-0 bg-ink/55 flex items-center justify-center p-4">
             <Badge tone="neutral" className="bg-surface text-ink border-line px-3 py-1">
-              Out of Stock
+              Sold out
             </Badge>
           </div>
         )}
@@ -115,9 +120,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
               {product.variants.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name} — ₦{v.price.toLocaleString()}
+                  {isSizeSoldOut(product, v) ? ' (sold out)' : ''}
                 </option>
               ))}
             </select>
+            {!productSoldOut && (sizeSoldOut || left !== undefined) && (
+              <p className={`text-[12px] mt-1.5 font-medium ${sizeSoldOut ? 'text-status-danger' : 'text-status-warning'}`}>
+                {sizeSoldOut ? 'This size is sold out' : `Only ${left} left for this delivery`}
+              </p>
+            )}
           </div>
 
           {/* Price (Primary Ink) & Quantity + Add Row */}
@@ -152,7 +163,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
               <Button
                 size="sm"
                 onClick={handleAddToCart}
-                disabled={!product.inStock || !selectedVariant.inStock}
+                disabled={sizeSoldOut}
                 className={
                   justAdded
                     ? 'bg-status-success hover:bg-status-success text-ink-inverse min-h-[44px] px-2.5 min-w-0'

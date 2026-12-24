@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProductVariant } from '../types';
 import { ResilientImage } from './ResilientImage';
+import { firstAvailableSize, isSizeSoldOut } from '../lib/availability';
 import { Badge, Button, FieldLabel, Input } from './ui';
 import {
   X,
@@ -34,7 +35,7 @@ export const ProductDetailModal: React.FC = () => {
 
   useEffect(() => {
     if (product && product.variants.length > 0) {
-      setSelectedVariant(product.variants[0]);
+      setSelectedVariant(firstAvailableSize(product) ?? product.variants[0]);
       setQuantity(1);
       setInstructions('');
       setActiveImageIndex(0);
@@ -63,6 +64,8 @@ export const ProductDetailModal: React.FC = () => {
   if (!product || !selectedVariant) return null;
 
   const images = [product.image, ...(product.additionalImages || [])];
+
+  const sizeSoldOut = isSizeSoldOut(product, selectedVariant);
 
   const handleAdd = () => {
     addToCart(product, selectedVariant, quantity, instructions);
@@ -208,6 +211,15 @@ export const ProductDetailModal: React.FC = () => {
                               ₦{v.price.toLocaleString()}
                             </span>
                           </div>
+                          {isSizeSoldOut(product, v) ? (
+                            <span className="text-[12px] font-medium text-status-danger">Sold out</span>
+                          ) : (
+                            v.leftForDelivery !== undefined && (
+                              <span className="text-[12px] font-medium text-status-warning">
+                                Only {v.leftForDelivery} left for this delivery
+                              </span>
+                            )
+                          )}
                         </button>
                       );
                     })}
@@ -272,7 +284,7 @@ export const ProductDetailModal: React.FC = () => {
                   <Button
                     size="md"
                     onClick={handleAdd}
-                    disabled={!product.inStock || !selectedVariant.inStock}
+                    disabled={sizeSoldOut}
                     className={`flex-1 sm:flex-initial ${
                       added ? 'bg-status-success hover:bg-status-success' : ''
                     }`}

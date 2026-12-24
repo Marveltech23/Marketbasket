@@ -187,6 +187,7 @@ the `BACKUPS_ENABLED` switch, and the restore drill to do before launch.
       2. `supabase functions deploy paystack-webhook paystack-recheck --no-verify-jwt`
       3. Apply `008_free_delivery_and_paystack.sql`, then publish the website straight away
       4. Apply `009_paystack_recheck_schedule.sql`
+      - `010_availability.sql` (the "What Can We Get?" page) does not depend on Paystack. Apply it just before publishing the website that has the page.
       5. Set the webhook URL in Paystack, then release the new mobile app (older versions can no longer check out)
 
 ---

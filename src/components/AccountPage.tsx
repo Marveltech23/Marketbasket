@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { getOrderDeliveryPin } from '../lib/deliveryPin';
 import { DELIVERY_POLICY, getSupportWhatsAppHref } from '../lib/businessConfig';
 import { formatDeliveryDate } from '../lib/abujaHours';
+import { firstAvailableSize, isProductSoldOut, isSizeSoldOut } from '../lib/availability';
 import { openSupportChat } from '../lib/liveChat';
 import { sanitizeQuantityInput } from '../lib/securityUtils';
 import { Order, OrderStatus, CustomListStatus, CustomShoppingRequest } from '../types';
@@ -202,11 +203,11 @@ export const AccountPage: React.FC = () => {
       const matchedProduct =
         (item.productId && products.find((p) => p.id === item.productId)) ||
         products.find((p) => p.name.toLowerCase() === item.productName.toLowerCase());
-      if (!matchedProduct || !matchedProduct.inStock) continue;
+      if (!matchedProduct || isProductSoldOut(matchedProduct)) continue;
       const matchedVariant =
         matchedProduct.variants.find(
-          (v) => v.name.toLowerCase() === item.variantName.toLowerCase() && v.inStock
-        ) || matchedProduct.variants.find((v) => v.inStock);
+          (v) => v.name.toLowerCase() === item.variantName.toLowerCase() && !isSizeSoldOut(matchedProduct, v)
+        ) || firstAvailableSize(matchedProduct);
       if (matchedVariant) {
         addToCart(matchedProduct, matchedVariant, item.quantity, item.instructions);
         addedCount += 1;
